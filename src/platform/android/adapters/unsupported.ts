@@ -3,7 +3,7 @@ import type { PluginsApi } from "@shared/types/plugin";
 import type { ExternalApiStatus, McpStatus } from "@shared/types/settings";
 import type { AppApi } from "../types";
 import { renderBootFailure } from "../boot-failure";
-import { setImmersive } from "../plugins/window";
+import { setImmersive, windowPlugin } from "../plugins/window";
 import {
   closeDesktopLyric,
   isDesktopLyricOpen,
@@ -17,13 +17,17 @@ const offlineStatus = { listening: false, port: null, error: null };
 
 /**
  * 窗口分组：Android 无独立窗口，启动握手直接放行
- * 播放页展开状态顺便驱动原生系统栏，进入全屏播放隐藏状态栏与导航栏，退出时恢复
+ * 启动握手顺便撤掉原生启动快照遮罩；播放页展开状态驱动原生系统栏，进入全屏播放隐藏状态栏与导航栏，退出时恢复
  */
 export const createWindowApi = (): WindowApi =>
   stubApi<WindowApi>("window", {
     ready: () => Promise.resolve(),
-    startupComplete: () => Promise.resolve(),
-    startupFailed: (message: string) => renderBootFailure(message),
+    startupComplete: () => windowPlugin.dismissStartupMask(),
+    startupFailed: (message: string) => {
+      // 失败页要露出来，遮罩留着会把错误盖住
+      void windowPlugin.dismissStartupMask().catch(() => {});
+      renderBootFailure(message);
+    },
     setPlayerExpanded: (expanded: boolean) => setImmersive(expanded),
     minimize: () => undefined,
     toggleMaximize: () => undefined,

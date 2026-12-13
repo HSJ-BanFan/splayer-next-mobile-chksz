@@ -31,4 +31,21 @@ class SplayerWindowPlugin : Plugin() {
             call.resolve()
         }
     }
+
+    /**
+     * 撤掉界面重建时盖在 WebView 上的快照遮罩
+     * @param call - 无参数，渲染层首屏就绪或已给出失败页时调用
+     */
+    @PluginMethod
+    fun dismissStartupMask(call: PluginCall) {
+        val host = activity
+        if (host !is MainActivity) {
+            call.reject("窗口能力仅支持主 Activity")
+            return
+        }
+        host.runOnUiThread {
+            host.dismissStartupMask()
+            call.resolve()
+        }
+    }
 }

@@ -1,13 +1,21 @@
 package com.splayer.next;
 
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.PixelCopy;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
+import android.widget.ImageView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.core.graphics.Insets;
@@ -37,9 +45,24 @@ public class MainActivity extends BridgeActivity {
     /** 渲染进程重建的最小间隔，避免渲染进程反复崩溃时无限重建 */
     private static final long RENDERER_RECREATE_MIN_INTERVAL_MS = 10_000L;
 
+    /** 快照遮罩的兜底移除延时，渲染层信号丢失时也要把界面露出来 */
+    private static final long STARTUP_MASK_TIMEOUT_MS = 8_000L;
+
+    /** 快照按屏幕一半分辨率保存，过渡帧不需要细节，也避免后台长期占着整屏内存 */
+    private static final int SNAPSHOT_SCALE = 2;
+
+    /** 深色界面底色，与 index.html 内置启动层的底色一致 */
+    private static final int SURFACE_DARK = 0xFF101014;
+
+    /** 浅色界面底色，与 index.html 内置启动层的底色一致 */
+    private static final int SURFACE_LIGHT = 0xFFF6F6F6;
+
     /** 参与安全区计算的插入类型：系统栏加刘海，沉浸式下刘海仍需让开 */
     private static final int SAFE_AREA_INSETS =
         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+
+    /** 退到后台时抓下的界面快照，界面重建后先盖住首帧白屏，进程存活即跟着保留 */
+    private static Bitmap startupSnapshot;
 
     /** 渲染层是否要求隐藏系统栏，退到后台时临时恢复但保留这个要求 */
     private boolean immersive;
@@ -56,6 +79,14 @@ public class MainActivity extends BridgeActivity {
     /** 通知点击带回来的更新进度标记，等界面可以交互时再转给更新插件 */
     private boolean pendingUpdateOpen;
 
+    /** 当前挂着的快照遮罩 */
+    private ImageView startupMask;
+
+    /** 主线程延时队列，快照抓取回调与遮罩兜底都走这里 */
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable startupMaskTimeout = this::dismissStartupMask;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // 插件必须在 super.onCreate 之前注册，Capacitor 才会在桥初始化时加载
@@ -70,6 +101,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SplayerWindowPlugin.class);
         registerPlugin(SplayerUpdatePlugin.class);
         super.onCreate(savedInstanceState);
+        // 内容视图已经装好，这里设底色才不会被主题的 windowBackground 覆盖
+        applySurfaceBackdrop();
+        attachStartupMask();
         EdgeToEdge.enable(this);
         observeSystemBarInsets();
         applyFixedTextZoom();
@@ -77,6 +111,121 @@ public class MainActivity extends BridgeActivity {
         installRenderProcessGuard();
         installExternalLinkGuard();
         handleScriptImportIntent(getIntent(), savedInstanceState);
+    }
+
+    /**
+     * 设置窗口与 WebView 的兜底底色
+     * 说明：页面首帧画出来之前，窗口和 WebView 都以默认白底出现在屏幕上，界面重建时那一下白屏就是它们；
+     * 换成与启动层一致的表面色后，即使没有快照也不会闪白
+     */
+    private void applySurfaceBackdrop() {
+        int surface = surfaceColor();
+        getWindow().setBackgroundDrawable(new ColorDrawable(surface));
+        WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
+        if (webView != null) {
+            webView.setBackgroundColor(surface);
+        }
+    }
+
+    /**
+     * 当前界面底色
+     * 说明：主题色由页面自己决定，原生侧只能按系统明暗取与内置启动层相同的两组底色
+     * @returns 深色或浅色的界面底色
+     */
+    private int surfaceColor() {
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMode == Configuration.UI_MODE_NIGHT_YES ? SURFACE_DARK : SURFACE_LIGHT;
+    }
+
+    /**
+     * 抓取当前界面快照，供重建后的界面盖住首帧白屏
+     * 说明：界面回到后台后窗口就不可见，PixelCopy 拿不到内容，所以必须在还可见时抓；
+     * 遮罩还挂着时屏幕上是上一次的快照，重复抓没有意义
+     */
+    private void captureStartupSnapshot() {
+        if (this.startupMask != null) {
+            return;
+        }
+        WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
+        if (webView == null || webView.getWidth() == 0 || webView.getHeight() == 0) {
+            return;
+        }
+        View decor = getWindow().getDecorView();
+        Bitmap frame = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        PixelCopy.request(getWindow(), frame, result -> {
+            if (result == PixelCopy.SUCCESS) {
+                storeStartupSnapshot(frame);
+                return;
+            }
+            // 抓不到就丢掉旧快照，省得下次重建拿一张过期画面冒充界面
+            Log.w(TAG, "界面快照抓取失败 result=" + result);
+            frame.recycle();
+            recycleStartupSnapshot();
+        }, this.handler);
+    }
+
+    /**
+     * 缩小并保存快照
+     * 说明：整屏 ARGB 在后台要占十几 MB，而这张位图只在重建时顶一瞬，先缩到一半再顶替旧快照
+     * @param frame - PixelCopy 抓到的整屏画面，本方法负责回收
+     */
+    private void storeStartupSnapshot(Bitmap frame) {
+        Bitmap scaled = Bitmap.createScaledBitmap(
+            frame,
+            frame.getWidth() / SNAPSHOT_SCALE,
+            frame.getHeight() / SNAPSHOT_SCALE,
+            true);
+        frame.recycle();
+        recycleStartupSnapshot();
+        startupSnapshot = scaled;
+    }
+
+    /**
+     * 把快照盖到 WebView 上层，并起兜底计时
+     * 说明：Activity 重建后 Capacitor 要重新加载整个页面，首帧出来之前先用旧画面顶着；
+     * 遮罩不设点击也不取焦点，触摸照旧落到下面的 WebView 上
+     */
+    private void attachStartupMask() {
+        Bitmap snapshot = startupSnapshot;
+        if (snapshot == null || this.bridge == null) {
+            return;
+        }
+        ViewGroup container = (ViewGroup) this.bridge.getWebView().getParent();
+        ImageView mask = new ImageView(this);
+        mask.setImageBitmap(snapshot);
+        // 横竖屏切换后快照比例会和当前窗口不同，居中显示不拉伸
+        mask.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        container.addView(
+            mask,
+            new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        this.startupMask = mask;
+        this.handler.postDelayed(this.startupMaskTimeout, STARTUP_MASK_TIMEOUT_MS);
+    }
+
+    /**
+     * 撤掉快照遮罩并释放位图
+     * 说明：渲染层首屏就绪或已给出失败页时调用，兜底计时到点也走这里；位图放掉后不再保留，下次退到后台重新抓
+     */
+    public void dismissStartupMask() {
+        this.handler.removeCallbacks(this.startupMaskTimeout);
+        ImageView mask = this.startupMask;
+        if (mask != null) {
+            this.startupMask = null;
+            ((ViewGroup) mask.getParent()).removeView(mask);
+            mask.setImageDrawable(null);
+        }
+        recycleStartupSnapshot();
+    }
+
+    /** 释放快照位图，内存纪律要求这类整屏位图用完立刻回收 */
+    private static void recycleStartupSnapshot() {
+        Bitmap snapshot = startupSnapshot;
+        if (snapshot == null) {
+            return;
+        }
+        startupSnapshot = null;
+        snapshot.recycle();
     }
 
     /**
@@ -229,6 +378,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         this.resumed = false;
+        captureStartupSnapshot();
         // 退到后台先恢复系统栏，否则回到桌面或其他应用会看到状态栏消失
         if (this.immersive) {
             applySystemBarVisibility(false);
@@ -238,6 +388,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        // 遮罩兜底会持有界面，销毁后不能再让它触发
+        this.handler.removeCallbacks(this.startupMaskTimeout);
         // 桥销毁后 WebView 跟着销毁，监听留着会往已释放的 WebView 写优先级
         RendererKeepAlive.detach();
         super.onDestroy();

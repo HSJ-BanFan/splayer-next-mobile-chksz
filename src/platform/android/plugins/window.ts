@@ -1,6 +1,6 @@
 import { registerNativePlugin } from "../native";
 
-/** 原生窗口插件，仅负责系统栏可见性 */
+/** 原生窗口插件，负责系统栏可见性与启动快照遮罩 */
 export interface SplayerWindowPlugin {
   /**
    * 隐藏或显示状态栏与导航栏
@@ -8,6 +8,12 @@ export interface SplayerWindowPlugin {
    * @returns 原生处理完成后返回空结果
    */
   setImmersive: (options: { hidden: boolean }) => Promise<void>;
+
+  /**
+   * 撤掉界面重建时盖在页面上的启动快照遮罩
+   * @returns 原生处理完成后返回空结果
+   */
+  dismissStartupMask: () => Promise<void>;
 }
 
 /** 原生窗口代理 */
