@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { ErrorCode } from "@shared/types/errors";
+import type { Track } from "@shared/types/player";
 
 /** 流媒体解析函数返回的真实地址与鉴权头 */
 const resolvedSource = {
@@ -9,6 +10,9 @@ const resolvedSource = {
   mediaSourceId: "ms-1",
   sessionId: "session-1",
 };
+
+/** 原生侧推送的事件处理器，接管用例要靠它验证会话令牌是否被认下 */
+const nativeHandlers = new Map<string, (payload: unknown) => void>();
 
 /** 上报事件里本用例关心的字段 */
 interface ReportedEvent {
@@ -38,7 +42,8 @@ const playerPlugin = {
   pause: vi.fn(async () => undefined),
   stop: vi.fn(async () => undefined),
   extractMetadata: vi.fn(async () => null),
-  getStatus: vi.fn(async () => ({
+  updateNowPlaying: vi.fn(async (_payload: Record<string, unknown>) => undefined),
+  getStatus: vi.fn(async (): Promise<Record<string, unknown>> => ({
     state: "playing",
     position: 0,
     duration: 180_000,
@@ -49,7 +54,10 @@ const playerPlugin = {
 
 vi.mock("../plugins/player", () => ({
   playerPlugin,
-  onPlayerEvent: () => () => undefined,
+  onPlayerEvent: (name: string, handler: (payload: unknown) => void) => {
+    nativeHandlers.set(name, handler);
+    return () => undefined;
+  },
 }));
 
 vi.mock("../plugins/http", () => ({
@@ -155,5 +163,114 @@ describe("原生播放失败归类", () => {
 
     expect(result.success).toBe(false);
     expect(result.success === false ? result.error : "").toBe(ErrorCode.MEDIA_URL_REJECTED);
+  });
+});
+
+describe("页面重建后接管原生会话", () => {
+  beforeEach(() => {
+    nativeHandlers.clear();
+  });
+
+  /**
+   * 重置模块后取一份新的播放 API，并装好队列与 Pinia
+   *
+   * 适配器把会话保存在模块作用域，接管用例必须拿到重置后的实例；
+   * 队列与 store 模块也要在同一轮里导入，否则读到的是重置前的空队列
+   * @param items - 队列内容
+   * @returns 重建后的播放 API
+   */
+  const createAdoptApi = async (items: Track[]) => {
+    vi.resetModules();
+    const { createPinia: create, setActivePinia: activate } = await import("pinia");
+    activate(create());
+    const { setQueue } = await import("@/stores/queue");
+    setQueue(items);
+    const { createPlayerApi } = await import("./playback");
+    return createPlayerApi();
+  };
+
+  const queueTrack: Track = {
+    id: "track-1",
+    title: "第一首",
+    source: "netease",
+    artists: [{ name: "测试歌手" }],
+    duration: 200_000,
+  };
+
+  it("原生仍在播放时接管状态，不停止也不重新装载，并认下会话令牌", async () => {
+    playerPlugin.getStatus.mockResolvedValueOnce({
+      state: "playing",
+      position: 32_000,
+      duration: 200_000,
+      volume: 1,
+      token: "9",
+      currentMediaId: queueTrack.id,
+    });
+    const api = await createAdoptApi([queueTrack]);
+    const positions: unknown[] = [];
+    api.onEvent((event) => {
+      if (event.type === "position") positions.push(event.data);
+    });
+
+    const adopted = await api.adoptNativeSession?.();
+
+    expect(adopted).toMatchObject({ state: "playing", position: 32_000, duration: 200_000 });
+    expect(playerPlugin.stop).not.toHaveBeenCalled();
+    expect(playerPlugin.load).not.toHaveBeenCalled();
+    // 接管后同一会话的进度推送必须被采纳，否则界面的进度条会冻在重建前的位置
+    nativeHandlers.get("position")?.({ position: 45_000, duration: 200_000, token: "9" });
+    expect(positions).toEqual([{ position: 45_000, duration: 200_000 }]);
+  });
+
+  it("原生没有媒体项时放弃接管，交给渲染层冷启动", async () => {
+    playerPlugin.getStatus.mockResolvedValueOnce({
+      state: "idle",
+      position: 0,
+      duration: 0,
+      volume: 1,
+      token: "",
+    });
+    const api = await createAdoptApi([queueTrack]);
+
+    await expect(api.adoptNativeSession?.()).resolves.toBeNull();
+    expect(playerPlugin.load).not.toHaveBeenCalled();
+    expect(playerPlugin.stop).not.toHaveBeenCalled();
+  });
+
+  it("暂停后按淡出时长回读原生状态，界面不会停在本地乐观的暂停上", async () => {
+    vi.useFakeTimers();
+    try {
+      playerPlugin.getStatus.mockResolvedValueOnce({
+        state: "playing",
+        position: 32_000,
+        duration: 200_000,
+        volume: 1,
+        token: "9",
+        currentMediaId: queueTrack.id,
+      });
+      const api = await createAdoptApi([queueTrack]);
+      const states: unknown[] = [];
+      api.onEvent((event) => {
+        if (event.type === "status") states.push(event.data.state);
+      });
+      await api.adoptNativeSession?.();
+
+      // 原生暂停要等淡出走完，这期间快照仍是 playing，回读必须晚于淡出
+      playerPlugin.getStatus.mockResolvedValue({
+        state: "paused",
+        position: 33_000,
+        duration: 200_000,
+        volume: 1,
+        token: "9",
+        currentMediaId: queueTrack.id,
+      });
+      await api.pause();
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(playerPlugin.getStatus).toHaveBeenCalledTimes(2);
+      expect(states[states.length - 1]).toBe("paused");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PluginMarket from "@/components/settings/custom/PluginMarket.vue";
+import PluginMarketSources from "@/components/settings/custom/PluginMarketSources.vue";
 import PageTitleBar from "@/components/layout/PageTitleBar.vue";
 import { usePluginsStore } from "@/stores/plugins";
 import { openExternal } from "@/utils/url";
@@ -38,6 +39,9 @@ const goBack = (): void => {
       class="min-h-0 flex-1 overflow-y-auto px-5 pb-10 [scrollbar-gutter:stable] lt-compact:px-4 lt-compact:pb-8"
     >
       <div class="flex flex-col gap-4">
+        <!-- 索引配置：市场页内完成添加 / 启停 / 删除 -->
+        <PluginMarketSources />
+
         <PluginMarket />
 
         <!-- 发布入口 -->

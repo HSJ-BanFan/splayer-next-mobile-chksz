@@ -98,6 +98,55 @@ describe("单窗口启动过渡", () => {
     await flushPromises();
   });
 
+  it("rAF 不派发时按预算兜底，仍推进到 load 与 mount", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 0),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await import("./bootstrap");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("[boot]"));
+    expect(application.mountApplication).toHaveBeenCalledOnce();
+    expect(startupFailed).not.toHaveBeenCalled();
+    finishEntrance();
+    finishMount();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(animate).toHaveBeenCalledOnce();
+    finishFade();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(startupComplete).toHaveBeenCalledOnce();
+    expect(application.startApplication).toHaveBeenCalledOnce();
+    expect(startupFailed).not.toHaveBeenCalled();
+  });
+
+  it("rAF 正常派发时按帧放行，不走兜底", async () => {
+    const raf = vi.fn((callback: FrameRequestCallback) => callback(0));
+    vi.stubGlobal("requestAnimationFrame", raf);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await import("./bootstrap");
+    await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
+    // 两次「等一帧」各只要两帧就够，且首帧等待没有落到定时器兜底
+    expect(raf).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("[boot]"));
+    expect(
+      log.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.startsWith("[boot]"))
+        .map((message) => message.split(" ")[1]),
+    ).toEqual(["assets", "windowReady", "load", "mount"]);
+    finishEntrance();
+    finishMount();
+    await vi.waitFor(() => expect(animate).toHaveBeenCalledOnce());
+    expect(raf).toHaveBeenCalledTimes(4);
+    finishFade();
+    await flushPromises();
+    expect(startupComplete).toHaveBeenCalledOnce();
+    expect(application.startApplication).toHaveBeenCalledOnce();
+  });
+
   it("初始化失败时保留启动层并报告错误，不暴露空界面", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const error = new Error("挂载失败");

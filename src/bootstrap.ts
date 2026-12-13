@@ -3,6 +3,42 @@ import { installPlatformBridge } from "./platform";
 /** 启动阶段超时毫秒，超时后把当前阶段显示出来，避免无限停留的启动层 */
 const BOOT_TIMEOUT_MS = 15_000;
 
+/** 等待绘制帧的预算毫秒，超出就认定帧派发被挂起，交给定时器兜底继续 */
+const FRAME_WAIT_MS = 300;
+
+/**
+ * 等待浏览器派发若干绘制帧
+ *
+ * Android WebView 在窗口不可见、Activity 未 resumed 或渲染进程被降级时不会派发 rAF，
+ * 启动路径不能假定它一定到达：帧到齐立即返回，预算耗尽也同样返回，由调用方继续下一步
+ * @param count - 需要等待的帧数
+ * @param budgetMs - 最长等待毫秒
+ * @returns 帧全部到齐为 true，预算耗尽兜底为 false
+ */
+const waitFrames = (count: number, budgetMs: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn(
+        `[boot] ${count} 帧未在 ${budgetMs}ms 内派发（visibility=${document.visibilityState}），跳过等待`,
+      );
+      resolve(false);
+    }, budgetMs);
+    const step = (remaining: number): void => {
+      if (settled) return;
+      if (remaining <= 0) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+        return;
+      }
+      requestAnimationFrame(() => step(remaining - 1));
+    };
+    step(count);
+  });
+
 /** 显示启动层并在首屏就绪后移交播放控制，避免静态导入 Vue 或业务模块 */
 export const bootstrap = async (): Promise<void> => {
   await installPlatformBridge();
@@ -18,7 +54,10 @@ export const bootstrap = async (): Promise<void> => {
   const startedAt = Date.now();
   const timeout = setTimeout(() => {
     if (!splash.isConnected) return;
-    window.api.window.startupFailed(`启动超时：停在 ${phase}`);
+    // 带上页面可见性，真机上报时能直接区分「帧被挂起」与「JS 卡住」
+    window.api.window.startupFailed(
+      `启动超时：停在 ${phase}（visibility=${document.visibilityState}）`,
+    );
   }, BOOT_TIMEOUT_MS);
   /** 跟随页面可见性暂停启动动画 */
   const syncVisibility = (): void => {
@@ -40,17 +79,13 @@ export const bootstrap = async (): Promise<void> => {
       ),
     );
     // 先提交动画首帧，再解析业务模块，避免热缓存下模块求值抢占入场。
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
+    await waitFrames(2, FRAME_WAIT_MS);
     mark("load");
     const application = await import("./main");
     mark("mount");
     await Promise.all([application.mountApplication(), entrance]);
     // Vue 更新完成不代表浏览器已布局，保留一帧让底层界面完成绘制。
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
+    await waitFrames(2, FRAME_WAIT_MS);
     mark("fade");
     const fade = splash.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200,

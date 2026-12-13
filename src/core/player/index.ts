@@ -1761,30 +1761,41 @@ export const initPlayer = async (): Promise<void> => {
   scheduleNextTrackPreload();
 };
 
-/** 恢复上次播放状态 */
+/**
+ * 恢复上次播放状态
+ *
+ * 页面重建时原生播放服务仍在运行且可能正在发声，所以先尝试接管会话；
+ * 只有原生确实没有媒体项时才走冷启动装载
+ */
 export const restoreLastTrack = async (): Promise<void> => {
   const status = useStatusStore();
   const settings = useSettingsStore();
   const media = useMediaStore();
-  const lastTrack = status.currentTrack;
-  if (!lastTrack) {
-    status.state = "idle";
-    return;
-  }
-  // 界面重建（切后台被回收、渲染进程崩溃）后原生可能还在播，先接管再决定是否重新装载
+  // 接管不依赖队列恢复成功：队列为空时原生照样可能在播
   const adopted = (await window.api.player.adoptNativeSession?.()) ?? null;
   if (adopted) {
+    const current = status.currentTrack ?? media.track;
+    playRequested = adopted.state === "playing";
     status.state = adopted.state;
     status.position = playback.setCurrentTime(adopted.position, { force: true });
-    status.duration = adopted.duration;
+    status.duration = adopted.duration > 0 ? adopted.duration : (current?.duration ?? 0);
+    playback.setDuration(status.duration);
+    playback.setPlaying(adopted.state === "playing");
+    playback.setSeeking(false);
+    seekTarget = null;
     status.trackLoading = false;
-    // 原生可能已推进到队列里的另一首，接管事件已把当前曲目换好，这里只补齐媒体信息
-    const current = status.currentTrack ?? lastTrack;
-    media.setTrack(current);
-    media.setPlaybackContext(status.currentPlaybackContext);
-    console.log("[player] 接管仍在运行的原生会话", current.id, adopted.state, adopted.position);
-    // 界面的 TrackDetail 与歌词随渲染进程一起丢了，这里补读一次详情再重新拉歌词
-    void reloadAdoptedLyric(current, true);
+    if (current) {
+      // 原生可能已推进到队列里的另一首，接管事件已把当前曲目换好，这里只补齐媒体信息
+      media.setTrack(current);
+      media.setPlaybackContext(status.currentPlaybackContext);
+      // 界面的 TrackDetail 与歌词随渲染进程一起丢了，这里补读一次详情再重新拉歌词
+      void reloadAdoptedLyric(current, true);
+    }
+    return;
+  }
+  const lastTrack = status.currentTrack ?? media.track;
+  if (!lastTrack) {
+    status.state = "idle";
     return;
   }
   const token = invalidatePlaybackOperation();

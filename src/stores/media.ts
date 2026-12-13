@@ -17,11 +17,30 @@ import { applyLyricExclude } from "@/utils/lyric/lyricStripper";
 import { applyLyricCjkTransform } from "@/utils/lyric/cjkTransform";
 import { trackIdentity } from "@/utils/track/identity";
 
+/** 会话内持久化键，页面重建后凭它认出重建前的当前曲目 */
+const MEDIA_STORAGE_KEY = "splayer:media";
+
+/**
+ * 读取本会话记录的当前曲目
+ *
+ * 只存轻量 Track：TrackDetail（内嵌歌词、同名歌词文件）体积大，不随页面保存
+ * @returns 重建前的当前曲目，无记录或记录被外部改动过时为 null
+ */
+const readStoredTrack = (): Track | null => {
+  try {
+    const raw = sessionStorage.getItem(MEDIA_STORAGE_KEY);
+    if (!raw) return null;
+    return (JSON.parse(raw) as { track?: Track | null }).track ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export const useMediaStore = defineStore("media", () => {
   watchLyricPreference();
 
   /** 当前歌曲轻量信息 */
-  const track = shallowRef<Track | null>(null);
+  const track = shallowRef<Track | null>(readStoredTrack());
 
   /** 当前播放的来源上下文 */
   const playbackContext = shallowRef<PlaybackContext>();
@@ -74,6 +93,15 @@ export const useMediaStore = defineStore("media", () => {
     }
   };
 
+  /** 把当前曲目写进会话存储，供页面重建后对齐原生会话 */
+  const storeTrack = (): void => {
+    if (!track.value) {
+      sessionStorage.removeItem(MEDIA_STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify({ track: toRaw(track.value) }));
+  };
+
   /**
    * 更新 track
    *
@@ -90,6 +118,7 @@ export const useMediaStore = defineStore("media", () => {
       resetLyricState();
     }
     if (newDetail) detail.value = newDetail;
+    storeTrack();
   };
 
   /**
@@ -128,6 +157,7 @@ export const useMediaStore = defineStore("media", () => {
       quality: info.quality ?? track.value.quality,
     };
     if (newDetail) detail.value = newDetail;
+    storeTrack();
   };
 
   /**
@@ -143,6 +173,7 @@ export const useMediaStore = defineStore("media", () => {
       cover: track.value.cover || url,
       coverOriginal: track.value.coverOriginal || url,
     };
+    storeTrack();
   };
 
   /** 重置歌词状态 */
@@ -282,6 +313,7 @@ export const useMediaStore = defineStore("media", () => {
     lyricTrackIdentity.value = "";
     lyricLoading.value = false;
     lyricIndex.value = -1;
+    storeTrack();
     syncToMain();
   };
 

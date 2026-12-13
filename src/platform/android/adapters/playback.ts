@@ -28,6 +28,7 @@ import type {
   TrackDetail,
 } from "@shared/types/player";
 import { queue, queueLength } from "@/stores/queue";
+import { useStatusStore } from "@/stores/status";
 import { httpPlugin } from "../plugins/http";
 import type {
   NativeEqualizerSettings,
@@ -118,6 +119,14 @@ let liked = false;
 let lastFft: FftData = { ldata: [], rdata: [] };
 let pendingPrepared: { id: string; source: string } | null = null;
 let eventsBound = false;
+/**
+ * 播放/暂停后等待原生收尾再回读的余量
+ *
+ * 原生暂停要等淡出动画按帧走完才真正 pause，动画期间状态快照仍是 playing
+ */
+const STATE_CONFIRM_MARGIN_MS = 250;
+/** 待执行的状态核对，新一次操作会取代上一次 */
+let stateConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 进行中的流媒体播放会话，停止或切歌时需要上报 */
 interface StreamingSession {
@@ -362,6 +371,21 @@ const watchVisibilityResync = (): void => {
     if (document.hidden) return;
     void resyncFromNative();
   });
+};
+
+/**
+ * 播放/暂停指令落地后回读一次原生状态并推送
+ *
+ * 渲染层点击时已乐观翻转按钮，原生却可能还在淡出动画里、或直接忽略了这次指令，
+ * 而可见性对齐只在切前后台时发生，前台停留时没有别的地方纠正，
+ * 于是本地 paused、原生仍在播的分叉会一直留着
+ */
+const confirmNativeState = (): void => {
+  if (stateConfirmTimer) clearTimeout(stateConfirmTimer);
+  stateConfirmTimer = setTimeout(() => {
+    stateConfirmTimer = null;
+    void resyncFromNative();
+  }, fadeDurationMs + STATE_CONFIRM_MARGIN_MS);
 };
 
 /**
@@ -840,6 +864,7 @@ export const createPlayerApi = (): PlayerApi => {
         currentState = "playing";
         reportActiveStreaming("progress", false, "Unpause");
         startStreamingProgress();
+        confirmNativeState();
         return { success: true };
       } catch (error) {
         return { success: false, error: classifyNativeError(describeError(error)) };
@@ -851,6 +876,7 @@ export const createPlayerApi = (): PlayerApi => {
         await playerPlugin.pause();
         currentState = "paused";
         reportActiveStreaming("progress", true, "Pause");
+        confirmNativeState();
         return { success: true };
       } catch (error) {
         return { success: false, error: classifyNativeError(describeError(error)) };
@@ -920,6 +946,13 @@ export const createPlayerApi = (): PlayerApi => {
       }
     },
 
+    /**
+     * 接管仍在运行的原生会话
+     *
+     * 界面重建时原生服务还挂着上一次的播放，这里只回读快照把渲染层对齐；
+     * 任何 load 或 stop 都会切断正在发声的音频，所以只在原生连媒体项都没了时才放弃接管
+     * @returns 接管后的播放状态；原生没有媒体项（已停止或从未装载）时返回 null
+     */
     adoptNativeSession: async (): Promise<PlayerStatus | null> => {
       let native: NativePlayerStatus;
       try {
@@ -928,18 +961,25 @@ export const createPlayerApi = (): PlayerApi => {
         console.warn("[android:player] 读取原生会话失败", error);
         return null;
       }
-      // 原生没有装载音源说明没有可接管的会话，按常规冷启动重新装载
-      if (!native || native.duration <= 0) return null;
-      if (native.state !== "playing" && native.state !== "paused") return null;
+      // 媒体项就是原生会话本身，它没了才说明没有可接管的东西
+      if (!native?.currentMediaId) return null;
       // 界面重建期间原生可能已推进到队列里的下一首，先补齐切歌再对齐状态
-      const advancedIndex = native.currentMediaId
-        ? queue.value.findIndex((item) => item.id === native.currentMediaId)
-        : -1;
+      const advancedIndex = queue.value.findIndex((item) => item.id === native.currentMediaId);
       if (advancedIndex >= 0 && currentMeta?.id !== native.currentMediaId) {
-        handleNativeAdvance({ mediaId: native.currentMediaId ?? "", reason: "auto" });
+        handleNativeAdvance({ mediaId: native.currentMediaId, reason: "auto" });
       }
+      // 单曲装载的媒体项 id 是装载令牌而不是曲目 id，队列里找不到就沿用重建前的当前曲目
+      if (!currentMeta) currentMeta = useStatusStore().currentTrack;
+      if (advancedIndex >= 0 && currentMeta) queueIndex = advancedIndex;
+      if (currentMeta) lastDuration = native.duration > 0 ? native.duration : currentMeta.duration;
+      // 事件回传的 token 属于原生现存会话，认下它，后续 stateChanged/position 才不会被判成过期代次
+      activeToken = native.token;
       applyStatus(native);
-      void armNativeNextItem();
+      // 界面重建后队列联动监听器随渲染进程一起丢了，重装即可；首次 arm 交给状态变化触发，
+      // 此刻 status.state 还是重建前的空闲值，立即 arm 会把原生已预置的队列窗口清掉
+      installNativeNextItemWatchers();
+      // 通知栏与锁屏的元数据随渲染进程丢失，接管后必须重新推一份
+      pushNowPlaying();
       return toPlayerStatus(native);
     },
 

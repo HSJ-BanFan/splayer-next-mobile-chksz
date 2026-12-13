@@ -20,7 +20,6 @@ const platformsCategory: SettingCategory = {
           key: "platforms",
           type: "custom",
           component: PlatformOrderConfig,
-          fullWidth: true,
           keywords: ["platform", "order", "平台", "排序"],
         },
       ],

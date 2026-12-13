@@ -24,6 +24,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
@@ -180,6 +181,9 @@ class SplayerPlaybackService : MediaSessionService() {
 
         /** 淡入淡出的推进步长，12ms 一步，200ms 的默认时长约 16 步 */
         private const val FADE_STEP_MS = 12L
+
+        /** 通知保活间隔，必须短于 Media3 的 10 分钟前台超时，否则暂停满超时后服务已退回后台 */
+        private const val NOTIFICATION_KEEPALIVE_MS = 2 * 60 * 1000L
     }
 
     /** 播放器实例，服务销毁时释放 */
@@ -279,6 +283,25 @@ class SplayerPlaybackService : MediaSessionService() {
             payload.put("token", currentToken)
             SplayerPlayerBridge.emit("position", payload)
             mainHandler.postDelayed(this, POSITION_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * 通知保活任务
+     *
+     * 暂停期间没有播放事件，Media3 的前台超时到点就把服务退出前台，服务一掉前台身份，
+     * 应用被系统缓存后连进程带通知都会被收走。这里按期检查：卡片被划掉就重建一条，
+     * 只是掉了前台身份就把前台占回来
+     */
+    private val notificationKeepAliveTask = object : Runnable {
+        override fun run() {
+            val exo = player
+            if (exo != null && exo.mediaItemCount > 0 && postedPlaybackNotification() == null) {
+                refreshNotification()
+            } else {
+                keepForegroundWhileLoaded()
+            }
+            mainHandler.postDelayed(this, NOTIFICATION_KEEPALIVE_MS)
         }
     }
 
@@ -385,10 +408,13 @@ class SplayerPlaybackService : MediaSessionService() {
 
                 Player.STATE_IDLE, Player.STATE_BUFFERING -> emitStateChanged()
             }
+            // 播放/暂停图标取自通知重建时的会话状态，这里补一次重建，避免图标停在上一档
+            refreshNotification()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             emitStateChanged()
+            refreshNotification()
             mainHandler.removeCallbacks(positionTask)
             if (!isPlaying) return
             mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
@@ -410,6 +436,7 @@ class SplayerPlaybackService : MediaSessionService() {
                 focusInterrupted = false
                 abandonAudioFocus()
             }
+            refreshNotification()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -580,6 +607,10 @@ class SplayerPlaybackService : MediaSessionService() {
                 .apply { setSmallIcon(R.drawable.ic_stat_music) },
         )
         addSession(mediaSession)
+        // 默认策略在播放器 IDLE（曲终、报错、被系统打断）时就撤掉卡片，用户看到的是控件自己消失；
+        // 改成始终保留，主动 stop 会清空媒体项、时间线为空，那时照样撤，语义不变
+        setShowNotificationForIdlePlayer(MediaSessionService.SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
+        mainHandler.postDelayed(notificationKeepAliveTask, NOTIFICATION_KEEPALIVE_MS)
         // Android 12+ 禁止后台应用重新进入前台服务，Media3 遇到该异常默认静默吞掉；
         // 接一份日志，真机复现时能直接从 logcat 判断后台播放是否被系统拦下
         setListener(
@@ -643,13 +674,65 @@ class SplayerPlaybackService : MediaSessionService() {
         manager.createNotificationChannel(channel)
     }
 
+    /**
+     * 让 Media3 按当前状态重画一次通知
+     *
+     * 图标由通知重建时读到的会话状态决定：暂停只改 playWhenReady、真正出声才改 isPlaying，
+     * 中间没有通知重建，图标就停在上一次的样子。重建同时会重新判定要不要留前台，
+     * 暂停态下这次判定会顺手把服务退回后台，所以紧接着再把前台占回来
+     */
+    private fun refreshNotification() {
+        if (session == null) return
+        mainHandler.post {
+            if (session != null) {
+                triggerNotificationUpdate()
+                keepForegroundWhileLoaded()
+            }
+        }
+    }
+
+    /**
+     * 把服务重新顶回前台
+     *
+     * Media3 的 setForegroundServiceTimeoutMs 上限被钳死在 10 分钟（DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS），
+     * 暂停满 10 分钟它会自己 stopForeground(DETACH)：通知还在，服务却掉了前台身份，
+     * 应用被缓存后系统连进程带通知一起回收，表现就是暂停一段时间后控件消失
+     */
+    private fun keepForegroundWhileLoaded() {
+        val exo = player ?: return
+        // 主动 stop 后队列为空，这里不再续命，让服务按正常路径退场
+        if (exo.mediaItemCount == 0 || isPlaybackOngoing()) return
+        val posted = postedPlaybackNotification() ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    posted.id,
+                    posted.notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(posted.id, posted.notification)
+            }
+        }.onFailure { ProcessGuard.note(this, "重新进入前台服务失败：${it.message}") }
+    }
+
+    /** 取回 Media3 自己发出去的那条播放通知，重占前台要复用同一 id 与内容，不能再造一条 */
+    private fun postedPlaybackNotification(): StatusBarNotification? {
+        val manager = getSystemService(NotificationManager::class.java) ?: return null
+        return manager.activeNotifications.firstOrNull { it.id == PLAYBACK_NOTIFICATION_ID }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        // 进程被回收后系统会以空 intent 重启服务，此时播放列表已经丢了，留着前台只会挂一条空通知
+        // 进程被回收后系统会以空 intent 重启服务，只有队列真的空了才该收摊：
+        // 重启时列表还在的话 Media3 会从会话状态把播放接着拉起来，先自停就会把这一手弄丢
         if (intent == null) {
-            ProcessGuard.note(this, "服务被系统重启但播放状态已丢失，停止自身")
-            stopSelf()
-            return START_NOT_STICKY
+            val items = player?.mediaItemCount ?: 0
+            ProcessGuard.note(this, "服务被系统以空 intent 重启，剩余媒体项 $items")
+            if (items == 0) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
         return START_STICKY
     }
@@ -657,13 +740,14 @@ class SplayerPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (player?.isPlaying != true) {
+        // 划掉最近任务不等于停止播放：暂停态也要留住会话与通知，等用户回来继续播
+        ProcessGuard.note(this, "从最近任务移除，剩余媒体项 ${player?.mediaItemCount ?: 0}")
+        if (player?.mediaItemCount == 0) {
             // 服务马上要停，动画的收尾回调不能再落到这里
             fadeInPending = false
             cancelFade()
             stopSelf()
         }
-        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -673,6 +757,7 @@ class SplayerPlaybackService : MediaSessionService() {
         fadeInPending = false
         cancelFade(restoreVolume = false)
         mainHandler.removeCallbacks(positionTask)
+        mainHandler.removeCallbacks(notificationKeepAliveTask)
         abandonAudioFocus()
         clearPrepared()
         releaseVisualizer()
@@ -1326,6 +1411,8 @@ class SplayerPlaybackService : MediaSessionService() {
         if (desired == sessionMetadata) return
         sessionMetadata = desired
         session?.setPlayer(LyricTitlePlayer(exo, desired, ::dispatchSkip))
+        // 换替身只重发元数据、不等同于通知重建，这里补一次，标题与图标一起刷新
+        refreshNotification()
     }
 
     /**

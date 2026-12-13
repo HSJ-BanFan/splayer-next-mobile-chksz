@@ -156,7 +156,7 @@ splayer.register({
 | LiuyeStudio（本站） | `https://raw.githubusercontent.com/LiuyeStudio/SPlayer-Plugins/registry/registry.json` |
 | SPlayer Plugins     | `https://raw.githubusercontent.com/SPlayer-Dev/plugins/registry/registry.json`         |
 
-设置 → 插件 → 插件索引里可以停用内置索引、添加自建索引、恢复默认。自定义地址要求 https，且路径以 `registry.json` 结尾（`localhost` / `127.0.0.1` / `::1` 放行 http，方便本地起服务调试），校验规则见 `shared/utils/market.ts` 的 `isRegistryUrl()`。
+市场页顶部的索引卡片里可以停用内置索引、添加自建索引、恢复默认，设置页不再单独提供索引入口。自定义地址要求 https，且路径以 `registry.json` 结尾（`localhost` / `127.0.0.1` / `::1` 放行 http，方便本地起服务调试），校验规则见 `shared/utils/market.ts` 的 `isRegistryUrl()`。
 
 合并逻辑同样在 `shared/utils/market.ts`：`loadMarketIndexes()` 用 `Promise.allSettled` 并发拉取全部启用索引，`parseMarketIndex()` 按安装时的规则把小写化后的 `id` 作为主键，`mergeMarketIndexes()` 按该主键去重、靠前索引优先，失败的索引只记进 `errors`，市场页据此在顶部提示「N 个索引拉取失败」。宿主入口是 `plugin-host/registry.ts` 的 `listMarketPlugins(sources?)`，未传 sources 时用 `stores/settings.ts` 的 `marketSourceUrls`；索引列表存 `marketSources`，升级时由 `reconcileMarketSources()` 补回新加的内置索引、剔除重复地址。
 
