@@ -168,4 +168,4 @@ Promise-based calls reject on permission or parameter errors. Platform API busin
 
 ## Publishing
 
-Submit your script through the New Plugin or Update Plugin issue template in [SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins). After validation and maintainer review, it becomes available in the plugin market.
+Submit your script through the New Plugin or Update Plugin issue template in [LiuyeStudio/SPlayer-Plugins](https://github.com/LiuyeStudio/SPlayer-Plugins). After validation and maintainer review, it becomes available in the plugin market. The upstream [SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins) accepts submissions as well.

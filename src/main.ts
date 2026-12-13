@@ -5,6 +5,8 @@ import piniaPersistedstate from "pinia-plugin-persistedstate";
 import App from "./App.vue";
 import router from "./router";
 import i18n from "./i18n";
+import { applyLocale } from "./i18n/apply";
+import { isLocaleAvailable } from "./i18n/plugin-locales";
 
 import { useThemeStore } from "./stores/theme";
 import { useSettingsStore } from "./stores/settings";
@@ -27,12 +29,12 @@ app.use(i18n);
 // 初始化主题
 useThemeStore().init();
 
-// 同步语言设置
+// 同步语言设置，插件注册的语言要等插件加载完才可用，未注册时先保持当前语言
 watch(
   () => useSettingsStore().locale,
   (v) => {
-    i18n.global.locale.value = v;
-    window.api.system.setLocale(v);
+    if (!isLocaleAvailable(v)) return;
+    applyLocale(v);
   },
   { immediate: true },
 );
@@ -67,13 +69,17 @@ export const mountApplication = async (): Promise<void> => {
 /**
  * 安装平台专属能力
  *
- * 平台桥在 createApp 之前装好，那时 pinia 还不可用，浮窗同步器只能放到启动完成后动态加载
+ * 平台桥在 createApp 之前装好，那时 pinia 还不可用，浮窗同步器只能放到启动完成后动态加载；
+ * 系统「打开方式」的脚本导入同理，它要等插件注册表可用才能落盘
  */
 const installPlatformFeatures = (): void => {
   if (platform !== "android") return;
   void import("./platform/android/desktop-lyric-sync")
     .then((module) => module.installDesktopLyricSync())
     .catch((err) => console.error("[desktop-lyric] install failed", err));
+  void import("./platform/android/plugin-host/pending-import")
+    .then((module) => module.installScriptImport())
+    .catch((err) => console.error("[plugins] 系统脚本导入接入失败", err));
 };
 
 /** 启动层退出后初始化播放器、恢复播放和快捷键 */

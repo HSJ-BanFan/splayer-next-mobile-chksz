@@ -72,6 +72,7 @@ beforeEach(() => {
   mocks.config.mockImplementation((key: string) => {
     if (key === "update.channel") return "stable";
     if (key === "update.mirrors") return [];
+    if (key === "update.useMirror") return false;
     return undefined;
   });
   mocks.getAbi.mockResolvedValue({ abi: "arm64-v8a" });
@@ -160,6 +161,7 @@ describe("Android 应用内下载", () => {
     mocks.config.mockImplementation((key: string) => {
       if (key === "update.channel") return "stable";
       if (key === "update.mirrors") return ["https://ghfast.top", "ghfast.top"];
+      if (key === "update.useMirror") return true;
       return undefined;
     });
     mocks.detail.mockResolvedValue(
@@ -182,6 +184,32 @@ describe("Android 应用内下载", () => {
       percent: 0,
       total: ASSET_SIZE,
     });
+  });
+
+  it("未开启加速下载时只走原始地址，即使已经配置镜像", async () => {
+    mocks.config.mockImplementation((key: string) => {
+      if (key === "update.channel") return "stable";
+      if (key === "update.mirrors") return ["https://ghfast.top"];
+      if (key === "update.useMirror") return false;
+      return undefined;
+    });
+    mocks.detail.mockResolvedValue(
+      release([
+        { name: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`, url: ASSET_URL, size: ASSET_SIZE },
+      ]),
+    );
+    const { api } = await setup();
+
+    await api.download();
+
+    expect(mocks.startDownload).toHaveBeenCalledWith({
+      urls: [ASSET_URL],
+      fileName: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
+      expectedSize: ASSET_SIZE,
+    });
+
+    await api.check(false);
+    expect(mocks.detail).toHaveBeenLastCalledWith(REPO_URL, []);
   });
 
   it("发布页没有匹配安装包时不发起下载", async () => {

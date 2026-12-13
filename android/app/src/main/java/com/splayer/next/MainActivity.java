@@ -73,9 +73,10 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         observeSystemBarInsets();
         applyFixedTextZoom();
-        applyRendererPriority();
+        attachRendererKeepAlive();
         installRenderProcessGuard();
         installExternalLinkGuard();
+        handleScriptImportIntent(getIntent(), savedInstanceState);
     }
 
     /**
@@ -169,16 +170,28 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * 不可见时允许系统回收渲染进程
-     * 说明：播放器在服务里，渲染进程只是界面；把它标成可牺牲，系统清理内存时先杀界面而不是整个进程，
-     * 代价是回到前台要重载一次页面，而播放不会中断
+     * 挂上会话状态监听
+     * 说明：音频在服务里活着不代表界面能用，自动下一曲、通知栏歌词、收藏写回都由渲染层推送，
+     * 渲染进程一旦被回收，后台能播完这一首但接不上下一首，暂停后回前台还要整页重载
      */
-    private void applyRendererPriority() {
+    private void attachRendererKeepAlive() {
+        RendererKeepAlive.attach(this::applyRendererPriority);
+    }
+
+    /**
+     * 按会话状态调整渲染进程的回收策略
+     * 说明：会话还在就不允许系统回收渲染进程，界面活着这些链路才齐全；
+     * 会话结束（播放器回到 IDLE 或服务销毁）仍标成可牺牲，系统清理内存时先杀界面而不是整个进程
+     * @param sessionAlive - 是否还有已加载的播放会话
+     * @param state - 播放器状态名，只用于日志
+     */
+    private void applyRendererPriority(boolean sessionAlive, String state) {
         WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
         if (webView == null) {
             return;
         }
-        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
+        Log.i(TAG, "渲染进程保活 sessionAlive=" + sessionAlive + " state=" + state);
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !sessionAlive);
     }
 
     /**
@@ -224,6 +237,13 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onDestroy() {
+        // 桥销毁后 WebView 跟着销毁，监听留着会往已释放的 WebView 写优先级
+        RendererKeepAlive.detach();
+        super.onDestroy();
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // 点击下载通知会带上这个标记，界面还没就绪时先记下来，等回到前台再转给插件
@@ -231,6 +251,9 @@ public class MainActivity extends BridgeActivity {
             this.pendingUpdateOpen = true;
         }
         flushPendingUpdateOpen();
+        handleScriptImportIntent(intent, null);
+        // 后续 getIntent() 取到的应当是最新一次打开请求，避免重建界面时又处理一遍
+        setIntent(intent);
     }
 
     /**
@@ -243,6 +266,26 @@ public class MainActivity extends BridgeActivity {
         }
         this.pendingUpdateOpen = false;
         SplayerUpdatePlugin.onOpenRequested();
+    }
+
+    /**
+     * 受理系统「打开方式」送来的脚本
+     * 说明：界面重建（旋转屏幕、UI 模式切换）时拿到的是同一个 intent，再处理会把脚本装两遍，
+     * 所以只在 savedInstanceState 为空时处理；脚本文本由原生读出交给渲染层，仍走既有的安装流程
+     * @param intent - 拉起本界面的 intent，可能为空
+     * @param savedInstanceState - 界面重建时的状态，非空说明不是新的打开请求
+     */
+    private void handleScriptImportIntent(Intent intent, Bundle savedInstanceState) {
+        if (savedInstanceState != null || intent == null
+            || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+            return;
+        }
+        Uri data = intent.getData();
+        if (data == null) {
+            return;
+        }
+        PendingScriptImport.accept(this, data);
+        SplayerSystemPlugin.onScriptImportRequested();
     }
 
     /**

@@ -8,14 +8,38 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 
 const open = ref(false);
+/** 风险确认弹窗开关，开启加速下载前必须先确认 */
+const riskOpen = ref(false);
 /** 编辑副本，确认后才写回配置 */
 const mirrors = ref<string[]>([]);
+
+/** 当前是否启用加速下载 */
+const enabled = computed(() => settings.system.update.useMirror === true);
 
 watch(open, (value) => {
   if (value) mirrors.value = [...settings.system.update.mirrors];
 });
 
-/** 追加一条空白地址，由用户填写 */
+/**
+ * 切换加速下载，开启前先弹风险确认
+ * @param value - 开关目标状态
+ */
+const handleToggle = (value: boolean): void => {
+  if (value) {
+    riskOpen.value = true;
+    return;
+  }
+  void settings.setSystem("update.useMirror", false);
+};
+
+const acceptRisk = async (): Promise<void> => {
+  await settings.setSystem("update.useMirror", true);
+  riskOpen.value = false;
+};
+
+/**
+ * 追加一条空白地址，由用户填写
+ */
 const addMirror = (): void => {
   mirrors.value.push("");
 };
@@ -42,9 +66,36 @@ const handleConfirm = async (): Promise<void> => {
 </script>
 
 <template>
-  <SButton type="primary" variant="secondary" size="small" @click="open = true">
-    {{ t("settings.updateMirror.button") }}
-  </SButton>
+  <div class="flex flex-col gap-3" v-bind="$attrs">
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-sm font-medium">{{ t("settings.updateMirror.enableLabel") }}</p>
+      </div>
+      <SSwitch :model-value="enabled" @update:model-value="handleToggle" />
+    </div>
+    <div class="flex items-center gap-2">
+      <SButton variant="secondary" size="small" @click="open = true">
+        {{ t("settings.updateMirror.button") }}
+      </SButton>
+      <span v-if="!enabled" class="text-xs text-on-surface-variant/60">
+        {{ t("settings.updateMirror.disabledHint") }}
+      </span>
+    </div>
+  </div>
+
+  <SDialog v-model:open="riskOpen" :title="t('settings.updateMirror.riskTitle')" width="520px">
+    <p class="text-sm leading-relaxed text-on-surface-variant">
+      {{ t("settings.updateMirror.riskContent") }}
+    </p>
+    <template #footer="{ close }">
+      <div class="flex-1" />
+      <SButton variant="secondary" @click="close">{{ t("common.cancel") }}</SButton>
+      <SButton type="primary" @click="acceptRisk">
+        {{ t("settings.updateMirror.riskAccept") }}
+      </SButton>
+    </template>
+  </SDialog>
+
   <SDialog
     v-model:open="open"
     :title="t('settings.updateMirror.label')"

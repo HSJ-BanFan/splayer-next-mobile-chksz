@@ -1,0 +1,2921 @@
+{
+  "capability": {
+    "unavailableTitle": "この端末はこの機能に対応していません",
+    "onlineHint": "モバイル版ではオンラインランキング、特集、クラウド機能は提供されません。ローカル音楽とストリーミングサーバーは影響を受けません",
+    "downloadHint": "この端末ではダウンロード機能が有効になっていません"
+  },
+  "update": {
+    "dialogTitle": "新しいバージョンがあります",
+    "later": "あとで",
+    "download": "ダウンロード",
+    "downloading": "ダウンロード中",
+    "installNow": "再起動してインストール",
+    "goDownload": "ダウンロードページへ",
+    "goStore": "ストアで更新",
+    "upToDate": "最新バージョンです",
+    "readyToast": "アップデートの準備ができました。インストールできます",
+    "failed": "アップデートに失敗しました。しばらくしてから再試行してください",
+    "installing": "インストール中",
+    "downloadingTitle": "アップデートをダウンロード中",
+    "downloadedTitle": "アップデートをダウンロードしました",
+    "installingTitle": "アップデートをインストール中",
+    "downloadFailedTitle": "アップデートのダウンロードに失敗しました",
+    "bytesProgress": "{done} / {total}",
+    "retryDownload": "ダウンロードを再試行",
+    "backgroundHint": "ダウンロードはバックグラウンドで続行されます。ウィンドウは閉じてもかまいません",
+    "continueInBackground": "バックグラウンドで続行",
+    "installHint": "ダウンロードが完了しました。「インストール」をクリックして続行してください",
+    "install": "インストール",
+    "openProgress": "ダウンロードの進行状況",
+    "notesTitle": "更新内容",
+    "releasePage": "リリースページ",
+    "ignore": "このバージョンを無視",
+    "mirrorWarning": "高速ダウンロードが有効です。インストーラーは第三者ミラーを経由するため整合性を検証できません。GitHub Release からの直接ダウンロードを推奨します",
+    "goGitHubRelease": "GitHub Release を開く"
+  },
+  "agreement": {
+    "meta": "バージョン 1.0 · 発効日 2026 年 1 月 1 日",
+    "pageTitle": "サービス利用規約とプライバシーポリシー",
+    "pageHint": "このページは閲覧専用です。規約の内容は現在のアプリバージョンに組み込まれた本文が優先されます",
+    "tabs": {
+      "tos": "サービス利用規約",
+      "privacy": "プライバシーポリシー"
+    },
+    "scrollHint": "最後までスクロールするとチェックできます",
+    "agree": "「サービス利用規約」と「プライバシーポリシー」を読み、同意します",
+    "accept": "同意して続行",
+    "tos": {
+      "title": "SPlayer-Next サービス利用規約",
+      "blocks": [
+        {
+          "heading": "一、規約の適用範囲と同意",
+          "body": [
+            "本規約は、あなたと SPlayer-Next（以下「本アプリ」）との間で、本アプリのインストールおよび利用に関して締結される規約です。",
+            "本アプリはモバイル端末で動作するローカル音楽プレーヤーであり、本機またはあなたがアクセス権を持つ音声ファイルの再生と整理に使用され、サードパーティの音楽プラットフォームアカウント、音源、プラグインを必要に応じて連携できます。",
+            "本アプリの利用を開始した時点で、本規約のすべての条項を読み、同意したものとみなします。同意いただけない場合は、利用を中止し、本アプリをアンインストールしてください"
+          ]
+        },
+        {
+          "heading": "二、ソフトウェアの性質とライセンス",
+          "body": [
+            "本アプリはクライアントツールソフトウェアとして提供されるものであり、一般向けのクラウド音楽サービスを運営せず、独自のアカウント体系を構築せず、あなたの音声ファイルを預かりまたはアップロードすることもありません。",
+            "リポジトリのライセンスに従うことを条件に、ご自身の端末に本アプリをインストールして実行できます",
+            "本アプリは「現状のまま」提供され、開発者は特定目的への適合性、サービスの継続性、エラーなく動作することについて保証しません"
+          ]
+        },
+        {
+          "heading": "三、あなたの利用義務",
+          "body": [
+            "本アプリにインポートする音声、カバーアート、歌詞などの素材について、その出所が合法であることと、必要な利用権を有していることを確認してください",
+            "本アプリを利用して、著作権の侵害、違法情報の拡散、サードパーティプラットフォームの有料化や地域制限の回避などを行ってはなりません",
+            "サードパーティの音源とプラグインはご自身の判断で有効化するものであり、その結果はご自身の責任で負担していただきます"
+          ]
+        },
+        {
+          "heading": "四、サードパーティプラットフォームと外部サービス",
+          "body": [
+            "サードパーティの音楽プラットフォーム（NetEase Cloud Music、QQミュージック、Kugou など）にログインする際、アカウントの認証情報は本機にのみ保存され、お使いの端末がそのプラットフォームのサーバーと直接通信します。",
+            "サードパーティプラットフォームのコンテンツの著作権、サービスの可用性、課金は当該プラットフォームの責任です。プラットフォームの API 変更により該当機能が利用できなくなる場合がありますが、本アプリはこれによる賠償責任を負いません",
+            "アプリ内で開いた外部リンクはサードパーティのページに移動します。その内容とデータの取り扱いは本アプリの管理下にありません"
+          ]
+        },
+        {
+          "heading": "五、免責と責任の制限",
+          "body": [
+            "端末の故障、システム更新、ストレージの破損、ファイルの誤削除によるデータの消失について、本アプリは責任を負いません。音楽ファイルとライブラリ設定はご自身でバックアップしてください",
+            "法律で認められる最大限の範囲で、本アプリは、本アプリの利用または利用不能により生じた間接的な損害および逸失利益について責任を負いません",
+            "本アプリは、サードパーティの音源から取得したコンテンツの合法性を一切保証しません。関連するリスクはご自身で判断し、負担してください"
+          ]
+        },
+        {
+          "heading": "六、規約の変更と終了",
+          "body": [
+            "本アプリはバージョン更新に伴い本規約を変更する場合があります。規約のバージョンが変更された場合は、アプリ内で改めて確認を求めます",
+            "本アプリの利用を中止してアンインストールすることで、いつでも本規約を終了できます。アンインストールしても、端末上に既にある音声ファイルは削除されません"
+          ]
+        },
+        {
+          "heading": "七、その他",
+          "body": [
+            "本規約に定めのない事項については、お住まいの地域の法律で強制的に適用される規定が適用されます",
+            "本規約についてご不明な点は、アプリのリポジトリの Issue フィードバック窓口から開発者にお問い合わせください"
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "SPlayer-Next プライバシーポリシー",
+      "blocks": [
+        {
+          "heading": "一、適用範囲",
+          "body": [
+            "本ポリシーは、本アプリの実行中に、あなたの端末、ライブラリ、サードパーティアカウントに関する情報をどのように扱うかを説明します",
+            "本アプリはクラウド上のアカウント体系を独自に構築していません。開発者アカウントを登録しなくても、ローカル再生機能を利用できます"
+          ]
+        },
+        {
+          "heading": "二、本機でのみ処理される情報",
+          "body": [
+            "音楽ライブラリのフォルダー、曲のメタデータ、再生履歴、お気に入りとプレイリスト、歌詞とカバーアートのキャッシュ、外観と再生の設定は、すべてお使いの端末内（アプリ専用ディレクトリまたはアプリのデータベース）に保存されます",
+            "上記の情報が開発者のサーバーにアップロードされることはありません。アプリをアンインストールするか、システムのアプリ管理でアプリデータを消去すると、これらの情報は削除されます"
+          ]
+        },
+        {
+          "heading": "三、端末の権限と用途",
+          "body": [
+            "通知の権限（Android 13 以上）：再生コントロールと再生中の曲情報を表示するために使用します。拒否しても再生機能は利用できますが、通知領域に再生コントロールは表示されません",
+            "音声の読み取り権限：初回案内や設定で選択した音楽フォルダーを読み取り、ローカルライブラリのインデックスを作成するためにのみ使用します",
+            "フォアグラウンドサービスとウェイクロック：アプリがバックグラウンドに回った後も再生を継続し、再生位置を更新するために使用します",
+            "オーバーレイ表示の権限：フローティング歌詞を有効にしたときのみ、他のアプリの上に歌詞を表示するために使用します",
+            "ネットワークとネットワーク状態の権限：サードパーティの音源、歌詞、カバーアートの各サービスへのリクエスト、およびアプリの更新確認に使用します"
+          ]
+        },
+        {
+          "heading": "四、ネットワークリクエストに含まれる情報",
+          "body": [
+            "サードパーティのプラットフォームや音源にリクエストを送る際、そのサービスの要件に従って、曲の識別子、ログイン済みの認証情報、端末のネットワークアドレス（IP）が送信されます。これはリクエストの完了に必要なものであり、受信者は当該サードパーティサービスです",
+            "更新を確認する際は、アプリの配布チャネルにバージョン情報を問い合わせますが、ライブラリの内容は送信されません"
+          ]
+        },
+        {
+          "heading": "五、サードパーティアカウントの認証情報",
+          "body": [
+            "アプリ内でサードパーティの音楽プラットフォームにログインすると、ログイン Cookie またはトークンは本機のアプリ専用ディレクトリにのみ保存され、あなたの代理として当該プラットフォームにリクエストを送るために使用されます",
+            "本アプリはこれらの認証情報を開発者のサーバーにアップロードしません。ログアウトするか、アプリデータを消去すると削除されます"
+          ]
+        },
+        {
+          "heading": "六、サードパーティのプラグインと音源",
+          "body": [
+            "ご自身でインポートしたプラグインスクリプトは、ネットワークにアクセスしたり本機のデータを読み取ったりする場合があります。その動作はプラグインの作者が決めるものであり、信頼できる提供元のプラグインのみを有効にしてください"
+          ]
+        },
+        {
+          "heading": "七、共有と開示",
+          "body": [
+            "本アプリは、開発者以外の第三者にあなたのライブラリと再生データを販売または共有しません",
+            "法律で明確に求められた場合、またはあなたが明確に指示した場合を除き、本アプリは本機に保存されたデータを外部に提供しません"
+          ]
+        },
+        {
+          "heading": "八、あなたの管理権",
+          "body": [
+            "設定からいつでも音楽ライブラリのフォルダーを削除し、サードパーティアカウントからログアウトし、フローティング歌詞と通知をオフにできます",
+            "システム設定で許可済みの権限を取り消すか、システムのアプリ管理で本アプリのデータをすべて消去できます",
+            "サービス利用規約とプライバシーポリシーは、「設定 → このアプリについて → サービス利用規約とプライバシーポリシー」からいつでも再確認できます"
+          ]
+        },
+        {
+          "heading": "九、未成年者",
+          "body": [
+            "18 歳未満の方は、保護者の同伴のもとで本規約と本ポリシーをお読みいただき、保護者の同意を得たうえで本アプリをご利用ください"
+          ]
+        },
+        {
+          "heading": "十、ポリシーの更新と連絡先",
+          "body": [
+            "本ポリシーはアプリのバージョン更新に伴い変更される場合があります。重要な変更がある場合は、アプリ内で改めて確認を求めます",
+            "関連するご質問は、アプリのリポジトリの Issue フィードバック窓口から開発者にお問い合わせください"
+          ]
+        }
+      ]
+    }
+  },
+  "agreementUpdate": {
+    "title": "利用規約と免責事項が更新されました",
+    "subtitle": "規約の内容が変更されました。改めてお読みいただき、同意のうえご利用ください",
+    "accept": "読み、同意して続行",
+    "reject": "同意しないで終了"
+  },
+  "common": {
+    "back": "戻る",
+    "confirm": "確認",
+    "cancel": "キャンセル",
+    "close": "閉じる",
+    "configure": "設定",
+    "more": "その他",
+    "save": "保存",
+    "add": "追加",
+    "edit": "編集",
+    "delete": "削除",
+    "enable": "有効にする",
+    "enabled": "有効",
+    "disabled": "無効",
+    "active": "有効",
+    "saveAndRelaunch": "保存して再起動",
+    "reset": "リセット",
+    "retry": "再試行",
+    "prev": "前へ",
+    "next": "次へ",
+    "search": "検索",
+    "loading": "読み込み中",
+    "noData": "データがありません",
+    "noMore": "これ以上ありません ~",
+    "refreshCache": "キャッシュを更新",
+    "success": "成功",
+    "copied": "コピーしました",
+    "copyFailed": "コピーに失敗しました",
+    "playAll": "すべて再生",
+    "totalSongs": "全 {count} 曲",
+    "totalAlbums": "全 {count} 枚のアルバム",
+    "totalArtists": "全 {count} 人のアーティスト",
+    "totalPlaylists": "全 {count} 個のプレイリスト"
+  },
+  "notice": {
+    "ok": "了解",
+    "info": "ヒント",
+    "success": "操作に成功しました",
+    "warning": "ご注意ください",
+    "error": "操作に失敗しました"
+  },
+  "comments": {
+    "name": "曲のコメント",
+    "title": "「{name}」へのコメント",
+    "hot": "人気のコメント",
+    "new": "最新のコメント",
+    "loading": "コメントを読み込み中...",
+    "empty": "コメントはまだありません",
+    "noSource": "利用可能なコメント元がありません",
+    "unsupported": "このプラットフォームはコメントに対応していません",
+    "noMatch": "NetEase Cloud Music の該当曲が見つからず、コメントを取得できません",
+    "refresh": "コメントを更新",
+    "location": "{location} から",
+    "page": "{page} / {total} ページ"
+  },
+  "equalizer": {
+    "title": "イコライザー",
+    "preamp": "プリアンプ",
+    "preset": {
+      "label": "プリセット",
+      "flat": "デフォルト",
+      "pop": "ポップス",
+      "rock": "ロック",
+      "classical": "クラシック",
+      "electronic": "エレクトロニック",
+      "bass": "重低音",
+      "vocal": "ボーカル",
+      "dance": "ダンス",
+      "soft": "軽音楽",
+      "custom": "カスタム"
+    }
+  },
+  "speed": {
+    "title": "再生速度",
+    "speed": "速度",
+    "pitchSync": "ピッチ同期",
+    "pitchSyncTip": "速度を変えても元のピッチを保ちます",
+    "pitch": "ピッチ",
+    "semitone": "{n} 半音"
+  },
+  "autoClose": {
+    "title": "スリープタイマー",
+    "duration": "時間",
+    "unitHint": "単位：分",
+    "custom": "カスタム",
+    "minute": "{n} 分",
+    "waitSongEnd": "曲の最後まで待つ",
+    "waitSongEndTip": "設定時刻に達したら、この曲の再生が終わるまで待ってから停止します",
+    "remaining": "残り時間",
+    "start": "有効にする",
+    "update": "更新",
+    "stop": "タイマーをオフ"
+  },
+  "abLoop": {
+    "title": "AB リピート",
+    "enable": "リピートを有効にする",
+    "enableTip": "先に A と B の 2 点を設定する必要があります（B > A）",
+    "pointA": "開始点 A",
+    "pointB": "終了点 B",
+    "setCurrent": "現在位置に設定",
+    "clear": "クリア",
+    "minus": "-{n}s",
+    "plus": "+{n}s",
+    "warningBLessThanA": "B 点は A 点より後に設定してください。リピートは有効になっていません"
+  },
+  "uiZoom": {
+    "title": "画面の拡大縮小",
+    "range": "調整可能範囲：50% - 200%",
+    "reset": "デフォルトに戻す"
+  },
+  "nav": {
+    "home": "ホーム",
+    "library": "ライブラリ",
+    "liked": "お気に入りの曲",
+    "history": "再生履歴",
+    "download": "ダウンロード管理",
+    "favorites": "お気に入り",
+    "cloud": "マイクラウド",
+    "streaming": "メディアソース",
+    "stats": "統計",
+    "reload": "ホットリロード",
+    "devtools": "開発者ツール",
+    "globalSettings": "グローバル設定",
+    "searchPlaceholder": "曲、アーティスト、アルバムを検索",
+    "openSidebar": "サイドバーを開く",
+    "searchGoto": "「{keyword}」を検索",
+    "searchCommandHint": "曲を検索、または / を入力してコマンドモードへ",
+    "searchCommandTip": "キーワードを入力して設定項目やページへ移動、またはよく使う操作を実行します",
+    "searchSection": {
+      "quick": "クイック",
+      "history": "検索履歴",
+      "pages": "ページ",
+      "actions": "操作"
+    },
+    "searchHistoryClearConfirm": "検索履歴をすべて削除しますか？",
+    "searchFooter": {
+      "select": "選択",
+      "run": "実行",
+      "command": "コマンド"
+    },
+    "searchMenu": {
+      "copy": "コピー",
+      "paste": "貼り付け",
+      "pasteSearch": "貼り付けて検索"
+    },
+    "menu": {
+      "hideFromSidebar": "サイドバーで非表示にする",
+      "customizeSidebar": "サイドバーをカスタマイズ"
+    },
+    "link": {
+      "song": "「{id}」を直接再生",
+      "album": "アルバム「{id}」へ移動",
+      "artist": "アーティスト「{id}」へ移動",
+      "playlist": "プレイリスト「{id}」へ移動"
+    },
+    "settings": "設定"
+  },
+  "recognition": {
+    "title": "楽曲認識",
+    "entry": "楽曲認識",
+    "start": "認識を開始",
+    "sourceLabel": "音声ソース",
+    "source": {
+      "system": "デスクトップ音声",
+      "microphone": "マイク",
+      "systemAudio": "デスクトップ音声",
+      "builtinMic": "デフォルトのマイク",
+      "externalMic": "外部マイク",
+      "micFallback": "マイク {index}",
+      "selected": "選択済み",
+      "page": "{page} ページ目",
+      "prevPage": "前のページ",
+      "nextPage": "次のページ"
+    },
+    "phase": {
+      "capturing": "聴き取り中…",
+      "fingerprinting": "フィンガープリントを生成中…",
+      "matching": "ライブラリと照合中…"
+    },
+    "empty": "曲を認識できませんでした。音源に近づいて再試行してください",
+    "retry": "もう一度試す",
+    "cancel": "キャンセル",
+    "play": "再生",
+    "unavailable": "このデバイスは楽曲認識に対応していません",
+    "searching": "この曲を検索",
+    "error": {
+      "unsupported": "現在のプラットフォームはこのデバイスでの収音に対応していません",
+      "no-device": "利用可能な音声デバイスが見つかりません",
+      "permission-denied": "システム設定で SPlayer に{source}の録音を許可してください",
+      "capture-failed": "音声の収音に失敗しました",
+      "silent-input": "音声を収音できませんでした。音声出力を確認してください",
+      "silent-system-mac": "システム音声を収音できませんでした。他のアプリが再生中であることを確認し、システム設定の「プライバシーとセキュリティ」で SPlayer にシステム音声の録音を許可してください",
+      "network": "照合サービスが利用できません。しばらくしてから再試行してください",
+      "afp-unavailable": "音声フィンガープリントライブラリが利用できません",
+      "unknown": "認識に失敗しました。もう一度お試しください"
+    }
+  },
+  "home": {
+    "greetingLine": "{greeting}、{name}",
+    "greeting": {
+      "dawn": "おはようございます",
+      "morning": "おはようございます",
+      "noon": "こんにちは",
+      "afternoon": "こんにちは",
+      "evening": "こんばんは"
+    },
+    "stats": {
+      "weekDuration": "今週の再生時間",
+      "newFavorites": "新しいお気に入り",
+      "listenStreak": "連続再生",
+      "unitHour": "h",
+      "unitSong": "曲",
+      "unitDay": "日"
+    },
+    "duration": {
+      "hm": "{hours}時間{minutes}分",
+      "hours": "{hours}時間",
+      "minutes": "{minutes}分"
+    },
+    "subtitle": {
+      "plain1": "今日もいい音楽と一緒に過ごせますように",
+      "plain2": "ヘッドホンをつけて、少しだけ世界を静かに",
+      "plain3": "音楽の準備ができました。1曲選んで始めましょう",
+      "streak": "{days}日連続で再生中です。この調子で続けましょう",
+      "weekListened": "今週は {duration} 再生しました",
+      "weekMore": "今週は先週より {duration} 多く再生しました",
+      "weekLess": "今週は先週より {duration} 少なく再生しました",
+      "favorites": "今週は {count} 曲を新しくお気に入りに追加しました",
+      "recent": "今日は何を聴きますか？前回の続きから {count} 曲を再生しましょう"
+    },
+    "quickActions": {
+      "luck": {
+        "title": "おまかせ再生",
+        "desc": "ランダムに1曲再生",
+        "empty": "ライブラリにまだ曲がありません"
+      },
+      "daily": {
+        "title": "毎日のおすすめ",
+        "desc": "毎日選りすぐりをお届けします"
+      },
+      "heartMode": {
+        "title": "ハートモード",
+        "desc": "好みに合わせて自動で再生"
+      },
+      "fm": {
+        "title": "プライベートFM",
+        "desc": "次々とおすすめをお届けします"
+      }
+    },
+    "continue": {
+      "repeatTitle": "よく聴く曲",
+      "repeatSubtitle": "よく聴いている {count} 曲",
+      "continueTitle": "続きを聴く",
+      "continueSubtitle": "最近聴いている {count} 曲",
+      "empty": "再生履歴がまだありません。何か聴いてみましょう",
+      "playCount": "{count}回再生"
+    },
+    "recommend": {
+      "title": "あなただけのプレイリスト",
+      "titleGuest": "おすすめプレイリスト",
+      "subtitle": "あなたに合わせたプレイリストを厳選",
+      "subtitleGuest": "みんなが聴いている人気プレイリスト"
+    },
+    "radar": {
+      "title": "レーダープレイリスト",
+      "subtitle": "好みに合った音楽を継続的におすすめ"
+    },
+    "artists": {
+      "title": "アーティストのおすすめ",
+      "subtitle": "好きになりそうなアーティストを見つけましょう"
+    },
+    "albums": {
+      "title": "新着アルバム",
+      "subtitle": "できたてのアルバム"
+    },
+    "hero": {
+      "play": "今すぐ再生",
+      "addQueue": "キューに追加",
+      "empty": "再生できる曲がありません",
+      "added": "{count} 曲をキューに追加しました",
+      "daily": {
+        "tag": "毎日のおすすめ",
+        "title": "「{song}」から聴いてみる",
+        "subtitle": "好みに合わせて厳選 · {count} 曲"
+      },
+      "local": {
+        "tag": "ローカルライブラリ",
+        "title": "ランダムで「{song}」が選ばれました",
+        "subtitle": "ローカルライブラリからランダムに厳選 · {count} 曲"
+      },
+      "liked": {
+        "tag": "お気に入り",
+        "title": "お気に入りの音楽を聴いてみましょう~",
+        "subtitle": "お気に入りの音楽すべて · {count} 曲"
+      }
+    }
+  },
+  "login": {
+    "qrTipWaiting": "APP を開いて QR コードをスキャンしてログインしてください",
+    "qrTipScanned": "スキャンに成功しました。APP でログインを承認してください",
+    "qrTipExpired": "QR コードの有効期限が切れました。再試行中",
+    "qrTipDone": "ログインに成功しました",
+    "qrTipUnknown": "状態が異常です。もう一度お試しください",
+    "qrRefresh": "QR コードを更新",
+    "autoFetch": "自動取得",
+    "autoFetchTitle": "ご利用前の注意",
+    "autoFetchTip": "この機能はアカウントの安全を完全に保証するものではありません。ご自身の判断でご利用ください。ウィンドウを開いた際に画面が白くなる、またはクリックできない場合は、閉じて再試行してください",
+    "autoFetchConfirm": "了解しました",
+    "manualCookie": "手動入力",
+    "cookieHint": "Cookie の MUSIC_U フィールドのみ必要です。例：MUSIC_U=xxxx;",
+    "cookiePlaceholder": "Cookie を貼り付け（MUSIC_U=xxx; が必須）",
+    "cookieInvalid": "Cookie が無効です。MUSIC_U を含める必要があります",
+    "cookieConfirm": "ログイン",
+    "webLogin": "NetEase Cloud Music のログインを開く",
+    "webLogining": "ログインを待機中",
+    "webLoginTip": "クリックすると NetEase Cloud Music の公式ページでログインします。ログインに成功すると自動的にアプリへ戻り、ログイン状態が保存されます",
+    "success": "ログインに成功しました",
+    "failed": "ログインに失敗しました。もう一度お試しください",
+    "credentialSavedNoProfile": "ログイン情報は保存されましたが、アカウント情報の読み込みに失敗しました。しばらくしてから再試行してください",
+    "errorNoCredential": "ログインページからログイン情報が返されませんでした",
+    "errorVerifyFailed": "ログイン情報は保存されましたが、サーバーがログイン状態を認識できませんでした",
+    "errorNetwork": "ネットワークリクエストに失敗しました",
+    "errorStorage": "ログイン情報の保存に失敗しました",
+    "errorUnsupported": "現在のプラットフォームはアカウントログインに対応していません",
+    "unknownUser": "不明なユーザー",
+    "logout": "ログアウト",
+    "logoutConfirmTitle": "ログアウト",
+    "logoutConfirmDesc": "現在のアカウントからログアウトしますか？",
+    "logoutDone": "ログアウトしました"
+  },
+  "search": {
+    "title": "検索",
+    "plugins": "プラグイン",
+    "pluginSource": "音源を選択",
+    "platformNames": {
+      "netease": "NetEase Cloud Music",
+      "qqmusic": "QQミュージック",
+      "kugou": "Kugou Music",
+      "kuwo": "Kuwo Music",
+      "migu": "Migu Music"
+    },
+    "platformState": {
+      "loading": "音源プラグインを読み込んでいます。しばらくすると自動で復帰します",
+      "error": "音源プラグインの読み込みに失敗しました。プラグインページで原因を確認できます",
+      "disabled": "音源プラグインは無効になっています。有効にすると使用できます",
+      "unloaded": "音源プラグインは実行されていません。プラグインページで有効にできます",
+      "unsupported": "この音源は現在のバージョンでは検索に対応していません"
+    },
+    "titleSuffix": "の検索結果",
+    "emptyKeyword": "キーワードを入力して検索を開始してください",
+    "noResults": "一致するコンテンツが見つかりません",
+    "noResultsHint": "別のキーワードにするか、音源を切り替えてみてください",
+    "errorTitle": "検索に失敗しました",
+    "tabs": {
+      "songs": "曲",
+      "albums": "アルバム",
+      "artists": "アーティスト",
+      "playlists": "プレイリスト"
+    }
+  },
+  "streaming": {
+    "favoritesOnly": "お気に入りのみ",
+    "hint": "メディアソースに接続",
+    "hintDetail": "個人用ストリーミングサーバーを追加します。設定内容はすべて暗号化されます",
+    "errorCode": {
+      "auth": "認証に失敗しました",
+      "network": "ネットワークエラー",
+      "protocol": "プロトコルエラー",
+      "unknown": "不明なエラー"
+    },
+    "tabs": {
+      "songs": "楽曲",
+      "albums": "アルバム",
+      "artists": "アーティスト",
+      "playlists": "プレイリスト"
+    },
+    "empty": {
+      "noFavorites": "現在のサーバーにお気に入りの曲はありません",
+      "noServer": "ストリーミングサーバーが設定されていません",
+      "addHint": "右上の追加ボタンから始めてください",
+      "goToSettings": "設定から追加してください",
+      "notConnected": "サーバーに接続されていません",
+      "noResults": "コンテンツが見つかりません"
+    },
+    "server": {
+      "type": "種類",
+      "name": "名前",
+      "namePlaceholder": "識別用の別名",
+      "url": "サーバーアドレス",
+      "username": "ユーザー名",
+      "password": "パスワード",
+      "test": "接続テスト",
+      "testOk": "接続に成功しました",
+      "testFail": "接続に失敗しました",
+      "add": "メディアソースを追加",
+      "edit": "サーバーを編集",
+      "added": "サーバーを追加しました",
+      "updated": "サーバーを更新しました",
+      "removed": "サーバーを削除しました",
+      "deleteConfirmTitle": "サーバーを削除",
+      "deleteConfirm": "サーバー「{name}」を削除しますか？この操作は取り消せません。",
+      "connect": "接続",
+      "connected": "接続済み",
+      "connectFailed": "接続に失敗しました",
+      "disconnect": "切断",
+      "disconnected": "切断しました",
+      "active": "現在有効",
+      "lastConnected": "最終接続",
+      "errors": {
+        "nameEmpty": "サーバー名を入力してください",
+        "urlInvalid": "有効な URL を入力してください（http:// または https://）",
+        "usernameEmpty": "ユーザー名を入力してください",
+        "passwordEmpty": "パスワードを入力してください"
+      }
+    },
+    "actions": {
+      "settings": "ストリーミング設定"
+    }
+  },
+  "player": {
+    "prev": "前へ",
+    "next": "次へ",
+    "transitioning": "トランジション",
+    "automixing": "AutoMix",
+    "heartMode": {
+      "needLogin": "ログインするとハートモードを使えます",
+      "noSeed": "ハートモードのシード曲がありません",
+      "loading": "ハートモードを起動しています…",
+      "entered": "ハートモードを起動しました",
+      "already": "すでにハートモードです",
+      "failed": "ハートモードを起動できませんでした。しばらくしてから再度お試しください",
+      "exit": "ハートモードを終了"
+    },
+    "fm": {
+      "needLogin": "ログインするとプライベートFMを使えます",
+      "loading": "プライベートFMを起動しています…",
+      "entered": "プライベートFMを起動しました",
+      "already": "すでにプライベートFMです",
+      "failed": "プライベートFMを起動できませんでした。しばらくしてから再度お試しください",
+      "modeSettings": "プライベートFMのモード選択",
+      "modeTooltip": "FMのモードとシーン",
+      "modeSettingsTip": "好みの推薦モードとシーンを選択してください",
+      "dislike": "この曲は好みではない"
+    },
+    "lyricOffset": {
+      "title": "歌詞のオフセット",
+      "hint": "正の値で歌詞が早まります。単位はミリ秒です"
+    },
+    "lyricMatch": {
+      "title": "歌詞を照合",
+      "searchPlaceholder": "曲名またはアーティストを入力",
+      "search": "検索",
+      "searchFailed": "検索に失敗しました。しばらくしてから再度お試しください",
+      "saveFailed": "保存に失敗しました。しばらくしてから再度お試しください",
+      "noResults": "候補が見つかりません",
+      "noLyric": "この曲に利用できる歌詞はありません",
+      "previewHint": "左側の候補をクリックすると歌詞をプレビューできます",
+      "current": "現在",
+      "tagBest": "ベストマッチ",
+      "tagName": "曲名が一致",
+      "tagArtist": "アーティストが一致",
+      "tagDuration": "再生時間が近い",
+      "currentPick": "手動で選択済み：{name}（{platform}）",
+      "restoreAuto": "自動照合に戻す",
+      "preferenceIgnored": "手動で歌詞を選択済み",
+      "apply": "この歌詞を使用"
+    },
+    "lyricPlaceholder": {
+      "loading": "歌詞を読み込み中",
+      "empty": "歌詞がありません"
+    },
+    "lyricCredit": "歌詞提供",
+    "collapse": "プレイヤーを折りたたむ",
+    "copyLyric": {
+      "title": "歌詞をコピー",
+      "contentLabel": "コピーする内容",
+      "translation": "翻訳",
+      "romaji": "音訳",
+      "emptyLine": "空行",
+      "songName": "曲名",
+      "artist": "アーティスト",
+      "selectAll": "すべて選択",
+      "deselectAll": "すべて解除",
+      "invert": "選択を反転",
+      "selected": "{n} 行を選択中",
+      "copy": "コピー",
+      "copyRaw": "原文をコピー",
+      "exportImage": "画像を書き出す",
+      "saveDialogTitle": "歌詞画像を保存",
+      "saved": "選択した場所に保存しました",
+      "fileSuffix": "歌詞シェア",
+      "exportFailed": "画像の書き出しに失敗しました",
+      "empty": "コピーできる内容がありません"
+    },
+    "repeatMode": {
+      "list": "リストリピート",
+      "one": "1曲リピート"
+    },
+    "shuffleMode": {
+      "on": "シャッフル再生",
+      "off": "順番に再生"
+    },
+    "playMode": {
+      "list": "再生モード：リストリピート",
+      "one": "再生モード：1曲リピート",
+      "shuffle": "再生モード：シャッフル再生"
+    },
+    "desktopLyric": "デスクトップ歌詞"
+  },
+  "songList": {
+    "title": "タイトル",
+    "album": "アルバム",
+    "actions": "操作",
+    "size": "サイズ",
+    "duration": "再生時間",
+    "noResults": "一致する曲がありません",
+    "explicitTagLabel": "Explicit コンテンツ（露骨な表現）",
+    "sort": {
+      "mode": "並び順",
+      "order": "並べ替えの方向",
+      "default": "デフォルト",
+      "asc": "昇順",
+      "desc": "降順",
+      "byTitle": "タイトル",
+      "byArtist": "アーティスト",
+      "byAlbum": "アルバム",
+      "byPath": "ファイルパス",
+      "byDuration": "再生時間",
+      "bySize": "サイズ",
+      "byMtime": "更新日時",
+      "byCtime": "作成日時",
+      "byName": "名前",
+      "byTrackCount": "曲数",
+      "byTrack": "トラック番号"
+    },
+    "context": {
+      "play": "再生",
+      "playNext": "次に再生",
+      "showInExplorer": "ファイルの場所を開く",
+      "copyFile": "曲ファイルをコピー",
+      "copyPath": "ファイルパスをコピー",
+      "editTags": "メタデータを編集",
+      "download": "曲をダウンロード",
+      "deleteFile": "ファイルを削除",
+      "searchSame": "同名で検索",
+      "more": "その他の操作",
+      "copyTitle": "曲名をコピー",
+      "copyId": "曲の ID をコピー",
+      "copyUrl": "曲のリンクを共有"
+    },
+    "batch": {
+      "manage": "一括管理",
+      "selected": "{count} 曲を選択中",
+      "invert": "選択を反転",
+      "addToQueue": "再生キューに追加",
+      "download": "一括ダウンロード",
+      "exit": "終了",
+      "exitSelection": "複数選択を終了"
+    },
+    "delete": {
+      "removeConfirmOne": "{type}から「{title}」を削除しますか？",
+      "removeConfirm": "{type}から {count} 曲を削除しますか？",
+      "fileTitle": "ファイルを削除",
+      "fileConfirmOne": "ディスクから「{title}」を削除しますか？この操作は取り消せません",
+      "fileConfirm": "ディスクから {count} 個のファイルを削除しますか？この操作は取り消せません"
+    },
+    "toast": {
+      "addedToNext": "次の曲として追加しました"
+    }
+  },
+  "quality": {
+    "outputInfo": "出力情報",
+    "outputSection": "出力情報",
+    "outputMode": "出力モード",
+    "dspSection": "音声処理",
+    "details": "音質の詳細",
+    "codec": "コーデック",
+    "sampleRate": "サンプルレート",
+    "bitDepth": "ビット深度",
+    "bitRate": "ビットレート",
+    "channels": "チャンネル",
+    "stereo": "ステレオ",
+    "mono": "モノラル",
+    "multiChannel": "マルチチャンネル",
+    "tempoPitch": "速度・ピッチ変更",
+    "limiter": "出力リミッター",
+    "resampling": "リサンプリング"
+  },
+  "playlist": {
+    "title": "プレイリスト",
+    "empty": "プレイリストは空です",
+    "unknownArtist": "不明なアーティスト",
+    "clearList": "リストをクリア",
+    "locateCurrent": "再生中",
+    "clearConfirmTitle": "プレイリストをクリア",
+    "clearConfirmContent": "すべてのプレイリストをクリアしますか？この操作は取り消せません！"
+  },
+  "liked": {
+    "title": "お気に入りの曲",
+    "action": {
+      "add": "お気に入りに追加",
+      "remove": "お気に入りから削除"
+    },
+    "tabs": {
+      "local": "ローカル",
+      "online": "オンライン"
+    },
+    "empty": {
+      "local": "お気に入りのローカル曲はまだありません。曲の右側のハートをクリックしてみてください",
+      "online": "お気に入りのオンライン曲はまだありません"
+    },
+    "needLogin": "ログインするとオンラインのお気に入りを表示できます",
+    "toast": {
+      "added": "お気に入りに追加しました",
+      "removed": "お気に入りから削除しました",
+      "needLogin": "先にアカウントにログインしてください",
+      "unsupported": "このソースはお気に入りに対応していません",
+      "failed": "操作に失敗しました。しばらくしてから再試行してください"
+    }
+  },
+  "cloud": {
+    "title": "マイクラウド",
+    "empty": "クラウドにまだ曲がありません",
+    "needLogin": "ログインするとクラウドの曲を表示できます",
+    "removeAction": "クラウドから削除",
+    "removeTitle": "クラウドの曲を削除",
+    "removeConfirmOne": "クラウドから「{title}」を削除しますか？この操作は取り消せません",
+    "removeConfirm": "選択した {count} 曲をクラウドから削除しますか？この操作は取り消せません",
+    "match": {
+      "action": "曲情報の修正",
+      "title": "クラウド曲情報の修正",
+      "sourceId": "元の曲 ID",
+      "targetId": "一致する ID",
+      "targetIdPlaceholder": "照合する曲 ID を入力してください",
+      "verify": "検証",
+      "verified": "検証に成功しました",
+      "confirm": "修正を確定",
+      "inputRequired": "照合する曲 ID を入力してください",
+      "invalidId": "有効な数字の曲 ID を入力してください",
+      "notFound": "曲が見つかりません。もう一度お試しください",
+      "verifySuccess": "検証に成功しました",
+      "verifyFailed": "検証に失敗しました。もう一度お試しください",
+      "needLogin": "先に NetEase Cloud Music アカウントにログインしてください",
+      "sameId": "元の曲 ID と同じため、修正は不要です",
+      "needVerify": "曲が検証されていません。先に検証をクリックしてください",
+      "success": "曲情報を修正しました",
+      "failed": "修正に失敗しました。もう一度お試しください"
+    },
+    "upload": {
+      "button": "アップロード",
+      "title": "クラウドにアップロード",
+      "selectFile": "ファイルを選択",
+      "emptyHint": "「ファイルを選択」をクリックしてアップロードする曲を追加してください",
+      "clearFinished": "完了した項目をクリア",
+      "instant": "インスタントアップロード",
+      "done": "完了",
+      "reading": "読み込み中",
+      "retry": "再試行",
+      "remove": "リストから削除",
+      "capacityFull": "クラウドの空き容量が不足しています",
+      "riskTip": "アップロードによりアカウントがリスク管理の対象になる場合があります。慎重にご利用ください。アップロード完了後、クラウド側での照合に時間がかかるため、しばらくしてから更新して確認してください",
+      "error": "アップロードに失敗しました",
+      "errorWithCode": "アップロードに失敗しました（{code}）",
+      "unavailable": "モバイル版ではアップロードに対応していません"
+    }
+  },
+  "history": {
+    "title": "再生履歴",
+    "empty": "再生履歴はまだありません。まずは何か聴いてみましょう",
+    "clear": "履歴をクリア",
+    "clearConfirmTitle": "再生履歴をクリア",
+    "clearConfirmContent": "すべての再生履歴をクリアしますか？この操作は取り消せません！"
+  },
+  "download": {
+    "title": "ダウンロード管理",
+    "button": "ダウンロード",
+    "activeCount": "{count} 件進行中",
+    "clearFinished": "完了した項目をクリア",
+    "clearConfirmTitle": "完了したタスクをクリア",
+    "clearConfirmContent": "完了済みおよびエラーのあるタスクの記録をリストから削除します。ダウンロード済みのローカルファイルは削除されません。クリアしますか？",
+    "tabActive": "ダウンロード待ち",
+    "tabError": "ダウンロードエラー",
+    "tabDone": "完了",
+    "colStatus": "状態",
+    "colSize": "サイズ",
+    "empty": "ダウンロードタスクはありません",
+    "emptyDone": "ダウンロード済みの曲はまだありません",
+    "qualityDefault": "デフォルトに従う",
+    "qualityDialogTitle": "ダウンロード音質を選択",
+    "qualityDialogDescription": "音質を選択するとすぐにダウンロードキューに追加されます",
+    "qualityCurrent": "現在の音質：{quality}",
+    "qualityCurrentTag": "現在",
+    "qualityFollowHint": "設定のデフォルト音質を使用",
+    "cancel": "キャンセル",
+    "retry": "再試行",
+    "openFolder": "フォルダーを開く",
+    "remove": "リストから削除",
+    "deleteFile": "ファイルを削除",
+    "deleteConfirmTitle": "ダウンロードファイルを削除",
+    "deleteConfirmContent": "この曲のファイルをディスクから完全に削除します。この操作は元に戻せません。削除しますか？",
+    "tagWarning": "タグの書き込みに失敗しました。ファイルは保存されています",
+    "resolveFailed": "ダウンロードできません：{title}",
+    "alreadyQueued": "この曲はすでにダウンロードキューにあります",
+    "alreadyDownloaded": "この曲はダウンロード済みです",
+    "started": "ダウンロードに追加しました：{title}",
+    "enqueued": "{count} 曲のダウンロードを追加しました",
+    "status": {
+      "queued": "待機中",
+      "downloading": "ダウンロード中",
+      "done": "完了",
+      "failed": "失敗",
+      "canceled": "キャンセル済み",
+      "interrupted": "中断しました"
+    }
+  },
+  "daily": {
+    "title": "毎日のおすすめ",
+    "tagline": "あなたの音楽の好みに合わせて",
+    "today": "今日",
+    "refresh": "毎日のおすすめを更新",
+    "empty": "毎日のおすすめはまだありません",
+    "needLogin": "ログインすると毎日のおすすめを表示できます"
+  },
+  "favorites": {
+    "title": "お気に入り",
+    "empty": "まだ何もありません。お気に入りを見つけてみましょう",
+    "notLogin": "ログインするとお気に入りを表示できます",
+    "tabs": {
+      "playlist": "プレイリスト",
+      "album": "アルバム",
+      "artist": "アーティスト"
+    }
+  },
+  "library": {
+    "title": "ライブラリ",
+    "empty": "ライブラリは空です",
+    "emptyHint": "音楽フォルダーを追加して始めましょう",
+    "noLocalData": "ローカルのコンテンツがありません",
+    "noLocalDataHint": "ライブラリで曲を追加すると自動で集約されます",
+    "goLibrary": "ライブラリへ",
+    "addFolder": "フォルダーを追加",
+    "scanAll": "全体をスキャン",
+    "scanning": "スキャン中...",
+    "scanProgress": "スキャン中 {scanned}/{total}",
+    "folders": "ローカル曲のフォルダー",
+    "foldersDescription": "フォルダー内の曲の追加・削除は自動で同期されます",
+    "removeFolder": "このフォルダーを削除",
+    "removeFolderConfirm": "このフォルダーを削除すると、その中の曲もライブラリから削除されます！",
+    "nestedHint": "このフォルダーは追加済みのフォルダーと入れ子になっているため、自動でスキップしました",
+    "loadMore": "さらに読み込む",
+    "folderExists": "このフォルダーはすでにライブラリにあります",
+    "folderAdded": "追加しました",
+    "addFolderEmpty": "追加できる他のフォルダーが見つかりません。下のシステム選択ダイアログから選択できます",
+    "addFolderPicker": "システムの選択ダイアログから追加"
+  },
+  "settings": {
+    "title": "設定",
+    "subtitle": "専用の設定を調整します",
+    "search": "設定項目を検索...",
+    "group": {
+      "general": "一般設定",
+      "player": "再生設定",
+      "lyric": "歌詞設定",
+      "externalLyric": "外部歌詞",
+      "appearance": "外観設定",
+      "hotkeys": "ショートカット設定",
+      "services": "ネットワークとサービス",
+      "aiIntegration": "AI 連携",
+      "mediaSource": "メディアソース設定",
+      "download": "ダウンロード設定",
+      "localCache": "ローカルとキャッシュ",
+      "plugins": "プラグイン管理",
+      "platforms": "プラットフォーム",
+      "other": "その他の設定",
+      "android": "Android 設定",
+      "about": "アプリについて"
+    },
+    "section": {
+      "platformLogin": "プラットフォームログイン",
+      "platformConfig": "プラットフォーム設定",
+      "network": "ネットワークプロキシ",
+      "aboutApp": "アプリについて",
+      "specialThanks": "スペシャルサンクス",
+      "developers": "開発者",
+      "community": "コミュニティと情報",
+      "update": "更新",
+      "updateMirror": "ダウンロードの高速化",
+      "language": "言語",
+      "playControl": "再生コントロール",
+      "playBehavior": "再生動作",
+      "playbackTransition": "再生トランジション",
+      "audioSource": "再生音源",
+      "scrobble": "再生記録",
+      "lyricContent": "歌詞内容",
+      "lyricExtensions": "歌詞拡張",
+      "lyricExclude": "歌詞の除外",
+      "lyricGeneral": "内容スタイル",
+      "lyricDisplay": "表示効果",
+      "lyricAMLLOptimize": "歌詞の最適化",
+      "lyricSpring": "スプリングアニメーション",
+      "lyricLayout": "レイアウトと透明度",
+      "desktopLyric": "デスクトップ歌詞",
+      "dynamicIsland": "ダイナミックアイランド歌詞",
+      "taskbarLyric": "タスクバー歌詞",
+      "theme": "テーマとカラー",
+      "appearanceStyle": "外観スタイル",
+      "layout": "レイアウト",
+      "softwareAnimations": "トランジションとアニメーション",
+      "font": "フォント",
+      "playerBar": "再生バー",
+      "fullPlayer": "プレイヤー",
+      "playerBackground": "プレイヤー背景",
+      "media": "メディアコントロール",
+      "device": "出力デバイス",
+      "hotkeys": "ショートカット",
+      "musicSpectrum": "音楽スペクトラム",
+      "discord": "Discord RPC",
+      "lastfm": "Last.fm",
+      "externalApi": "外部 API",
+      "mcp": "MCP",
+      "aiModel": "AI モデル",
+      "systemConfig": "システム設定",
+      "pluginManage": "プラグインをインポート",
+      "pluginsList": "プラグイン管理",
+      "pluginMarket": "プラグインインデックス",
+      "platforms": "プラットフォームの順序",
+      "streaming": "メディアソース設定",
+      "mediaServerManagement": "メディアソース管理",
+      "songCache": "楽曲キャッシュ",
+      "cache": "キャッシュ管理",
+      "database": "データベース管理",
+      "downloadLocation": "ダウンロード設定",
+      "downloadGeneral": "ダウンロードオプション",
+      "downloadTags": "書き込み内容",
+      "backupReset": "バックアップとリセット",
+      "debug": "デバッグ",
+      "preset": "こだわり設定",
+      "envInfo": "環境情報",
+      "androidStorage": "ストレージとキャッシュ",
+      "androidNotifications": "通知とバックグラウンド再生",
+      "androidLibrary": "ライブラリの権限",
+      "uiScale": "インターフェースの拡大縮小",
+      "legal": "利用規約とプライバシーポリシー"
+    },
+    "platforms": {
+      "label": "プラットフォームの順序",
+      "description": "検索ページのプラットフォーム切り替えの表示順を調整します。削除したプラットフォームは切り替えに表示されず、ダウンロードとお気に入りには影響しません",
+      "empty": "表示中のプラットフォームはありません",
+      "hidden": "削除したプラットフォーム",
+      "restore": "既定に戻す",
+      "confirmTitle": "プラットフォーム設定を既定に戻す",
+      "confirmContent": "内蔵プラットフォームの既定の順序に戻し、すべてのプラットフォームを再表示します",
+      "moveUp": "上へ",
+      "moveDown": "下へ",
+      "remove": "切り替えから削除",
+      "add": "切り替えに戻す",
+      "pluginSource": "プラグイン：{plugin}"
+    },
+    "about": {
+      "checkUpdate": "アップデートを確認",
+      "checking": "確認中",
+      "newVersion": "新しいバージョンがあります",
+      "updateFound": "新しいバージョン v{version} があります",
+      "updateLatest": "最新バージョンです",
+      "updateFailed": "アップデートの確認に失敗しました",
+      "openRelease": "ダウンロードへ",
+      "officialSite": "公式サイト",
+      "issue": "不具合報告",
+      "qq": "QQ グループ",
+      "studio": "流葉科技スタジオ",
+      "showMore": "その他の貢献者",
+      "collapse": "折りたたむ",
+      "commit": "コミット",
+      "date": "日付",
+      "appVersion": "アプリのバージョン",
+      "ignoredVersion": "無視したバージョン v{version}",
+      "windowsDeveloper": "SPlayer-Next Windows 開発者",
+      "windowsDeveloperRole": "上流 Windows デスクトップ版の制作者",
+      "dependencies": {
+        "lyrics": "Apple Music 風の歌詞表示コンポーネントライブラリ",
+        "neteaseApi": "NCM API のバックアップ + 拡張"
+      }
+    },
+    "storeVersion": "Store",
+    "language": {
+      "label": "インターフェースの言語",
+      "description": "アプリの表示言語を切り替えます"
+    },
+    "autoPlay": {
+      "label": "自動再生",
+      "description": "曲を読み込むと自動的に再生を開始します"
+    },
+    "skipKeywordsSongs": {
+      "label": "指定キーワードの曲をスキップ",
+      "description": "曲名またはアーティスト名に指定キーワードが含まれる場合、自動的にスキップします",
+      "button": "管理",
+      "enable": "キーワードによる曲のスキップを有効化",
+      "enableDesc": "再生時にキーワード一覧に一致すると、自動的に次の曲へ進みます"
+    },
+    "skipKeywordsRules": {
+      "label": "キーワード一覧",
+      "description": "スキップする曲のキーワード一覧を独自に設定します",
+      "button": "管理",
+      "hint": "曲名またはアーティスト名に次のキーワードが含まれる場合、自動的にスキップします",
+      "placeholder": "キーワードを入力",
+      "add": "追加",
+      "clear": "現在の一覧をクリア",
+      "empty": "キーワードがまだ設定されていません",
+      "duplicate": "このキーワードは既に存在します"
+    },
+    "hideVipTag": {
+      "label": "VIP タグを非表示",
+      "description": "曲一覧に VIP タグを表示しません"
+    },
+    "hideQualityTag": {
+      "label": "音質タグを非表示",
+      "description": "曲一覧に音質タグを表示しません"
+    },
+    "hideExplicitTag": {
+      "label": "露骨な表現タグを非表示",
+      "description": "Explicit の露骨な表現タグを表示しません"
+    },
+    "showSubtitle": {
+      "label": "サブタイトルを表示",
+      "description": "曲一覧に別名などのサブタイトル情報を表示します"
+    },
+    "rememberLastTrack": {
+      "label": "再生位置を記憶",
+      "description": "起動時に前回の曲の再生位置を復元します"
+    },
+    "searchPlayBehavior": {
+      "label": "検索ページの再生",
+      "description": "検索ページで曲をダブルクリックしたときの動作を設定します",
+      "current": "現在の曲のみ再生",
+      "all": "すべて再生"
+    },
+    "songListPlayBehavior": {
+      "label": "曲の再生ボタンの動作",
+      "description": "曲一覧の行頭にある再生ボタンの動作を設定します",
+      "current": "現在の曲のみ再生",
+      "all": "すべて再生"
+    },
+    "barLyricMode": {
+      "label": "再生バーの歌詞モード",
+      "description": "歌詞の内容とハイライト方法を選択します。長い歌詞は現在の行の再生進行に合わせてスクロールします",
+      "lyric": "歌詞",
+      "translation": "歌詞+翻訳",
+      "word": "一文字ずつ"
+    },
+    "showLyricInBar": {
+      "label": "再生時に歌詞を表示",
+      "description": "下部の再生バーで再生中、アーティスト名を現在の歌詞に置き換えます"
+    },
+    "showPlaybackSource": {
+      "label": "再生ソースを表示",
+      "description": "全画面プレイヤーで現在の曲のソースを表示します。クリックすると該当ページに移動します"
+    },
+    "fadeEnabled": {
+      "label": "フェードイン / フェードアウト",
+      "description": "再生と一時停止時に音声をフェードイン / フェードアウトします"
+    },
+    "fadeDuration": {
+      "label": "フェード時間",
+      "description": "フェードイン / フェードアウトの継続時間（ミリ秒）"
+    },
+    "loudnessNormalization": {
+      "label": "音量の均一化",
+      "description": "曲ごとの音量差を自動的に調整します"
+    },
+    "transitionMode": {
+      "label": "トランジション方式",
+      "description": "曲の切り替え時の再生エフェクトを調整します",
+      "none": "トランジションなし",
+      "crossfade": "クロスフェード",
+      "automix": "AutoMix スマートミックス"
+    },
+    "automixCrossfadeFallback": {
+      "label": "ミックスできない場合はクロスフェード",
+      "description": "ミックスできない場合はクロスフェードを使用します"
+    },
+    "automixComponents": {
+      "label": "AutoMix モデル管理",
+      "description": "AutoMix の効果に必要なモデルです。準備ができていない場合は既定の効果にフォールバックします",
+      "configure": "モデル設定",
+      "download": "ダウンロード",
+      "ready": "インストール済み",
+      "unsupported": "未対応",
+      "missing": "未インストール",
+      "error": "インストール失敗"
+    },
+    "transitionPreference": {
+      "label": "ミックスのつなぎ方の傾向",
+      "description": "曲の終わりのつなぎタイミングとトランジションの長さを調整します。積極的なほど早く、長くなります",
+      "conservative": "控えめ",
+      "standard": "標準",
+      "eager": "積極的"
+    },
+    "songLevel": {
+      "label": "オンライン曲の音質",
+      "description": "オンライン曲の音質設定です。アカウントで実際に利用できるレベルに依存します",
+      "switchTitle": "音質の切り替え",
+      "switchHint": "アカウントの実際の権限に従います",
+      "unsupportedHint": "現在の曲は音質を調整できません",
+      "lq": "標準 (LQ)",
+      "sq": "高音質 (SQ)",
+      "hq": "最高音質 (HQ)",
+      "lossless": "ロスレス (Lossless)",
+      "hi-res": "ハイレゾロスレス (Hi-Res)"
+    },
+    "allowTrialPlay": {
+      "label": "試聴の再生を許可",
+      "description": "完全な音源とプラグインが利用できない場合、プラットフォームが返す試聴用の一部を再生できます"
+    },
+    "preloadNextTrack": {
+      "label": "次の曲を事前読み込み",
+      "description": "次の曲を事前にキャッシュしてデコードします。ネットワーク使用量が増える場合があります"
+    },
+    "outputDevice": {
+      "label": "出力デバイス",
+      "description": "音声出力デバイスを選択します",
+      "default": "システム既定"
+    },
+    "rememberDeviceVolume": {
+      "label": "デバイスごとの音量を記憶",
+      "description": "異なる音声出力デバイスを切り替えたり接続した際に、それぞれの音量を保存して復元します"
+    },
+    "audioOutputMode": {
+      "label": "音声出力モード",
+      "description": "現在の Windows WASAPI 音声出力モードを切り替えます",
+      "shared": "共有モード",
+      "exclusive": "WASAPI 排他モード",
+      "fallback": {
+        "deviceBusy": "デバイスを排他モードで開けないため、共有モードにフォールバックしました",
+        "formatUnsupported": "デバイスが排他モードに必要な音声形式に対応していないため、共有モードにフォールバックしました",
+        "unavailable": "排他モードは現在利用できないため、共有モードにフォールバックしました"
+      }
+    },
+    "pauseOnDeviceSwitch": {
+      "label": "切り替え時に再生を一時停止",
+      "description": "出力デバイスの切り替え時に再生を一時停止します（Bluetooth デバイスの切断など）"
+    },
+    "timeFormat": {
+      "label": "時間表示形式",
+      "description": "下部バーの右側と再生ページ下部の時間表示方法（時間をクリックするとすばやく切り替えられます）",
+      "currentTotal": "再生時間 / 合計時間",
+      "remainingTotal": "残り時間 / 合計時間",
+      "currentRemaining": "再生時間 / 残り時間"
+    },
+    "showProgressTooltip": {
+      "label": "進行状況バーのホバー情報を表示",
+      "description": "進行状況バーをドラッグするとツールチップを表示します"
+    },
+    "showProgressLyric": {
+      "label": "進行状況バーのホバー時に歌詞を表示",
+      "description": "ツールチップに現在の時間に対応する歌詞も表示します"
+    },
+    "snapToLyric": {
+      "label": "進行調整時に最寄りの歌詞にスナップ",
+      "description": "進行状況を調整すると、最寄りの歌詞行に自動的にスナップします"
+    },
+    "enableSpectrum": {
+      "label": "音楽スペクトラムを有効化",
+      "description": "リアルタイムのスペクトラム解析は常に一定の CPU を使用します。性能が限られたデバイスではオフにすることをおすすめします"
+    },
+    "spectrumBarWidth": {
+      "label": "スペクトラムバーの幅",
+      "description": "値が小さいほどバーが細く密になります"
+    },
+    "reverseSpectrum": {
+      "label": "スペクトラムを反転",
+      "description": "有効にすると周波数が中央から両側へ減少し、それ以外では増加します"
+    },
+    "lyricSourcePreference": {
+      "label": "歌詞ソースの優先度",
+      "description": "オンライン歌詞を照合する際のプラットフォームの優先順位",
+      "auto": "自動選択",
+      "qqmusic": "QM を優先",
+      "kugou": "KG を優先",
+      "netease": "NCM を優先",
+      "self": "曲のプラットフォームに従う"
+    },
+    "lyricSourceOrder": {
+      "label": "音源の並び順",
+      "description": "音源の優先順位を独自に設定します",
+      "hint": "曲のプラットフォームを優先し、その他のプラットフォームは「自動選択」かつ自動アップグレードがオフの場合にこの順序で順に試行します。自動アップグレードをオンにすると同時にリクエストし、歌詞形式の優先順位で最適なものを選びます"
+    },
+    "lyricFormatOrder": {
+      "label": "歌詞形式の優先順位",
+      "description": "歌詞形式の優先順位を独自に設定します",
+      "hint": "利用可能な形式が複数ある場合はこの順序で選択します（ローカルの外部歌詞が複数ある場合や、オンライン TTML へのアップグレードなど）"
+    },
+    "smartPreferOnline": {
+      "label": "歌詞形式を自動アップグレード",
+      "description": "他のプラットフォームからより高品位な形式を取得し、内容が現在の歌詞と一致する場合のみ置き換えます"
+    },
+    "preferPluginLyric": {
+      "label": "プラグインの歌詞を優先",
+      "description": "オンにするとプラグインの歌詞も同時にリクエストし、より良い形式が返された場合は自動的に置き換えます"
+    },
+    "detectBackgroundLyrics": {
+      "label": "背景歌詞を自動判別",
+      "description": "括弧に基づいて背景のボーカルを判別します。誤判定の場合はオフにできます"
+    },
+    "cjkTransform": {
+      "label": "簡繁変換",
+      "description": "歌詞テキストを中国語の簡体字 / 繁体字または日本語の漢字に変換します",
+      "none": "変換しない",
+      "s2t": "簡体字 → 繁体字",
+      "t2s": "繁体字 → 簡体字",
+      "s2tw": "簡体字 → 台湾繁体字",
+      "tw2s": "台湾繁体字 → 簡体字",
+      "s2hk": "簡体字 → 香港繁体字",
+      "hk2s": "香港繁体字 → 簡体字",
+      "s2twp": "簡体字 → 台湾繁体字",
+      "tw2sp": "台湾繁体字 → 簡体字",
+      "t2tw": "繁体字 → 台湾繁体字",
+      "tw2t": "台湾繁体字 → 繁体字",
+      "t2hk": "繁体字 → 香港繁体字",
+      "hk2t": "香港繁体字 → 繁体字",
+      "jp2t": "日本新字体 → 繁体字",
+      "t2jp": "繁体字 → 日本新字体"
+    },
+    "enableOnlineTTMLLyric": {
+      "label": "オンライン TTML 歌詞を有効化",
+      "description": "AMLL TTML DB から歌詞を取得します。一文字ずつの表示、翻訳、音訳に対応します"
+    },
+    "amllDbServer": {
+      "label": "AMLL TTML DB のアドレス",
+      "description": "アドレスが正しくない場合、歌詞の取得に失敗します",
+      "placeholder": "空欄の場合は公式 API を使用",
+      "warning": "ここが何なのか分からない場合は変更しないでください",
+      "hint": "空欄の場合は AMLL 公式 API を使用します。ミラーアドレスを入力する場合は %s を含める必要があります",
+      "placeholders": "%s は曲 ID（必須）、%p はプラットフォームディレクトリ（任意）です",
+      "docsHint": "詳細情報はこちら",
+      "invalid": "正しい URL を入力してください。%s を含める必要があります"
+    },
+    "enableExcludeLyrics": {
+      "label": "歌詞の除外を有効化",
+      "description": "歌詞の先頭と末尾にあるメタデータ行（作詞、作曲、編曲、プロデューサーなど）を自動的に削除します"
+    },
+    "excludeLyricsRules": {
+      "label": "カスタムルール",
+      "description": "内蔵の既定ルールに加えてキーワードと正規表現を追加します",
+      "button": "管理",
+      "hint": "ユーザールールは内蔵ルールと統合して使用されます",
+      "tabKeywords": "キーワード",
+      "tabRegexes": "正規表現",
+      "keywordHint": "メタデータのキーワードフィルター。コロンの前の内容に一致します",
+      "keywordPlaceholder": "キーワードを入力",
+      "regexHint": "JavaScript の正規表現に対応しています。コンパイル時に大文字と小文字を区別しません",
+      "regexPlaceholder": "正規表現文字列を入力",
+      "add": "追加",
+      "remove": "削除",
+      "empty": "ルールがまだ設定されていません",
+      "clear": "現在の一覧をクリア",
+      "duplicate": "このルールは既に存在します",
+      "invalidRegex": "無効な正規表現です"
+    },
+    "hotkeys": {
+      "label": "ショートカット",
+      "description": "アプリ内とグローバルのショートカットを管理します",
+      "globalEnabled": "グローバルショートカットを有効化",
+      "globalEnabledHint": "アプリがフォーカスされていない場合でも動作します。システムや他のアプリと競合する場合があります",
+      "colAction": "動作",
+      "colInApp": "アプリ内",
+      "colGlobal": "グローバル",
+      "unbound": "未設定",
+      "recording": "ショートカットキーを押してください",
+      "resetRow": "既定に戻す",
+      "resetAll": "すべて既定に戻す",
+      "resetAllHint": "各動作のショートカットを既定値に戻します",
+      "confirmResetTitle": "既定に戻しますか？",
+      "confirmResetDesc": "すべてのショートカットがリセットされ、カスタマイズした割り当ては上書きされます！",
+      "duplicateWith": "「{action}」と競合しています",
+      "crossScopeWith": "「{action}」のアプリ内割り当てと同じため、二重に実行されます",
+      "osOccupied": "このキーの組み合わせはシステムまたは他のアプリで使用されています",
+      "osDuplicate": "別のグローバルショートカットで使用されています",
+      "invalid": "キーの組み合わせが無効です",
+      "groups": {
+        "player": "再生コントロール",
+        "window": "ウィンドウ",
+        "view": "表示"
+      },
+      "actions": {
+        "togglePlay": "再生 / 一時停止",
+        "next": "次の曲",
+        "prev": "前の曲",
+        "seekForward": "5 秒進む",
+        "seekBack": "5 秒戻る",
+        "volumeUp": "音量を上げる",
+        "volumeDown": "音量を下げる",
+        "cycleRepeat": "リピートモードを切り替え",
+        "toggleShuffle": "シャッフル再生を切り替え",
+        "toggleDesktopLyric": "デスクトップ歌詞を切り替え",
+        "toggleDynamicIsland": "ダイナミックアイランドを切り替え",
+        "toggleTaskbarLyric": "タスクバー歌詞を切り替え",
+        "openPlayer": "再生画面を開く",
+        "closePlayer": "再生画面を閉じる",
+        "togglePlaylist": "プレイリストを展開 / 折りたたむ",
+        "openSearch": "検索を開く",
+        "searchInPage": "ページ内検索",
+        "openSettings": "設定を開く"
+      }
+    },
+    "engine": {
+      "label": "歌詞レンダリングエンジン",
+      "description": "歌詞のレンダリングとスクロールに使用するアニメーションエンジンを選択します"
+    },
+    "lyricEngine": {
+      "physics": "デフォルト",
+      "amll": "AMLL"
+    },
+    "confirm": {
+      "highResourceTitle": "高負荷機能",
+      "enableTitle": "有効化の確認",
+      "scrobbleRiskContent": "再生記録（Scrobble）機能はまだテスト段階のため、報告された記録が有効な再生回数としてカウントされる保証はなく、関連するリスクも不明確です\n有効にするとアカウントの不正利用検知などのアカウント安全性の問題を引き起こす可能性があります。潜在的なリスクを十分に理解した上で慎重に有効にしてください",
+      "highResourceContent": "有効にするとメモリと CPU の使用量が明らかに増え、低スペックのデバイスでは動作がカクつく場合があります。有効にしますか？",
+      "transitionHighResourceContent": "再生トランジションは高負荷機能です。デバイス性能の高いユーザー向けの機能です\nこの機能はまだテスト段階で、一部の曲ではつなぎ目が曲送りより不自然に聞こえる場合があります\n有効にすると曲のプリロード、曲キャッシュ、ストリーミングキャッシュも同時に有効になり、メモリ、CPU、ネットワーク通信量、ディスク使用量が増加します。有効にしますか？",
+      "restartRequiredTitle": "アプリの再起動が必要です",
+      "restartRequiredContent": "この設定はアプリを再起動すると反映されます。保存して今すぐ再起動しますか？",
+      "testChannelTitle": "テストチャンネルに切り替え",
+      "testChannelContent": "Beta と Nightly チャンネルではテスト版が先行して届きます。Nightly 版は非常に不安定な場合があります。切り替えますか？",
+      "kugouLoginVersionTitle": "KG ログインバージョンを切り替え",
+      "kugouLoginVersionContent": "切り替えると現在のログイン資格情報が新しいバージョンと一致しなくなるため、ログアウトして QR コードを読み直す必要があります。そうしないとメンバー特典と高音質の解析が無効になります。切り替えますか？",
+      "exclusiveModeTitle": "排他モードに切り替え",
+      "exclusiveModeContent": "排他モードはシステムのミキサーを迂回し、音源のサンプルレートとビット深度を優先して使用します。外付け DAC / Hi-Fi デバイスに適しています。プレーヤーの音量やイコライザーなどの処理は引き続き有効で、ビットパーフェクトな出力は保証されません。排他モード中は他のアプリが音を出せない場合があります。排他モードが使えない場合は共有モードを試みますが、デバイスが他のアプリに占有されていると共有モードでも再生できない場合があります。切り替えますか？",
+      "preloadCacheTitle": "プリロードに必要なキャッシュを有効にしますか？",
+      "preloadCacheContent": "曲のプリロードには次の曲の音声をキャッシュする必要があります。続行すると曲キャッシュとストリーミングキャッシュも同時に有効になり、ネットワーク通信量とディスク使用量が増える可能性があります",
+      "disableSongCacheTitle": "曲キャッシュを無効にしますか？",
+      "disableSongCacheContent": "次の曲のプリロードとクロスフェードは曲キャッシュに依存しているため、無効にすると一緒に停止します"
+    },
+    "useAMSpring": {
+      "label": "スプリングアニメーションのデバッグ切り替え",
+      "description": "applemusic-like-lyrics で物理的なバネの跳ね返りとフォーカス行の拡大効果を有効にします"
+    },
+    "amllVerticalSpringMass": {
+      "label": "垂直バウンスの質量",
+      "description": "垂直スプリングスクロールの慣性質量。大きいほどバウンスの慣性が大きくなります"
+    },
+    "amllVerticalSpringDamping": {
+      "label": "垂直バウンスの減衰",
+      "description": "垂直スプリングスクロールの減衰抵抗。大きいほどバウンスの振幅が小さく、早く静止します"
+    },
+    "amllVerticalSpringStiffness": {
+      "label": "垂直バウンスの剛性",
+      "description": "垂直スプリングスクロールのバネ剛性。大きいほど復元力が強く、バウンスが速くなります"
+    },
+    "amllVerticalSpringSoft": {
+      "label": "垂直バネを強制的に柔らかく",
+      "description": "有効にすると垂直スクロールのバネが柔らかいアニメーションに固定されます"
+    },
+    "amllScaleSpringMass": {
+      "label": "拡大バウンスの質量",
+      "description": "フォーカス行の拡大アニメーションの質量。大きいほど拡大バウンスの慣性が大きくなります"
+    },
+    "amllScaleSpringDamping": {
+      "label": "拡大バウンスの減衰",
+      "description": "フォーカス行の拡大アニメーションの減衰抵抗。大きいほど揺れが少なく、早く静止します"
+    },
+    "amllScaleSpringStiffness": {
+      "label": "拡大バウンスの剛性",
+      "description": "フォーカス行の拡大アニメーションのバネ剛性。大きいほど拡大バウンスが素早くなります"
+    },
+    "amllScaleSpringSoft": {
+      "label": "拡大バネを強制的に柔らかく",
+      "description": "有効にするとフォーカス行の拡大バネが柔らかいアニメーションに固定されます"
+    },
+    "amllCleanUnintentionalOverlaps": {
+      "label": "時間の重なりを整理",
+      "description": "意図しない行間のわずかな時間の重なりを自動的に切り詰め、複数行が同時にハイライトされるのを防ぎます"
+    },
+    "amllTryAdvanceStartTime": {
+      "label": "入場アニメーションを前倒し",
+      "description": "歌詞の入場アニメーションを最大 1 秒早く開始して、切り替えをより滑らかにします"
+    },
+    "amllSyncMainAndBackgroundLines": {
+      "label": "背景コーラスの時間を同期",
+      "description": "メイン歌詞と背景コーラスのタイムラインを自動的に同期します"
+    },
+    "amllNormalizeSpaces": {
+      "label": "空白を正規化",
+      "description": "歌詞テキスト内の連続する空白を 1 つの空白にまとめます"
+    },
+    "amllResetLineTimestamps": {
+      "label": "行のタイムスタンプを再設定",
+      "description": "行単位のタイムスタンプを文字単位のタイムスタンプの範囲に強制的に再設定します"
+    },
+    "autoCenterCover": {
+      "label": "ジャケットを自動で中央に",
+      "description": "歌詞がないときはジャケットを中央に配置し、歌詞エリアを非表示にします"
+    },
+    "adaptiveFontSize": {
+      "label": "文字サイズを自動調整",
+      "description": "歌詞の文字サイズがウィンドウの高さに合わせて変わります"
+    },
+    "fontSize": {
+      "label": "歌詞の文字サイズ",
+      "description": "メイン行の文字サイズ"
+    },
+    "translationFontSizeFollowMain": {
+      "label": "サブ行のサイズをメイン行に合わせる",
+      "description": "サブ行の文字サイズはメイン行の半分になります"
+    },
+    "translationFontSize": {
+      "label": "翻訳・音訳の文字サイズ",
+      "description": "メイン行に合わせる設定をオフにすると有効になります"
+    },
+    "fontWeight": {
+      "label": "歌詞のフォントの太さ",
+      "description": "歌詞テキストの太さ"
+    },
+    "lyricBlendMode": {
+      "label": "歌詞の合成モード",
+      "description": "歌詞と背景の合成方法を設定します",
+      "normal": "Normal",
+      "screen": "Screen",
+      "plusLighter": "Plus Lighter"
+    },
+    "followCoverColor": {
+      "label": "ジャケットの色に合わせる",
+      "description": "歌詞の色が現在のジャケットの主要色に合わせて変わります"
+    },
+    "motionCover": {
+      "label": "モーションジャケット",
+      "description": "全画面プレーヤーでアルバムのモーションジャケットを再生します",
+      "off": "オフ",
+      "ncm": "NCM のみ",
+      "am": "AM のみ",
+      "amFirst": "AM 優先"
+    },
+    "autoImmersive": {
+      "label": "自動イマーシブモード",
+      "description": "マウスが静止しているかウィンドウから離れると、全画面プレーヤーの上下バーとマウスを自動的に隠します"
+    },
+    "keepScreenAwake": {
+      "label": "再生中は画面をスリープさせない",
+      "description": "再生ページを開いているときのみ有効です"
+    },
+    "showTranslation": {
+      "label": "翻訳を表示",
+      "description": "歌詞の翻訳テキストを表示します"
+    },
+    "showRuby": {
+      "label": "ルビを表示",
+      "description": "歌詞内の漢字語にふりがなやピンインを表示します"
+    },
+    "showRomanization": {
+      "label": "行ごとの音訳を表示",
+      "description": "歌詞の行ごとの音訳テキストを表示します"
+    },
+    "showWordRomanization": {
+      "label": "単語ごとの音訳を表示",
+      "description": "単語単位の歌詞では、各単語の音訳テキストを表示します"
+    },
+    "enableScale": {
+      "label": "歌詞の拡大",
+      "description": "再生中の行にフォーカスし、非アクティブな行をわずかに縮小します"
+    },
+    "enableBalancedWrap": {
+      "label": "スマート折り返し",
+      "description": "長すぎる歌詞行を同じくらいの長さの複数行に折り返し、句読点や空白の位置を優先して改行します"
+    },
+    "lyricAlignment": {
+      "label": "歌詞の水平配置",
+      "description": "歌唱パートごとに左右へ自動配置します。左揃え・中央揃え・右揃えに統一することもできます",
+      "auto": "自動",
+      "left": "左揃え",
+      "center": "中央揃え",
+      "right": "右揃え"
+    },
+    "bgAlwaysBelow": {
+      "label": "背景歌詞を下に配置",
+      "description": "背景コーラスの歌詞を常にメイン歌詞の下に表示します"
+    },
+    "autoGenerateWordByWord": {
+      "label": "単語単位の効果を自動生成",
+      "description": "単語単位でない歌詞にも単語単位の効果を生成します"
+    },
+    "enableWordHighlight": {
+      "label": "単語ごとのハイライト",
+      "description": "歌詞のハイライト進行を単語ごとに表示します"
+    },
+    "enableFloatAnimation": {
+      "label": "単語ごとに浮き上がる",
+      "description": "再生位置の文字がわずかに浮き上がります"
+    },
+    "enableEmphasizeEffect": {
+      "label": "強調エフェクト",
+      "description": "長い音節の文字に拡大と発光のアニメーションを表示します"
+    },
+    "enableBlur": {
+      "label": "行ごとのぼかし",
+      "description": "現在の行から離れた歌詞が徐々にぼやけます"
+    },
+    "hidePassedLines": {
+      "label": "再生済みの行を隠す",
+      "description": "再生が終わった歌詞行を自動的に隠します"
+    },
+    "springPreset": {
+      "label": "スプリングプリセット",
+      "description": "歌詞スクロールアニメーションのバネ物理パラメータのプリセット",
+      "default": "デフォルト",
+      "smooth": "より滑らか",
+      "responsive": "素早く追従",
+      "jello": "ゼリーのような弾力",
+      "heavy": "重くゆっくり",
+      "noBounce": "バウンスなし",
+      "custom": "カスタム"
+    },
+    "springMass": {
+      "label": "質量",
+      "description": "大きいほど動きが鈍くなり、慣性が大きくなります"
+    },
+    "springDamping": {
+      "label": "減衰",
+      "description": "大きいほど振動が早く収まり、動きが滑らかになります"
+    },
+    "springStiffness": {
+      "label": "剛性",
+      "description": "大きいほどバネの戻りが速く、周波数が高くなります"
+    },
+    "alignPosition": {
+      "label": "配置位置",
+      "description": "現在の行の歌詞エリア内での垂直位置（0 = 上端、1 = 下端）"
+    },
+    "wordFadeWidth": {
+      "label": "グラデーション幅",
+      "description": "単語ごとのハイライトマスクのグラデーション幅の比率"
+    },
+    "inactiveAlpha": {
+      "label": "非アクティブ行の不透明度",
+      "description": "現在の行以外の基本の不透明度。翻訳と音訳の不透明度にも影響します"
+    },
+    "desktopLyricEnabled": {
+      "label": "デスクトップ歌詞を有効化",
+      "description": "デスクトップに独立した歌詞のフローティングウィンドウを表示します"
+    },
+    "desktopLyricFontSize": {
+      "label": "文字サイズ",
+      "description": "デスクトップ歌詞の文字サイズ（ピクセル）"
+    },
+    "desktopLyricFontWeight": {
+      "label": "フォントの太さ",
+      "description": "デスクトップ歌詞のテキストの太さ"
+    },
+    "desktopLyricShowTranslation": {
+      "label": "翻訳を表示",
+      "description": "デスクトップ歌詞に翻訳テキストを表示します"
+    },
+    "desktopLyricDoubleLine": {
+      "label": "2 行表示",
+      "description": "現在の行と次の行を同時に表示します"
+    },
+    "desktopLyricOpacity": {
+      "label": "不透明度",
+      "description": "フローティング歌詞全体の不透明度を調整します"
+    },
+    "desktopLyricMaxWidth": {
+      "label": "最大幅",
+      "description": "横書きフローティング歌詞の幅の上限。0 は無制限。上限を超えると歌唱に合わせて横にスクロールします"
+    },
+    "desktopLyricMaxHeight": {
+      "label": "最大高さ",
+      "description": "縦書きフローティング歌詞の高さの上限。0 は無制限。上限を超えると歌唱に合わせて縦にスクロールします"
+    },
+    "desktopLyricOverlay": {
+      "lock": "ロック",
+      "close": "閉じる",
+      "permissionRequired": "先に「他のアプリの上に重ねて表示」権限を許可してください",
+      "orientation": "縦書き・横書きを切り替え",
+      "locked": "ロック中です。アプリ内で解除してください",
+      "windowRejected": "システムがフローティングウィンドウの表示を拒否しました。システム設定で本アプリに「他のアプリの上に重ねて表示」を許可してください"
+    },
+    "desktopLyricOrientation": {
+      "label": "表示方向",
+      "description": "デスクトップ歌詞を横書きまたは縦書きに切り替えます",
+      "horizontal": "横書き",
+      "vertical": "縦書き"
+    },
+    "desktopLyricAlign": {
+      "label": "配置",
+      "description": "歌詞テキストの水平方向の配置",
+      "left": "左寄せ",
+      "center": "中央",
+      "right": "右寄せ",
+      "justify": "両端揃え"
+    },
+    "desktopLyricWordByWord": {
+      "label": "単語ごとのハイライト",
+      "description": "単語の進行に合わせてハイライトを描画します"
+    },
+    "desktopLyricPlayedColor": {
+      "label": "再生済みの色",
+      "description": "再生が終わった歌詞の文字色"
+    },
+    "desktopLyricUnplayedColor": {
+      "label": "未再生の色",
+      "description": "まだ再生されていない歌詞の文字色"
+    },
+    "desktopLyricStrokeColor": {
+      "label": "縁取りの色",
+      "description": "歌詞テキストの縁取り色。透明の場合は縁取りなしになります"
+    },
+    "desktopLyricBackgroundMask": {
+      "label": "テキスト背景のマスク",
+      "description": "歌詞の各行に半透明の背景色を付け、コントラストが低い場合の読みやすさを高めます"
+    },
+    "desktopLyricBackgroundMaskColor": {
+      "label": "マスクの色",
+      "description": "テキスト背景マスクの色と透明度"
+    },
+    "desktopLyricAlwaysShowSongInfo": {
+      "label": "曲情報を常に表示",
+      "description": "曲名とアーティストを常に表示します。オフにするとホバー時のみ表示されます"
+    },
+    "desktopLyricAnimation": {
+      "label": "切り替えアニメーション",
+      "description": "歌詞行の切り替え時のスライドイン / スライドアウトのトランジション"
+    },
+    "desktopLyricLimitBounds": {
+      "label": "画面内に制限",
+      "description": "ドラッグ時にウィンドウの端を現在の画面の作業領域内に制限します"
+    },
+    "desktopLyricAlwaysOnTop": {
+      "label": "ウィンドウを最前面に",
+      "description": "デスクトップ歌詞ウィンドウを常に最前面に保ちます"
+    },
+    "desktopLyricLocked": {
+      "label": "ウィンドウをロック",
+      "description": "ロックするとクリックが下のウィンドウに透過し、ドラッグできなくなります。このページでこのスイッチをオフにすると解除できます"
+    },
+    "desktopLyricUseCSSDrag": {
+      "label": "CSS でドラッグ",
+      "description": "CSS の -webkit-app-region でドラッグします。Wayland 環境では有効化を推奨します"
+    },
+    "dynamicIslandEnabled": {
+      "label": "ダイナミックアイランドを有効化",
+      "description": "画面上部にシンプルなフローティング歌詞ウィンドウを表示します。任意の位置にドラッグして移動できます"
+    },
+    "dynamicIslandScale": {
+      "label": "拡大率",
+      "description": "ウィンドウの高さと文字サイズが連動して拡大縮小します。100% が既定のサイズです"
+    },
+    "dynamicIslandFontWeight": {
+      "label": "フォントの太さ",
+      "description": "ダイナミックアイランドの歌詞テキストの太さ"
+    },
+    "dynamicIslandWordByWord": {
+      "label": "単語ごとのハイライト",
+      "description": "単語の進行に合わせてハイライトを描画します"
+    },
+    "dynamicIslandTransition": {
+      "label": "切り替えアニメーション",
+      "description": "ダイナミックアイランドの幅と歌詞行の切り替え方法を選択します",
+      "bounce": "弾むような動き",
+      "smooth": "滑らかなトランジション"
+    },
+    "dynamicIslandDoubleLine": {
+      "label": "常に 2 行表示",
+      "description": "翻訳がなくても 2 行のレイアウトを維持します"
+    },
+    "dynamicIslandShowTranslation": {
+      "label": "翻訳を表示",
+      "description": "翻訳がある場合はサブ行に翻訳を表示します"
+    },
+    "dynamicIslandPlayedColor": {
+      "label": "再生済みの色",
+      "description": "すでに歌唱された部分の文字色"
+    },
+    "dynamicIslandUnplayedColor": {
+      "label": "未再生の色",
+      "description": "まだ歌唱されていない部分とアーティスト名の文字色"
+    },
+    "dynamicIslandBackgroundColor": {
+      "label": "背景色",
+      "description": "ウィンドウの背板の色と透明度"
+    },
+    "dynamicIslandAlwaysOnTop": {
+      "label": "ウィンドウを最前面に",
+      "description": "ダイナミックアイランドのウィンドウを常に最前面に保ちます"
+    },
+    "dynamicIslandNotchFusion": {
+      "label": "ノッチと融合",
+      "description": "MacBook のノッチ画面で、ダイナミックアイランドを物理ノッチから下へ拡張します"
+    },
+    "dynamicIslandSnapCentered": {
+      "label": "スナップ時に中央配置",
+      "description": "オフにすると上部にスナップしたときドラッグした水平位置を保ちます"
+    },
+    "dynamicIslandNonOcclusive": {
+      "label": "非遮蔽モード",
+      "description": "マウスがウィンドウを透過し、ホバー時に内容を隠します"
+    },
+    "dynamicIslandUseCSSDrag": {
+      "label": "CSS でドラッグ",
+      "description": "CSS の -webkit-app-region でドラッグします。Wayland 環境では有効化を推奨します"
+    },
+    "taskbarLyricEnabled": {
+      "label": "タスクバー歌詞を有効化",
+      "description": "歌詞を Windows のタスクバーに埋め込んで表示します"
+    },
+    "taskbarLyricPosition": {
+      "label": "表示位置",
+      "description": "タスクバー内での歌詞の位置。自動モードではタスクバーの配置に合わせて選ばれます",
+      "auto": "自動",
+      "left": "左",
+      "right": "右"
+    },
+    "taskbarLyricAutoMaxWidth": {
+      "label": "幅を自動",
+      "description": "タスクバーの使用可能領域を最大幅として自動で使います。オフにすると最大幅を手動で設定します"
+    },
+    "taskbarLyricAutoAdjustOccupiedSpace": {
+      "label": "内容に合わせて縮める",
+      "description": "自動幅の範囲内で、現在のメイン行とフローティングコントロールに合わせて実際の占有スペースを縮めます"
+    },
+    "taskbarLyricMaxWidth": {
+      "label": "最大幅",
+      "description": "使用可能な領域を超える場合は使用可能領域を優先し、はみ出しを防ぎます"
+    },
+    "taskbarLyricLeftMargin": {
+      "label": "左マージン",
+      "description": "歌詞と使用可能領域の左端との間隔。タスクバー上の他の要素を避けるために使います"
+    },
+    "taskbarLyricRightMargin": {
+      "label": "右マージン",
+      "description": "歌詞と使用可能領域の右端との間隔。タスクバー上の他の要素を避けるために使います"
+    },
+    "taskbarLyricColorMode": {
+      "label": "配色モード",
+      "description": "タスクバー歌詞の文字と背景の配色",
+      "taskbar": "タスクバーに合わせる",
+      "taskbarInverse": "タスクバーに合わせる（反転）",
+      "light": "ライト",
+      "dark": "ダーク"
+    },
+    "taskbarLyricShowBackground": {
+      "label": "背景を表示",
+      "description": "フォーカス時に半透明の背景を表示し、歌詞とタスクバーの区別を付けやすくします"
+    },
+    "taskbarLyricFontSize": {
+      "label": "文字サイズ",
+      "description": "タスクバー歌詞の文字サイズ（ピクセル）"
+    },
+    "taskbarLyricFontWeight": {
+      "label": "フォントの太さ",
+      "description": "タスクバー歌詞のテキストの太さ"
+    },
+    "taskbarLyricShowCover": {
+      "label": "ジャケットを表示",
+      "description": "歌詞の横に現在の曲のジャケットのサムネイルを表示します"
+    },
+    "taskbarLyricDoubleLine": {
+      "label": "2 行表示",
+      "description": "現在の歌詞と翻訳または次の行を同時に表示します"
+    },
+    "taskbarLyricShowTranslation": {
+      "label": "翻訳を表示",
+      "description": "2行モードでは翻訳を優先して表示し、翻訳がない場合は次の行にフォールバックします"
+    },
+    "taskbarLyricWordByWord": {
+      "label": "単語ごとのハイライト",
+      "description": "単語の進行に合わせて1文字ずつハイライトを描画します"
+    },
+    "playerBgType": {
+      "label": "背景スタイル",
+      "description": "全画面プレーヤーの背景タイプ",
+      "blur": "ぼかし",
+      "solid": "単色",
+      "animation": "フルイド"
+    },
+    "playerBgRenderer": {
+      "label": "レンダリングエンジン",
+      "description": "フルイド背景のレンダリングエンジンを選択",
+      "mesh": "メッシュグラデーションレンダラー",
+      "isolation": "Isolation レンダラー",
+      "titanium": "Titanium 流砂レンダラー"
+    },
+    "playerBgFlowSpeed": {
+      "label": "流動速度",
+      "description": "フルイド背景のアニメーション流動速度"
+    },
+    "playerBgRenderScale": {
+      "label": "レンダリングスケール",
+      "description": "適度に上げると境界線のジャギーが減り画面が滑らかになりますが、GPU 負荷が増加します"
+    },
+    "playerBgFps": {
+      "label": "アニメーションのフレームレート",
+      "description": "フルイド背景のレンダリングフレームレート。高いほど滑らかですが、パフォーマンスを多く消費します"
+    },
+    "playerBgFreezeOnPause": {
+      "label": "一時停止時に停止",
+      "description": "再生を一時停止するとフルイド背景のアニメーションも停止します"
+    },
+    "playerBgBeat": {
+      "label": "背景の脈動",
+      "description": "フルイド背景を音楽の低域ビートに合わせて脈動させます"
+    },
+    "playerBgTitaniumPaletteAlgorithm": {
+      "label": "色抽出アルゴリズム",
+      "auto": "自動選択（K-Means / 八分木）",
+      "kmeans": "K-Means",
+      "octtree": "八分木"
+    },
+    "playerBgTitaniumGrain": {
+      "label": "グレイン強度"
+    },
+    "playerBgTitaniumSparkle": {
+      "label": "スパークル強度"
+    },
+    "playerBgTitaniumSheen": {
+      "label": "メタルハイライト"
+    },
+    "playerBgTitaniumMetalness": {
+      "label": "メタル感"
+    },
+    "playerBgTitaniumCrestShiftMs": {
+      "label": "クレスト移動時間",
+      "description": "カバー変更時のクレスト移動時間（ミリ秒）"
+    },
+    "playerBgTitaniumDithering": {
+      "label": "ディザリング",
+      "description": "非常に弱いノイズを重ねて、グレインによるバンディングを除去します"
+    },
+    "playerLayout": {
+      "label": "プレーヤーレイアウト",
+      "description": "全画面プレーヤーの全体レイアウト",
+      "classic": "クラシック（デフォルト）",
+      "fullCover": "全画面カバー",
+      "fullLyric": "全画面歌詞",
+      "apple": "AM スタイル"
+    },
+    "coverLyricRatio": {
+      "label": "カバー/歌詞の比率",
+      "description": "クラシックレイアウトでのカバーと歌詞エリアの幅の比率"
+    },
+    "themeMode": {
+      "label": "テーマモード",
+      "description": "アプリのカラーテーマ",
+      "light": "ライトモード",
+      "dark": "ダークモード",
+      "system": "システムに合わせる"
+    },
+    "themeSource": {
+      "label": "テーマカラーのソース",
+      "description": "テーマカラーの取得方法",
+      "default": "デフォルトのテーマカラー",
+      "custom": "カスタムメインカラー",
+      "cover": "カバー / 背景に合わせる",
+      "solid": "テーマカラーなし"
+    },
+    "customColor": {
+      "label": "カスタムテーマカラー",
+      "description": "カスタムソースで使用するメインカラー"
+    },
+    "globalTint": {
+      "label": "グローバルティント",
+      "description": "テーマカラーをインターフェース全体に適用します"
+    },
+    "appearanceStyle": {
+      "label": "外観スタイル",
+      "description": "アプリのメイン背景の表示方法",
+      "solid": "単色背景",
+      "image": "カスタム画像"
+    },
+    "backgroundImage": {
+      "label": "背景画像",
+      "description": "ローカル画像をアプリの背景として選択",
+      "select": "画像を選択",
+      "replace": "画像を変更",
+      "clear": "クリア"
+    },
+    "backgroundBlur": {
+      "label": "背景のぼかし",
+      "description": "背景画像にガウスぼかしを適用します"
+    },
+    "backgroundDim": {
+      "label": "マスクの濃さ",
+      "description": "重ねる黒いマスクの不透明度。高いほど前景が読みやすくなります"
+    },
+    "backgroundScale": {
+      "label": "拡大率",
+      "description": "背景画像の拡大倍率"
+    },
+    "layoutMode": {
+      "label": "レイアウトモード",
+      "description": "アプリ全体のレイアウト方式",
+      "default": "クラシックレイアウト",
+      "sidebarFull": "イマーシブサイドバー",
+      "floating": "フローティング"
+    },
+    "songListStyle": {
+      "label": "曲リストのスタイル",
+      "description": "曲リストの表示密度を設定",
+      "comfortable": "ゆったり",
+      "compact": "コンパクト"
+    },
+    "routeTransition": {
+      "label": "ページ切り替え",
+      "description": "ページ切り替え時のトランジションアニメーション",
+      "none": "なし",
+      "fade": "フェード",
+      "slide": "スライド",
+      "zoom": "ズーム"
+    },
+    "reduceMotion": {
+      "label": "モーションを減らす",
+      "description": "インターフェースの動きを減らし、パフォーマンス消費を抑えます"
+    },
+    "seamlessTransition": {
+      "label": "共有要素トランジション",
+      "description": "2つのページ間で要素をシームレスにトランジションさせます"
+    },
+    "sidebarCollapsed": {
+      "label": "サイドバーを折りたたむ",
+      "description": "サイドバーをアイコンモードに折りたたみます"
+    },
+    "sidebarPlaylistCover": {
+      "label": "プレイリストにカバーを表示",
+      "description": "サイドバーのプレイリスト項目を、デフォルトアイコンの代わりにプレイリストのカバーで表示します"
+    },
+    "sidebarCustomize": {
+      "label": "サイドバーのカスタマイズ",
+      "description": "サイドバーのナビゲーション項目のグループ、順序、表示を調整します",
+      "hint": "ハンドルをドラッグして順序とグループを調整し、目のアイコンをクリックして表示を切り替えます",
+      "nav": "ナビゲーション項目",
+      "groups": "プレイリストグループ",
+      "group": "グループ {n}",
+      "addGroup": "グループを追加",
+      "emptyGroup": "ここにナビゲーション項目をドラッグ",
+      "noPlaylists": "プレイリストがありません",
+      "keepEmptyDivider": "空のグループでも区切り線を残す",
+      "nameWithDivider": "グループ名と区切り線を重ねて表示",
+      "showName": "サイドバーにグループ名を表示",
+      "confirmResetTitle": "デフォルトに戻しますか？",
+      "confirmResetDesc": "グループ、名前、並び順、表示状態がすべてデフォルトにリセットされます！",
+      "featureDisabled": "機能が有効になっていません"
+    },
+    "showQualitySwitch": {
+      "label": "クイック音質切り替えを表示",
+      "description": "再生バーにオンライン音質ラベルを表示し、クリックで音質を素早く切り替えられます"
+    },
+    "fontConfig": {
+      "label": "フォント設定",
+      "description": "アプリ、歌詞、外部歌詞ウィンドウのフォントをまとめて設定します",
+      "title": "フォント設定",
+      "loading": "システムフォントを読み込み中",
+      "placeholder": "フォント名を入力",
+      "useSystem": "システムデフォルト",
+      "useGlobal": "グローバルに合わせる",
+      "useLyric": "歌詞に合わせる",
+      "modeLabel": "設定方法",
+      "modeHint": "下のすべての項目がこの方法を使用します",
+      "modeSelect": "手動で選択",
+      "modeCustom": "カスタムフォント",
+      "resetRow": "デフォルトに戻す",
+      "fieldLabel": "{name}フォント",
+      "groups": {
+        "general": "共通フォント",
+        "appLyric": "歌詞フォント",
+        "externalLyric": "外部歌詞フォント"
+      },
+      "fields": {
+        "global": "グローバル",
+        "lyric": "歌詞",
+        "lyricChinese": "中国語歌詞",
+        "lyricJapanese": "日本語歌詞",
+        "lyricKorean": "韓国語歌詞",
+        "lyricLatin": "英語 / ラテン文字歌詞",
+        "desktopLyric": "デスクトップ歌詞",
+        "dynamicIsland": "ダイナミックアイランド歌詞",
+        "taskbarLyric": "タスクバー歌詞"
+      }
+    },
+    "systemMediaControls": {
+      "label": "システムメディアコントロール",
+      "description": "システムメディアコントロールに現在の再生情報を表示します"
+    },
+    "discordEnabled": {
+      "label": "Discord ステータス",
+      "description": "Discord に現在の再生状態を表示します"
+    },
+    "discordShowWhenPaused": {
+      "label": "一時停止時も表示",
+      "description": "一時停止中も Discord ステータスを表示します"
+    },
+    "discordDisplayMode": {
+      "label": "簡易ステータス表示",
+      "description": "詳細パネルを開いていないときに、ユーザー名の下に表示される小さいテキスト",
+      "name": "アプリ名",
+      "details": "曲名",
+      "state": "アーティスト名"
+    },
+    "lastfmEnabled": {
+      "label": "Last.fm",
+      "description": "Last.fm アカウントを接続し、再生を記録して「好き」を同期します"
+    },
+    "lastfmScrobble": {
+      "label": "再生を記録（Scrobble）",
+      "description": "一定時間再生すると自動で Last.fm に記録します"
+    },
+    "lastfmNowPlaying": {
+      "label": "再生中",
+      "description": "現在再生中の曲を Last.fm に同期します"
+    },
+    "lastfmLoveSync": {
+      "label": "お気に入りを同期",
+      "description": "お気に入りをクリックすると Last.fm の Love / Unlove として同期します"
+    },
+    "lastfmAccount": {
+      "label": "Last.fm アカウント"
+    },
+    "lastfm": {
+      "connect": "アカウントを接続",
+      "connecting": "ブラウザで認証を完了してください…",
+      "cancel": "キャンセル",
+      "disconnect": "接続を解除",
+      "connectedAs": "接続済み：{name}",
+      "notConnected": "Last.fm アカウントに接続していません",
+      "connectHint": "接続をクリックするとブラウザで認証ページが開きます",
+      "toast": {
+        "connected": "Last.fm に接続しました：{name}",
+        "timeout": "認証がタイムアウトしました。もう一度お試しください",
+        "canceled": "認証をキャンセルしました",
+        "failed": "接続に失敗しました。もう一度お試しください",
+        "disconnected": "Last.fm の接続を解除しました"
+      }
+    },
+    "qmAccount": {
+      "label": "QQミュージックアカウント"
+    },
+    "kgAccount": {
+      "label": "Kugou ミュージックアカウント"
+    },
+    "platformLogin": {
+      "title": "{name} アカウントにログイン",
+      "desc": "ログインすると対応プラットフォームの再生アドレスを取得できます",
+      "platform": {
+        "qqmusic": "QQ ミュージック",
+        "kugou": "Kugou"
+      },
+      "loginWeb": "Web でログイン",
+      "loginQr": "QR コードでログイン",
+      "loginQrQQ": "QQ の QR コードでログイン",
+      "loginQrWX": "WeChat の QR コードでログイン",
+      "qrTitle": "QR コードでログイン",
+      "manualCookie": "Cookie でログイン",
+      "logout": "ログアウト",
+      "logoutTitle": "{name} からログアウト",
+      "logoutConfirm": "現在の {name} アカウント（{user}）からログアウトしますか？",
+      "cookieTitle": "{name} の Cookie を設定",
+      "cookiePlaceholder": "Cookie を入力してください",
+      "toast": {
+        "loginSuccess": "{name} にログインしました：{user}",
+        "loginFailed": "{name} へのログインに失敗しました。もう一度お試しください",
+        "logoutDone": "{name} からログアウトしました",
+        "cookieSuccess": "{name} の Cookie を設定しました",
+        "cookieInvalid": "Cookie が無効です。確認してもう一度お試しください"
+      }
+    },
+    "rememberWindowState": {
+      "label": "ウィンドウ状態を記憶",
+      "description": "次回起動時にウィンドウのサイズ、位置、最大化状態を復元します"
+    },
+    "borderlessWindow": {
+      "label": "枠なしウィンドウを有効化",
+      "description": "オフにするとシステム標準のウィンドウ枠とタイトルバーを使用します"
+    },
+    "autoCheckUpdate": {
+      "label": "自動で更新を確認",
+      "description": "起動時と定期的にバックグラウンドで新しいバージョンを確認します"
+    },
+    "updateChannel": {
+      "label": "更新チャンネル",
+      "description": "更新を受け取るチャンネルを選択します。チャンネルを切り替えても自動でダウングレードはされません",
+      "stable": "安定版",
+      "beta": "Beta プレビュー版",
+      "nightly": "Nightly 継続ビルド"
+    },
+    "updateMirror": {
+      "label": "ダウンロード高速化アドレス",
+      "description": "既定では無効です。有効にすると更新確認とインストーラーのダウンロードが第三者ミラー経由になり、改ざんの恐れがあります。GitHub Release からの直接ダウンロードを推奨します",
+      "hint": "順番に試し、すべて失敗した場合は GitHub の元のアドレスにフォールバックします。更新の確認でも同じアドレスを使用します",
+      "placeholder": "https://ghfast.top/",
+      "add": "追加",
+      "empty": "高速化アドレスが未設定のため、GitHub に直接接続します",
+      "restore": "デフォルトに戻す",
+      "button": "高速化アドレスを設定",
+      "enableLabel": "高速ダウンロードを有効にする",
+      "disabledHint": "無効のときは GitHub から直接ダウンロードします",
+      "riskTitle": "高速ダウンロードにはリスクがあります",
+      "riskContent": "ミラーは第三者を経由するため、インストーラーが差し替えられていないかを検証できず、悪意のあるコードが仕込まれる可能性があります。オフのままにして GitHub Release からの直接ダウンロードを推奨します。GitHub に接続できない場合のみ一時的に有効にしてください",
+      "riskAccept": "理解しました"
+    },
+    "showPerformanceMonitor": {
+      "label": "パフォーマンスモニター",
+      "description": "FPS / フレーム時間 / メモリ使用量を浮動表示し、クリックで指標を切り替えます"
+    },
+    "taskbarProgress": {
+      "label": "タスクバーの再生進捗",
+      "description": "タスクバーアイコンに現在の再生進捗を表示します"
+    },
+    "taskbarThumbnailCover": {
+      "label": "タスクバーのカバープレビュー",
+      "description": "タスクバーにカーソルを合わせるとアルバムカバーをウィンドウプレビューとして表示し、オフにするとシステム標準のリアルタイムウィンドウを表示します"
+    },
+    "networkProxyProtocol": {
+      "label": "ネットワークプロキシ",
+      "description": "オンラインリクエスト用に手動プロキシを設定します",
+      "off": "プロキシをオフ",
+      "http": "HTTP プロキシ",
+      "https": "HTTPS プロキシ",
+      "socks5": "SOCKS5 プロキシ"
+    },
+    "networkProxyHost": {
+      "label": "プロキシサーバーのアドレス",
+      "description": "プロキシサーバーのアドレスを入力してください（例：127.0.0.1）",
+      "placeholder": "127.0.0.1"
+    },
+    "networkProxyPort": {
+      "label": "プロキシサーバーのポート",
+      "description": "プロキシサーバーのポートを入力してください（例：7890）"
+    },
+    "networkProxyTest": {
+      "label": "プロキシをテスト",
+      "description": "プロキシ設定で正常に接続できるかテストします",
+      "success": "このプロキシは正常に使用できます",
+      "failed": "プロキシのテストに失敗しました。設定を確認してください"
+    },
+    "neteaseRealIp": {
+      "label": "実際の IP アドレスを使用",
+      "description": "海外や一部の地域では制限される場合があります。ここを有効にすると解決できることがあります"
+    },
+    "kugouLoginVersion": {
+      "label": "KG ログインバージョン",
+      "description": "切り替え後は QR コードで再ログインが必要です",
+      "standard": "標準版",
+      "concept": "コンセプト版"
+    },
+    "neteaseScrobbleEnabled": {
+      "label": "再生記録を有効化",
+      "description": "実際の再生時間に応じて NCM の再生履歴を同期します"
+    },
+    "neteaseScrobbleMode": {
+      "label": "NCM の再生記録方式",
+      "description": "再生履歴を同期するときに使用する送信プロトコルを選択します",
+      "legacy": "Web ログインターフェース",
+      "ncbl": "NCBL 暗号化インターフェース"
+    },
+    "orpheusProtocol": {
+      "label": "Orpheus プロトコルでこのアプリを起動",
+      "description": "このプロトコルは通常、公式 Web サイトから公式クライアントを起動するために使用されます。有効にすると公式クライアントが起動できなくなる場合があります"
+    },
+    "streamingServerList": {
+      "label": "メディアソース管理"
+    },
+    "streamingEnabled": {
+      "label": "ストリーミングを有効化",
+      "description": "オフにするとサイドバーのメディアソース入口が非表示になります"
+    },
+    "externalApiEnabled": {
+      "label": "外部制御を許可",
+      "description": "外部アプリが API 経由でプレーヤーを制御できるようにします"
+    },
+    "externalApiWs": {
+      "label": "WebSocket を有効化",
+      "description": "外部アプリが再生イベントを購読し、制御コマンドを送信できます"
+    },
+    "externalApiAllowLan": {
+      "label": "LAN アクセスを許可",
+      "description": "有効にすると LAN 内の他のデバイスがこの端末の IP でアクセスできます。無効の場合はこの端末のみアクセスできます"
+    },
+    "externalApiPort": {
+      "label": "待ち受けポート",
+      "description": "外部 API サービスが待ち受けるポート（1024–65535）"
+    },
+    "externalApi": {
+      "restart": "サービスを再起動",
+      "restarted": "サービスを再起動しました",
+      "portInUse": "ポート {port} は既に使用されています。別のポートを指定してください",
+      "running": "サービスは実行中です",
+      "stopped": "サービスは停止しています"
+    },
+    "mcpEnabled": {
+      "label": "MCP サービスを有効化",
+      "description": "ローカル MCP サービスを有効にし、AI Agent がアプリのエコシステムに接続して機能を拡張できるようにします"
+    },
+    "aiModelConfig": {
+      "label": "AI モデル",
+      "description": "アプリで使用する AI モデルを設定します"
+    },
+    "aiModel": {
+      "hint": "AI モデル設定",
+      "hintDetail": "プロジェクト内の一部の AI 機能をサポートできます",
+      "add": "モデルを追加",
+      "editModel": "モデルを編集",
+      "empty": "AI モデルがまだ設定されていません",
+      "emptyHint": "アプリで使用する AI モデルの設定を追加してください",
+      "protocol": "インターフェースプロトコル",
+      "name": "設定名",
+      "namePlaceholder": "例：OpenAI",
+      "baseUrl": "API アドレス",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "API Key を入力",
+      "apiKeySavedPlaceholder": "保存済みです。空欄の場合は変更されません",
+      "model": "モデル ID",
+      "added": "モデルを追加しました",
+      "updated": "モデルを更新しました",
+      "removed": "モデルを削除しました",
+      "activated": "有効なモデルを切り替えました",
+      "deleteConfirmTitle": "AI モデルを削除しますか？",
+      "deleteConfirm": "「{name}」を削除しますか？保存された API Key も一緒に削除されます。",
+      "errors": {
+        "nameEmpty": "設定名を入力してください",
+        "urlInvalid": "http:// または https:// で始まる API アドレスを入力してください",
+        "modelEmpty": "モデル ID を入力してください",
+        "apiKeyEmpty": "API Key を入力してください"
+      }
+    },
+    "mcpPort": {
+      "label": "待ち受けポート",
+      "description": "ポートを変更した後は「サービスを再起動」をクリックすると反映されます（1024–65535）"
+    },
+    "mcpConfigDetails": {
+      "label": "MCP 設定の詳細",
+      "description": "AI Agent の接続に必要な MCP 設定を確認・コピーします"
+    },
+    "mcp": {
+      "restart": "サービスを再起動",
+      "restarted": "MCP サービスを再起動しました",
+      "portInUse": "ポート {port} は既に使用されています。別のポートを指定してください",
+      "running": "MCP サービスは実行中です",
+      "stopped": "MCP サービスは停止しています",
+      "detectHint": "以下の AI Agent アプリを検出しました。対応プラットフォームでは MCP 設定をワンクリックで書き込めます",
+      "inject": "ワンクリック設定",
+      "notSupported": "未対応",
+      "injected": "設定済み",
+      "injectSuccess": "設定に成功しました"
+    },
+    "closeAction": {
+      "label": "閉じるボタンの動作",
+      "description": "タイトルバーの閉じるボタンをクリックしたときの動作",
+      "quit": "アプリを終了",
+      "hide": "トレイに最小化"
+    },
+    "rememberCloseChoice": {
+      "label": "閉じる選択を記憶",
+      "description": "この項目をオフにすると、閉じるたびに確認ダイアログが表示されます"
+    },
+    "closeDialog": {
+      "title": "ウィンドウを閉じる",
+      "description": "今回の終了時に実行する動作を選択してください",
+      "remember": "選択を記憶し、次回から確認しない",
+      "quit": "アプリを終了",
+      "hide": "トレイに最小化"
+    },
+    "storageManager": {
+      "label": "データ管理",
+      "description": "設定のバックアップ・復元・リセット、または全データの消去"
+    },
+    "backup": {
+      "label": "設定をバックアップ",
+      "description": "現在の設定項目をバックアップファイルとして書き出します",
+      "button": "バックアップ",
+      "exported": "バックアップを保存しました",
+      "failed": "バックアップに失敗しました"
+    },
+    "restore": {
+      "label": "設定を復元",
+      "description": "バックアップファイルから設定項目を読み込み、現在の設定を上書きします",
+      "button": "復元",
+      "confirmTitle": "設定を復元して再起動しますか？",
+      "confirmDesc": "バックアップファイルで現在の設定項目を上書きし、すべての設定を反映するためアプリをすぐに再起動します。ローカル音楽ライブラリ、プレイリスト、再生履歴は影響を受けません",
+      "invalid": "バックアップファイルが無効です",
+      "failed": "復元に失敗しました"
+    },
+    "resetSettings": {
+      "label": "設定をリセット",
+      "description": "すべての設定項目をデフォルト値に戻します。プレイリストとローカル音楽ライブラリには影響しません",
+      "button": "リセット",
+      "confirmTitle": "設定をリセットしますか？",
+      "confirmDesc": "すべての設定項目がデフォルト値に戻ります。この操作は元に戻せません",
+      "done": "設定をリセットしました"
+    },
+    "resetAll": {
+      "label": "全データを消去",
+      "description": "すべてのプレイリスト、ログイン状態、キャッシュを消去し、設定をリセットします",
+      "button": "消去",
+      "confirmTitle": "全データを消去しますか？",
+      "confirmDesc": "すべてのプレイリスト、ログイン状態、キャッシュを消去し、設定をリセットします。この操作は元に戻せません",
+      "done": "全データを消去しました"
+    },
+    "pluginImport": {
+      "label": "プラグインをインポート"
+    },
+    "pluginList": {
+      "label": "インストール済みプラグイン"
+    },
+    "pluginMarket": {
+      "label": "プラグインインデックス",
+      "description": "プラグインマーケットの取得元です。独自のインデックスを追加できます",
+      "hint": "複数のインデックスは統合して表示され、同じ ID は先のインデックスが優先されます",
+      "button": "インデックスを管理",
+      "enabledCount": "{count} 件のインデックスが有効",
+      "builtin": "組み込み",
+      "namePlaceholder": "インデックス名",
+      "urlPlaceholder": "registry.json の https:// アドレス",
+      "add": "追加",
+      "addHint": "アドレスは registry.json で終わる必要があり、追加後すぐに統合されます",
+      "invalid": "アドレスが不正か既に存在します",
+      "restore": "既定に戻す"
+    },
+    "plugins": {
+      "securityWarningTitle": "インストール前にセキュリティリスクをご確認ください",
+      "securityWarning": "プラグインは第三者のコードです。可能な限りサンドボックスで隔離していますが、リスクを完全に排除することはできません。悪意のあるプラグインはユーザーのデータにアクセスしたり、危険な操作を実行したりする可能性があります。信頼できる提供元のプラグインのみをインストールしてください。",
+      "hint": "ローカルまたはオンラインからインストール",
+      "hintDetail": "プラグインで機能を拡張できます。詳細はこちら",
+      "docs": "プラグインドキュメント",
+      "importLocal": "ローカルからインポート",
+      "importFromUrl": "オンラインからインポート",
+      "importUrlTitle": "URL からプラグインをインポート",
+      "importUrlPlaceholder": ".js スクリプトの https:// リンクを貼り付け",
+      "importUrlSubmit": "インポート",
+      "importUrlInvalid": "有効な http または https リンクを入力してください",
+      "market": "プラグインマーケット",
+      "marketEntryTitle": "プラグインマーケット",
+      "marketEntryDesc": "コミュニティ製の音源・コントロールプラグインを閲覧してワンクリックでインストール",
+      "marketBack": "プラグイン管理に戻る",
+      "install": "インストール",
+      "installed": "インストール済み",
+      "marketEmpty": "プラグインはありません",
+      "marketError": "読み込みに失敗しました",
+      "marketPartialError": "{count} 件のインデックスを取得できませんでした。残りのインデックスのプラグインを表示しています",
+      "publishHint": "プラグインを共有しませんか？",
+      "publishAction": "公開ページへ",
+      "importSuccess": "プラグインをインポートしました",
+      "openWithSuccess": "システムからプラグイン「{name}」をインポートしました",
+      "importFailed": "プラグインのインポートに失敗しました",
+      "empty": "インストール済みのプラグインはありません",
+      "emptyHint": "ローカルまたはオンラインからプラグインをインポートして機能を拡張できます",
+      "tabAll": "すべて",
+      "tabSource": "音源プラグイン",
+      "tabControl": "コントロール系",
+      "kind": {
+        "source": "音源プラグイン",
+        "control": "コントロール系",
+        "unknown": "その他のプラグイン"
+      },
+      "kindTag": {
+        "source": "音源",
+        "control": "コントロール",
+        "unknown": "その他"
+      },
+      "emptySource": "音源プラグインはありません",
+      "emptySourceHint": "音源プラグインは NetEase Cloud Music、QQミュージック、Kugou などのサードパーティ API に接続します。インストール後、検索ページで該当するプラットフォームを選択すると利用できます",
+      "emptyControl": "コントロール系プラグインはありません",
+      "emptyControlHint": "コントロール系プラグインは再生イベントへの応答、逆方向制御、曲メニューの追加など、プレイヤーの動作を変更します",
+      "installWarning": "プラグインはインストールされましたが、読み込みに失敗しました：{reason}",
+      "uninstall": "アンインストール",
+      "configSubtitle": "プラグイン設定",
+      "uninstallConfirmTitle": "プラグインをアンインストール",
+      "uninstallConfirm": "プラグイン「{name}」をアンインストールしてもよろしいですか？この操作は元に戻せません。",
+      "uninstallSuccess": "プラグインをアンインストールしました",
+      "uninstallFailed": "アンインストールに失敗しました",
+      "by": "作者",
+      "sources": "対応ソース",
+      "pendingUpdate": "更新あり",
+      "noChangelog": "更新内容はありません",
+      "openUpdateUrl": "更新を見る",
+      "checkUpdate": "アップデートを確認",
+      "checkUpdateFailed": "アップデートの確認に失敗しました",
+      "updateFound": "新しいバージョンがあります",
+      "updateLatest": "最新バージョンです",
+      "update": "更新",
+      "updateSuccess": "プラグインを更新しました",
+      "updateFailed": "更新に失敗しました。「更新を見る」から手動でインストールできます",
+      "status": {
+        "ready": "準備完了",
+        "loading": "読み込み中",
+        "error": "エラー",
+        "disabled": "無効",
+        "unloaded": "未読み込み"
+      },
+      "detail": {
+        "title": "プラグインの詳細",
+        "intro": "概要",
+        "grants": "権限",
+        "contributes": "機能",
+        "info": "情報",
+        "kind": "種類",
+        "noDescription": "概要はありません",
+        "grantNone": "このプラグインは権限を宣言していません",
+        "sources": "音源",
+        "sourcesPending": "音源が未登録です。現在のホスト API と互換性がない可能性があります",
+        "events": "イベント",
+        "controls": "逆方向制御",
+        "controlsYes": "はい",
+        "settingsCount": "設定項目",
+        "menus": "メニュー項目",
+        "id": "ID",
+        "author": "作者",
+        "apiLevel": "API レベル",
+        "installed": "インストール",
+        "updated": "更新",
+        "homepage": "ホームページ"
+      },
+      "grant": {
+        "network": {
+          "label": "ネットワーク",
+          "desc": "プラグインがネットワークリクエストを送信できます"
+        },
+        "control": {
+          "label": "コントロール",
+          "desc": "プラグインがプレイヤーを操作できます"
+        },
+        "ui": {
+          "label": "インターフェース",
+          "desc": "プラグインが曲メニューを追加し、システム通知を送信できます"
+        },
+        "library": {
+          "label": "ライブラリ",
+          "desc": "プラグインがローカルライブラリを検索し、曲情報を読み取れます"
+        },
+        "api": {
+          "label": "プラットフォーム API",
+          "desc": "現在のログイン状態で音楽プラットフォームの API を呼び出します"
+        }
+      }
+    },
+    "pluginManager": {
+      "label": "プラグイン管理",
+      "description": "拡張スクリプトのインポート・有効化・アンインストール"
+    },
+    "enableLocalLyricOverride": {
+      "label": "ローカル歌詞ライブラリを有効化",
+      "description": "指定フォルダー内の歌詞ファイルを曲のメタ情報またはファイル名の曲 ID で照合し、一致した場合はオンライン歌詞より優先します"
+    },
+    "localLyricRepoDirs": {
+      "label": "歌詞ライブラリのフォルダー",
+      "description": "歌詞ファイルを保存するフォルダーを選択します（.ttml / .lrc / .lys / .ass / .srt に対応）。メタ情報で再帰的に照合するほか、「曲ID.拡張子」/「任意の接頭辞.曲ID.拡張子」という命名でオンライン音楽プラットフォームの曲 ID と照合します",
+      "choose": "フォルダーを追加",
+      "clear": "削除",
+      "unset": "フォルダーが追加されていません"
+    },
+    "fileCacheManager": {
+      "label": "キャッシュ管理",
+      "description": "キャッシュの使用量を確認して削除"
+    },
+    "dbCacheManager": {
+      "label": "データベース管理",
+      "description": "データベースの使用量を確認して削除"
+    },
+    "cacheDir": {
+      "label": "キャッシュフォルダー",
+      "open": "ファイルマネージャーで開く",
+      "change": "変更",
+      "reset": "デフォルトに戻す",
+      "hint": "カバー、アーティスト画像、背景画像はすべてこのフォルダーに保存されます。切り替えると古いキャッシュが先に削除されるため、新しい場所は空のフォルダーである必要があります",
+      "changedHint": "キャッシュフォルダーを切り替えました",
+      "notEmpty": "選択したフォルダーは空ではありません。空のフォルダーを選択してください",
+      "switchConfirmTitle": "キャッシュフォルダーを切り替えますか？",
+      "switchConfirmDesc": "切り替える前に現在のカバー、アーティスト画像、背景画像のキャッシュを削除します。新しい場所は空のフォルダーである必要があります。歌詞などのデータベースキャッシュは影響を受けません。",
+      "switchConfirmOk": "フォルダーを選択",
+      "resetConfirmTitle": "キャッシュフォルダーをデフォルトに戻しますか？",
+      "resetConfirmDesc": "戻す前にも現在のファイル系キャッシュを削除します"
+    },
+    "cacheUsage": {
+      "label": "使用状況",
+      "total": "合計",
+      "refresh": "更新"
+    },
+    "cacheCategory": {
+      "covers": "カバーサムネイル",
+      "artists": "アーティスト画像",
+      "backgrounds": "背景画像",
+      "songs": "曲ファイル",
+      "motionCovers": "アニメーションカバー",
+      "lyric": "歌詞コンテンツキャッシュ",
+      "lyricTTML": "TTML 歌詞キャッシュ",
+      "lyricMatch": "歌詞マッチングキャッシュ"
+    },
+    "enableSongCache": {
+      "label": "曲のキャッシュ",
+      "description": "オンライン曲の再生時にローカルへキャッシュし、読み込みを高速化します"
+    },
+    "cacheStreaming": {
+      "label": "ストリーミングをキャッシュ",
+      "description": "個人のストリーミングサーバーの曲を再生するときにローカルへキャッシュします"
+    },
+    "motionCoverSizeLimit": {
+      "label": "アニメーションカバーのキャッシュ上限",
+      "description": "上限を超えると、最も長く再生されていないアニメーションカバーから自動的に削除します"
+    },
+    "songCacheSizeLimit": {
+      "label": "キャッシュ上限",
+      "description": "上限に達すると自動的に削除されます。∞ は無制限を意味します"
+    },
+    "downloadEnabled": {
+      "label": "ダウンロード機能を有効化"
+    },
+    "downloadDir": {
+      "label": "ダウンロードフォルダー",
+      "change": "変更"
+    },
+    "downloadQuality": {
+      "label": "ダウンロード音質",
+      "description": "ダウンロード時に優先する音質。「デフォルトに従う」を選ぶとダウンロードのたびに確認します。実際に利用できる音質はプラットフォームとアカウントの権限に依存します",
+      "followDefault": "デフォルトに従う"
+    },
+    "downloadUsePlayback": {
+      "label": "再生リンクでダウンロード",
+      "description": "ダウンロード時に再生リンクを音声ソースとして優先的に使用します"
+    },
+    "downloadFileTemplate": {
+      "label": "ファイル名の形式",
+      "description": "ダウンロードファイルの命名方法",
+      "titleOnly": "曲名",
+      "artistTitle": "アーティスト - 曲名",
+      "titleArtist": "曲名 - アーティスト"
+    },
+    "downloadFolderScheme": {
+      "label": "ファイルの自動分類",
+      "description": "ダウンロード時にルールに従ってサブフォルダーへ振り分けます",
+      "none": "フォルダーで分けない",
+      "artist": "アーティスト別フォルダー",
+      "artistAlbum": "アーティスト / アルバム別フォルダー"
+    },
+    "downloadOverwrite": {
+      "label": "同名ファイルの処理",
+      "description": "保存先にファイルが既に存在する場合の処理",
+      "rename": "両方残す（連番付き）",
+      "overwrite": "上書き",
+      "skip": "スキップ"
+    },
+    "downloadEmbedCover": {
+      "label": "カバーを埋め込む",
+      "description": "カバーをダウンロードした音声ファイルに書き込みます"
+    },
+    "downloadEmbedMeta": {
+      "label": "メタ情報を埋め込む",
+      "description": "タイトル、アーティスト、アルバム、トラック番号、ディスク番号、年、ジャンルなどをファイルのタグに書き込みます"
+    },
+    "downloadEmbedLyric": {
+      "label": "歌詞を埋め込む",
+      "description": "歌詞をファイルのタグに書き込みます"
+    },
+    "downloadWriteLrc": {
+      "label": "歌詞ファイルも保存",
+      "description": "曲のダウンロード時に同じフォルダーへ歌詞ファイルも保存します"
+    },
+    "downloadLyricFormat": {
+      "label": "歌詞ファイルの形式",
+      "description": "保存およびタグに埋め込む歌詞の形式",
+      "lrc": "LRC（行単位）",
+      "enhanced": "拡張 LRC（文字単位）"
+    },
+    "downloadSaveTtml": {
+      "label": "TTML でも保存",
+      "description": "原文・翻訳・音訳を 1 つのファイルに含む TTML を追加で書き出します"
+    },
+    "cacheCategoryClear": {
+      "label": "削除",
+      "confirmTitle": "「{name}」を削除しますか？",
+      "confirmDesc": "このカテゴリのキャッシュデータがすべて削除されます。元に戻せません"
+    },
+    "fileClearAll": {
+      "label": "ファイルキャッシュを消去",
+      "description": "すべてのキャッシュを消去します。この操作は元に戻せません",
+      "button": "すべて消去",
+      "confirmTitle": "すべてのファイルキャッシュを消去しますか？",
+      "confirmDesc": "上記のファイル系キャッシュがすべて削除され、次回利用時に再生成されます。元に戻せません"
+    },
+    "dbClearAll": {
+      "label": "データベースキャッシュを消去",
+      "description": "歌詞やマッチング情報などのデータベースキャッシュを消去します。ローカル音楽ライブラリとアカウント情報は影響を受けません",
+      "button": "すべて消去",
+      "confirmTitle": "すべてのデータベースキャッシュを消去しますか？",
+      "confirmDesc": "上記のデータベースキャッシュがすべて削除されます。この操作は元に戻せません"
+    },
+    "androidStoragePanel": {
+      "label": "ストレージとキャッシュ",
+      "description": "キャッシュは既定でアプリ専用フォルダーに保存され、ダウンロードは既定でシステムの「音楽」フォルダーに保存されます。どちらも別のフォルダーに変更できます",
+      "cleared": "ファイルキャッシュを消去しました"
+    },
+    "notificationLyricAsTitle": {
+      "label": "通知バーの歌詞",
+      "description": "通知バーで歌詞をタイトルとして表示"
+    },
+    "androidBackgroundPanel": {
+      "label": "通知とバックグラウンド再生",
+      "description": "再生はシステムのメディア通知から操作でき、バックグラウンドに移っても再生を続けられます",
+      "openSettings": "システム設定",
+      "tipNotification": "初回再生時はシステムのダイアログで通知を許可してください。許可しないと通知バーに再生コントロールが表示されません",
+      "tipBattery": "バッテリー設定でこのアプリの省電力制限を解除すると、バックグラウンド再生がシステムに中断されるのを防げます"
+    },
+    "androidLibraryPermission": {
+      "label": "ライブラリの権限を付与",
+      "description": "端末の音楽を読み取るには「オーディオ」権限が必要です。システム設定で許可してからアプリに戻り、再スキャンしてください"
+    },
+    "automixModels": {
+      "beat": {
+        "label": "ビートモデル（Beat This!）"
+      },
+      "demucs": {
+        "label": "ステム分離モデル（Demucs）"
+      },
+      "runtime": {
+        "label": "分析ランタイム"
+      }
+    },
+    "uiZoom": {
+      "label": "インターフェースの拡大率",
+      "description": "インターフェース全体のサイズを調整します。モバイルではページ全体が比例して拡大縮小されます"
+    },
+    "agreementEntry": {
+      "label": "利用規約とプライバシーポリシー",
+      "description": "現在有効な「利用規約」と「プライバシーポリシー」の全文を表示します",
+      "open": "表示"
+    }
+  },
+  "collection": {
+    "disc": "CD {disc}",
+    "totalDuration": "約 {time}",
+    "unknownAlbum": "不明なアルバム",
+    "empty": "曲がありません",
+    "noDescription": "まだ説明がありません~",
+    "introduction": "{type}の紹介",
+    "viewIntroduction": "詳しい紹介を見る",
+    "album": "アルバム",
+    "playlist": "プレイリスト",
+    "radio": "ラジオ",
+    "scope": {
+      "local": "ローカル",
+      "online": "オンライン"
+    },
+    "my": "マイ{type}",
+    "subscribed": "お気に入りの{type}",
+    "localPlaylist": "ローカルプレイリスト",
+    "onlinePlaylist": "オンラインプレイリスト",
+    "playlistNamePlaceholder": "プレイリスト名を入力",
+    "create": "{type}を作成",
+    "name": "{type}名",
+    "description": "{type}の説明",
+    "delete": "{type}を削除",
+    "deleteConfirm": "{type}「{title}」を削除しますか？この操作は取り消せません",
+    "addTo": "{type}に追加",
+    "removeFrom": "{type}から削除",
+    "tracksAdded": "追加しました。合計 {count} 曲",
+    "alreadyInPlaylist": "曲はすでにプレイリストにあります",
+    "edit": "{type}を編集",
+    "subscribe": "お気に入りに追加",
+    "unsubscribe": "お気に入りから削除",
+    "privacy": {
+      "private": "非公開に設定"
+    },
+    "context": {
+      "more": "その他の操作",
+      "album": {
+        "copyTitle": "アルバム名をコピー",
+        "copyId": "アルバムの ID をコピー",
+        "copyUrl": "アルバムのリンクを共有"
+      },
+      "playlist": {
+        "copyTitle": "プレイリスト名をコピー",
+        "copyId": "プレイリストの ID をコピー",
+        "copyUrl": "プレイリストのリンクを共有"
+      },
+      "radio": {
+        "copyTitle": "ラジオ名をコピー",
+        "copyId": "ラジオの ID をコピー",
+        "copyUrl": "ラジオのリンクを共有"
+      },
+      "cloud": {
+        "copyTitle": "クラウド名をコピー",
+        "copyId": "クラウドの ID をコピー",
+        "copyUrl": "クラウドのリンクを共有"
+      }
+    }
+  },
+  "artist": {
+    "label": "アーティスト",
+    "songs": "曲",
+    "totalArtists": "全 {count} 名",
+    "albums": "アルバム"
+  },
+  "album": {
+    "label": "アルバム"
+  },
+  "folder": {
+    "label": "フォルダー",
+    "totalFolders": "全 {count} 件"
+  },
+  "stats": {
+    "label": "統計",
+    "songs": "曲",
+    "albums": "アルバム",
+    "artists": "アーティスト",
+    "totalDuration": "合計時間",
+    "totalSize": "合計サイズ",
+    "topSongs": "よく聴く曲",
+    "topAlbums": "よく聴くアルバム",
+    "topArtists": "よく聴くアーティスト",
+    "plays": "{count} 回再生",
+    "playsUnit": "回再生",
+    "noData": "再生データがありません",
+    "noDataHint": "データがありません。何か聴いてみましょう",
+    "unknown": "不明",
+    "less": "少",
+    "more": "多",
+    "audioQuality": "音声フォーマット",
+    "formatCount": "{count} 種類のフォーマット",
+    "losslessRatio": "ロスレス比率",
+    "trackUnit": "曲",
+    "listeningHours": "再生時間帯",
+    "peakListening": "再生が多い時間",
+    "favoriteHour": "よく {hour}:00 に音楽を聴いています。合計 {count} 曲",
+    "noPlayHistory": "再生時間帯のデータがありません",
+    "listeningActivity": "リスニング履歴",
+    "last90Days": "過去 90 日間"
+  },
+  "errors": {
+    "PERMISSION_DENIED": "現在のアカウントにはこの操作の権限がありません",
+    "dialogTitle": "エラーが発生しました",
+    "deviceHint": "利用可能な音声出力デバイスが見つかりません。ヘッドホンまたはスピーカーを接続して再試行してください。",
+    "DEVICE_NOT_FOUND": "音声出力デバイスが見つかりません",
+    "DEVICE_INIT_FAILED": "音声デバイスの初期化に失敗しました",
+    "FILE_NOT_FOUND": "ファイルが存在しないかアクセスできません",
+    "FILE_NO_AUDIO_STREAM": "ファイルに音声ストリームが見つかりません",
+    "FILE_DECODE_ERROR": "音声のデコードに失敗しました",
+    "FILE_NOT_SELECTED": "ファイルが選択されていません",
+    "NETWORK_ERROR": "音源の接続に失敗しました。ネットワークを確認するか音源を変更してください",
+    "NETWORK_TIMEOUT": "音源の応答がタイムアウトしました。ネットワークを確認するか音源を変更してください",
+    "PLAYBACK_FAILED": "一時的に再生を続けられません",
+    "URL_RESOLVE_FAILED": "再生アドレスを取得できません",
+    "MEDIA_URL_REJECTED": "この音源はこの曲の再生を拒否しました。多くは会員または著作権の制限によるものです",
+    "NO_PLUGIN_AVAILABLE": "利用可能な音源プラグインが見つかりません",
+    "NETEASE_LOGIN_EXPIRED": "ログインの有効期限が切れたため、ゲストモードに切り替えました",
+    "NETEASE_VIP_REQUIRED": "この曲は会員または個別購入が必要です",
+    "NETEASE_TRIAL_DISABLED": "この曲は試聴のみ提供されています。設定で試聴再生を許可してください",
+    "NETEASE_UNAVAILABLE": "この曲には利用可能な音源がありません",
+    "SCAN_NO_DIRS": "スキャン対象のフォルダーが設定されていません",
+    "SCAN_DIR_EXISTS": "このフォルダーはすでに存在します",
+    "SCAN_DIR_NOT_FOUND": "フォルダーが存在しません",
+    "SCAN_DIR_NOT_SELECTED": "フォルダーが選択されていません",
+    "TAG_READ_FAILED": "タグの読み込みに失敗しました",
+    "TAG_WRITE_FAILED": "タグの書き込みに失敗しました",
+    "MAX_CONSECUTIVE_FAILURES": "連続再生の失敗回数が多すぎます",
+    "UNKNOWN": "操作に失敗しました"
+  },
+  "tagEditor": {
+    "title": "メタデータを編集",
+    "replaceCover": "カバーを変更",
+    "onlineMatch": "タグを自動マッチング",
+    "matchHint": "タグを手入力したくない場合は？",
+    "noMatches": "一致する結果が見つかりません",
+    "lyricsPlaceholder": "プレーンテキストの歌詞。そのままファイルのタグに書き込まれます",
+    "saveSuccess": "メタデータを保存しました",
+    "saveFailed": "保存に失敗しました",
+    "fields": {
+      "title": "タイトル",
+      "artist": "アーティスト",
+      "album": "アルバム",
+      "albumArtist": "アルバムアーティスト",
+      "year": "年",
+      "genre": "ジャンル",
+      "trackNumber": "トラック番号",
+      "discNumber": "ディスク番号",
+      "lyrics": "埋め込み歌詞"
+    }
+  },
+  "androidBack": {
+    "exitHint": "もう一度押すとアプリを終了します"
+  },
+  "onboarding": {
+    "language": {
+      "title": "インターフェースの言語を選択",
+      "subtitle": "インターフェースの文言はすぐに切り替わります。後から「設定 → 一般」でも変更できます",
+      "start": "設定を開始"
+    },
+    "appearance": {
+      "title": "外観とテーマ",
+      "subtitle": "テーマモードとメインカラーを選択できます。いつでも「設定 → 外観」で調整できます"
+    },
+    "permissions": {
+      "title": "通知とバックグラウンド維持",
+      "subtitle": "有効にすると再生コントロールの通知が表示され、画面ロック中やバックグラウンドでも音楽の再生が続きます",
+      "notification": {
+        "title": "再生通知",
+        "desc": "Android 13 以降では通知権限が必要です。ない場合、再生時に通知バーへ操作ボタンが表示されません",
+        "enabled": "有効",
+        "disabled": "無効",
+        "enable": "通知を有効にする",
+        "denied": "拒否されています。システム設定から手動で有効にできます"
+      },
+      "background": {
+        "title": "バックグラウンド実行",
+        "desc": "バックグラウンド再生がシステムに停止された場合は、システム設定でこのアプリのバックグラウンド実行を許可してください"
+      },
+      "openSettings": "設定を開く",
+      "later": "後で設定"
+    },
+    "library": {
+      "title": "ライブラリフォルダーと初回スキャン",
+      "subtitle": "スキャンする音楽フォルダーを追加すると、SPlayer-Next が自動でライブラリのインデックスを作成します。複数のフォルダーを追加でき、後から追加することもできます",
+      "scan": "スキャン開始",
+      "scanning": "スキャン中",
+      "scanHint": "スキャンは選択したフォルダー内の音声ファイルを読み取ります。ボタンを押したときのみ開始されます",
+      "noDirHint": "フォルダーがまだ追加されていません。先にスキップして、後から「設定 → ライブラリ」で追加できます",
+      "dirs": "ライブラリフォルダー",
+      "add": "フォルダーを追加",
+      "remove": "削除"
+    },
+    "login": {
+      "title": "NetEase Cloud Music アカウントにログイン",
+      "subtitle": "ログインすると NetEase Cloud Music の音源を再生でき、お気に入りとプレイリストを同期できます。ログインしなくてもローカルライブラリは利用できます",
+      "login": "NetEase Cloud Music にログイン",
+      "skip": "ログインをスキップ",
+      "loggedIn": "ログイン済み",
+      "logout": "ログアウト",
+      "hint": "後から「設定 → プラットフォームログイン」でログインすることもできます"
+    },
+    "agreement": {
+      "title": "利用規約とプライバシーポリシー",
+      "subtitle": "アプリに進む前に、以下の規約とプライバシーポリシーをお読みいただき、同意してください"
+    },
+    "next": "次へ",
+    "back": "戻る",
+    "finish": "完了",
+    "footer": "今回設定しなかった項目は、いつでも「設定」で変更できます",
+    "skip": "スキップ"
+  }
+}

@@ -1,6 +1,8 @@
 import type { Platform } from "@shared/types/platform";
 import type { PluginInfo, PluginStatus, SourceCapability } from "@shared/types/plugin";
 import { resolveAlias, uniquifyAliases } from "@/pages/search/aliases";
+import type { PlatformPrefs } from "@/types/settings";
+import { resolvePlatformOrder } from "@/utils/platformOrder";
 import { supportsSearch } from "@/utils/pluginCapability";
 
 /** 平台 tab 不可用的原因，保留可选中项时用它说明现状 */
@@ -380,6 +382,49 @@ export const buildPlatformTabs = (input: BuildPlatformTabsInput): PlatformTab[] 
     label: labels[index] ?? UNKNOWN_LABEL,
   }));
   return [...builtin, ...labelled];
+};
+
+/**
+ * 设置页可调整的平台项
+ */
+export interface PlatformOption {
+  /** 平台切换条 key：内置平台字面量或插件聚合 key */
+  key: string;
+  /** 切换条上显示的 2–3 位别名 */
+  label: string;
+  /** 平台名，插件平台为音源名 */
+  title: string;
+  /** 插件平台所属插件名，内置平台不设置 */
+  pluginName?: string;
+}
+
+/**
+ * 汇总设置页可调整的平台项，与切换条同源以免两处顺序理解不一致
+ * @param tabs - 默认顺序的平台 tab
+ * @returns 平台项，顺序为默认顺序
+ */
+export const collectPlatformOptions = (tabs: readonly PlatformTab[]): PlatformOption[] =>
+  tabs.map((tab) => {
+    const entry = tab.entries?.[0];
+    if (!entry) return { key: tab.key, label: tab.label, title: tab.title };
+    return { key: tab.key, label: tab.label, title: entry.name, pluginName: entry.pluginName };
+  });
+
+/**
+ * 按用户偏好排列平台 tab 并剔除被移出的平台
+ * @param tabs - 默认顺序的平台 tab
+ * @param prefs - 排序与删除偏好
+ * @returns 按用户顺序排列的平台 tab
+ */
+export const orderPlatformTabs = (
+  tabs: readonly PlatformTab[],
+  prefs: PlatformPrefs,
+): PlatformTab[] => {
+  const byKey = new Map(tabs.map((tab) => [tab.key, tab]));
+  return resolvePlatformOrder([...byKey.keys()], prefs).flatMap((key) => {
+    const tab = byKey.get(key);
+    return tab ? [tab] : [];
+  });
 };
 
 /**

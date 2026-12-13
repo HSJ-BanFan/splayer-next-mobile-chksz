@@ -3,8 +3,10 @@ import type {
   MarketPlugin,
   PluginGrant,
   PluginInstallResult,
+  PluginMarketSourceError,
   SourceCapability,
 } from "@shared/types/plugin";
+import { useSettingsStore } from "./settings";
 
 /** 插件管理 Pinia store */
 export const usePluginsStore = defineStore("plugins", () => {
@@ -12,6 +14,8 @@ export const usePluginsStore = defineStore("plugins", () => {
   const loaded = ref(false);
   const marketPlugins = shallowRef<MarketPlugin[]>([]);
   const marketLoaded = ref(false);
+  /** 拉取失败的索引，成功拉取的索引不影响展示 */
+  const marketErrors = shallowRef<PluginMarketSourceError[]>([]);
   let unsubscribe: (() => void) | null = null;
 
   /** 各插件上次就绪时上报的音源，插件重载或禁用期间供搜索页兜底 */
@@ -103,10 +107,16 @@ export const usePluginsStore = defineStore("plugins", () => {
     return res;
   };
 
-  /** 拉取插件市场列表 */
+  /**
+   * 拉取插件市场列表
+   *
+   * 只传启用的索引，宿主侧并发拉取并按 id 去重；部分索引失败时照常展示可用条目
+   * @param force - 是否忽略缓存强制刷新
+   */
   const fetchMarket = async (force = false): Promise<{ ok: boolean; error?: string }> => {
     if (marketLoaded.value && !force) return { ok: true };
-    const res = await window.api.plugins.market();
+    const res = await window.api.plugins.market(useSettingsStore().marketSourceUrls);
+    marketErrors.value = res.errors ?? [];
     if (res.ok) {
       marketPlugins.value = res.plugins;
       marketLoaded.value = true;
@@ -232,6 +242,7 @@ export const usePluginsStore = defineStore("plugins", () => {
     knownSources,
     menuContributions,
     marketPlugins,
+    marketErrors,
     fetchMarket,
     installFromMarket,
     load,

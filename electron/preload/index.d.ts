@@ -3,7 +3,6 @@ import { MotionCoverSource, PlayerApi, Track, TrackSource } from "@shared/types/
 import {
   ConfigApi,
   ExternalApiStatus,
-  LocaleCode,
   McpClientConfigParams,
   McpAgentApp,
   McpStatus,
@@ -53,7 +52,7 @@ declare global {
         showInExplorer: (filePath: string) => Promise<void>;
         copyTrackFile: (track: Track) => Promise<boolean>;
         openLogsDir: () => Promise<string>;
-        setLocale: (locale: LocaleCode) => void;
+        setLocale: (locale: string) => void;
         focusMainWindow: () => Promise<void>;
         openSettings: (category?: string, highlight?: string) => Promise<void>;
         onOpenSettings: (

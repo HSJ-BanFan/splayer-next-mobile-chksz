@@ -29,7 +29,9 @@
     "openProgress": "Download progress",
     "notesTitle": "Release Notes",
     "releasePage": "Release Page",
-    "ignore": "Ignore This Version"
+    "ignore": "Ignore This Version",
+    "mirrorWarning": "Accelerated download is on: the installer is relayed by third-party mirrors and cannot be verified, prefer the GitHub Release download",
+    "goGitHubRelease": "Open GitHub Release"
   },
   "agreement": {
     "meta": "Version 1.0 · Effective January 1, 2026",
@@ -957,6 +959,7 @@
       "download": "Downloads",
       "localCache": "Local & Cache",
       "plugins": "Plugin Manager",
+      "platforms": "Platforms",
       "other": "Other",
       "android": "Android",
       "about": "About"
@@ -1008,6 +1011,8 @@
       "systemConfig": "System",
       "pluginManage": "Import Plugins",
       "pluginsList": "Plugin Management",
+      "pluginMarket": "Plugin sources",
+      "platforms": "Platform order",
       "streaming": "Media Source Config",
       "mediaServerManagement": "Media Source Management",
       "songCache": "Song Cache",
@@ -1026,6 +1031,20 @@
       "uiScale": "Interface scale",
       "legal": "Terms and privacy"
     },
+    "platforms": {
+      "label": "Platform order",
+      "description": "Adjust the order of platforms in the search switcher. Removed platforms are hidden from it; downloads and favorites stay untouched",
+      "empty": "No platform is shown",
+      "hidden": "Removed platforms",
+      "restore": "Restore defaults",
+      "confirmTitle": "Restore default platforms",
+      "confirmContent": "This restores the default order of built-in platforms and shows every platform again",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "remove": "Remove from switcher",
+      "add": "Add back to switcher",
+      "pluginSource": "Plugin: {plugin}"
+    },
     "about": {
       "checkUpdate": "Check for Updates",
       "checking": "Checking",
@@ -1035,6 +1054,7 @@
       "updateFailed": "Failed to check for updates",
       "openRelease": "Download",
       "officialSite": "Official Site",
+      "issue": "Report a bug",
       "qq": "QQ Group",
       "studio": "Liuye Studio",
       "showMore": "More Contributors",
@@ -2104,6 +2124,10 @@
     "platformLogin": {
       "title": "Log in to {name} Account",
       "desc": "Log in to retrieve playback streams directly from the platform",
+      "platform": {
+        "qqmusic": "QQ Music",
+        "kugou": "Kugou Music"
+      },
       "loginWeb": "Web Login",
       "loginQr": "QR Login",
       "loginQrQQ": "QQ QR Login",
@@ -2144,13 +2168,18 @@
     },
     "updateMirror": {
       "label": "Download Mirrors",
-      "description": "Proxy prefixes used to speed up installer downloads. Leave empty to use GitHub directly.",
+      "description": "Off by default. When enabled, both the update check and the installer download go through third-party mirrors and may be tampered with; prefer the GitHub Release download",
       "hint": "Tried in order and falls back to the original GitHub URL. Update checks use the same list.",
       "placeholder": "https://ghfast.top/",
       "add": "Add",
       "empty": "No mirror configured, downloads go straight to GitHub",
       "restore": "Restore Defaults",
-      "button": "Configure Mirrors"
+      "button": "Configure Mirrors",
+      "enableLabel": "Enable accelerated download",
+      "disabledHint": "Installer downloads directly from GitHub when disabled",
+      "riskTitle": "Accelerated download carries risk",
+      "riskContent": "Mirrors relay the installer through third parties, so its integrity cannot be verified and it may have been replaced or modified. Keep this off and prefer the GitHub Release download; enable it only when GitHub is unreachable",
+      "riskAccept": "I understand"
     },
     "showPerformanceMonitor": {
       "label": "Performance Monitor",
@@ -2356,6 +2385,20 @@
     "pluginList": {
       "label": "Installed Plugins"
     },
+    "pluginMarket": {
+      "label": "Plugin sources",
+      "description": "Where the plugin market comes from; add your own index",
+      "hint": "Sources are merged; duplicates are removed by plugin id, earlier sources win",
+      "button": "Manage sources",
+      "enabledCount": "{count} sources enabled",
+      "builtin": "Built-in",
+      "namePlaceholder": "Source name",
+      "urlPlaceholder": "https:// address of registry.json",
+      "add": "Add",
+      "addHint": "The URL must end with registry.json and is merged immediately",
+      "invalid": "Invalid URL or already added",
+      "restore": "Restore defaults"
+    },
     "plugins": {
       "securityWarningTitle": "Mind the security risks before installing",
       "securityWarning": "Plugins are third-party code. The app sandboxes them as much as possible, but the risk cannot be fully eliminated — a malicious plugin may access your data or perform dangerous actions. Only install plugins from sources you trust.",
@@ -2376,9 +2419,11 @@
       "installed": "Installed",
       "marketEmpty": "No plugins available",
       "marketError": "Failed to load",
+      "marketPartialError": "{count} sources failed; plugins from the other sources are shown",
       "publishHint": "Made a plugin?",
       "publishAction": "Publish",
       "importSuccess": "Plugin imported",
+      "openWithSuccess": "Imported plugin “{name}” from system",
       "importFailed": "Failed to import plugin",
       "empty": "No plugins installed",
       "emptyHint": "Install a plugin from local file or URL to enable extended features",

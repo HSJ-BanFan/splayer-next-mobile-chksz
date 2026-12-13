@@ -5,11 +5,24 @@ import { toast } from "@/composables/useToast";
 
 const { t } = useI18n();
 const pluginsStore = usePluginsStore();
-const { marketPlugins, list } = storeToRefs(pluginsStore);
+const { marketPlugins, marketErrors, list } = storeToRefs(pluginsStore);
 
 const loading = ref(false);
 const errored = ref(false);
 const installingId = ref<string | null>(null);
+
+/** 拉取失败的索引，只提示域名，长地址放不下 */
+const failedSources = computed(() =>
+  marketErrors.value
+    .map((item) => {
+      try {
+        return new URL(item.url).hostname;
+      } catch {
+        return item.url;
+      }
+    })
+    .join("、"),
+);
 
 /** 逐段数字比较 remote 是否比 local 新 */
 const isNewer = (remote: string, local: string): boolean => {
@@ -104,6 +117,17 @@ const handleInstall = async (plugin: MarketPlugin): Promise<void> => {
     >
       <SLoading class="text-4xl text-primary/70" />
       <span class="text-sm text-on-surface-variant">{{ t("common.loading") }}</span>
+    </div>
+    <!-- 部分索引失败：其余索引的条目照常展示 -->
+    <div
+      v-if="marketErrors.length > 0"
+      class="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2"
+    >
+      <IconLucideTriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" />
+      <div class="min-w-0 text-xs leading-relaxed text-on-surface-variant">
+        <p>{{ t("settings.plugins.marketPartialError", { count: marketErrors.length }) }}</p>
+        <p class="truncate">{{ failedSources }}</p>
+      </div>
     </div>
     <!-- 加载失败 -->
     <div

@@ -1,6 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
-import type { LocaleCode } from "@shared/types/settings";
+import type { LocaleId } from "@shared/types/settings";
 import type { IpcResponse, Track } from "@shared/types/player";
 import { subscribeNativeEvent } from "../native";
 import { httpPlugin } from "../plugins/http";
@@ -47,13 +47,13 @@ const detectRelease = (): string => /Android\s+([\d.]+)/i.exec(navigator.userAge
  * 同步语言到 WebView 文档与 vue-i18n
  *
  * 渲染层已由 `src/main.ts` 监听设置变化，这里只补齐文档语言与运行时实例
- * @param locale - 目标语言
+ * @param locale - 目标语言，内置语言或插件注册的语言
  */
-const setLocale = (locale: LocaleCode): void => {
+const setLocale = (locale: LocaleId): void => {
   document.documentElement.lang = locale;
-  void import("@/i18n")
-    .then(({ default: i18n }) => {
-      i18n.global.locale.value = locale;
+  void import("@/i18n/apply")
+    .then(({ setI18nLocale }) => {
+      setI18nLocale(locale);
     })
     .catch((error: unknown) => {
       console.warn("[android] 同步 i18n 语言失败", error);

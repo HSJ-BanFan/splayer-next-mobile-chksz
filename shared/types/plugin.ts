@@ -86,21 +86,34 @@ export interface PluginMenuItem {
   sources?: string[];
 }
 
+/** 插件声明的单个界面语言 */
+export interface PluginLocaleDeclaration {
+  /** 选择器上展示的语言名 */
+  label: string;
+  /** 词条表，叶子必须是字符串；由宿主校验后合并进 vue-i18n */
+  messages: Record<string, unknown>;
+}
+
+/** 语言代码 → 声明的映射 */
+export type PluginLocaleDeclarations = Record<string, PluginLocaleDeclaration>;
+
 /** 插件能力注册上报的载荷（worker → 主进程的 registered 消息与注册表回调共用） */
 export interface PluginRegistration {
   events: PlaybackEventKind[];
   controls: boolean;
   settings: PluginSettingItem[];
   menus: PluginMenuItem[];
+  locales: PluginLocaleDeclarations;
 }
 
-/** register 入参：按需声明音源、事件、控制、设置与菜单 */
+/** register 入参：按需声明音源、事件、控制、设置、菜单与界面语言 */
 export interface RegisterArgs {
   sources?: Record<string, SourceCapability>;
   events?: PlaybackEventKind[];
   controls?: boolean;
   settings?: PluginSettingItem[];
   menus?: PluginMenuItem[];
+  locales?: PluginLocaleDeclarations;
 }
 
 /** 插件可用的播放面 */
@@ -598,6 +611,37 @@ export interface MarketPlugin {
   kind?: PluginKind;
 }
 
+/** 插件市场索引来源 */
+export interface PluginMarketSource {
+  id: string;
+  /** 索引显示名 */
+  name: string;
+  /** registry.json 地址 */
+  url: string;
+  /** 是否参与合并，内置索引也可以停用 */
+  enabled: boolean;
+  /** 内置索引不可删除，只能停用 */
+  builtin: boolean;
+}
+
+/** 单个索引的拉取失败信息 */
+export interface PluginMarketSourceError {
+  /** 失败的索引地址 */
+  url: string;
+  /** 失败原因 */
+  message: string;
+}
+
+/** 插件市场拉取结果：部分索引失败时仍返回可用条目 */
+export interface PluginMarketResult {
+  ok: boolean;
+  plugins: MarketPlugin[];
+  /** 全部索引都失败时的合并错误信息 */
+  error?: string;
+  /** 单个索引的失败信息，成功拉取的索引不受影响 */
+  errors?: PluginMarketSourceError[];
+}
+
 /** 插件安装结果：落盘并启用即算成功，脚本首次加载失败只作为 warning 带回 */
 export interface PluginInstallResult {
   ok: boolean;
@@ -656,8 +700,11 @@ export interface PluginsApi {
   matchLyric: (args: PluginMatchLyricArgs) => Promise<PluginMatchLyricResult>;
   /** 经插件兜底匹配封面：host 复用同一次匹配，再 musicPic */
   matchCover: (args: PluginMatchCoverArgs) => Promise<PluginMatchCoverResult>;
-  /** 拉取插件市场列表 */
-  market: () => Promise<{ ok: boolean; plugins: MarketPlugin[]; error?: string }>;
+  /**
+   * 拉取插件市场列表
+   * @param sources - 参与合并的索引地址，缺省时只用内置索引
+   */
+  market: (sources?: string[]) => Promise<PluginMarketResult>;
   /** 订阅插件状态变化 */
   onStatus: (cb: (info: PluginInfo) => void) => () => void;
 }

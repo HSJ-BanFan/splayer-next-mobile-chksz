@@ -10,12 +10,15 @@ import {
   INSTALL_URL_MAX_SIZE,
   INSTALL_URL_TIMEOUT,
 } from "@shared/defaults/plugin-api";
-import type { HostRequestOptions, HostRequestResult, MarketPlugin } from "@shared/types/plugin";
+import type {
+  HostRequestOptions,
+  HostRequestResult,
+  MarketPlugin,
+  PluginMarketSourceError,
+} from "@shared/types/plugin";
+import { loadMarketIndexes, parseMarketIndex } from "@shared/utils/market";
 import { httpPlugin } from "../plugins/http";
 import { pluginError } from "./errors";
-
-/** 插件市场索引地址 */
-const REGISTRY_URL = "https://raw.githubusercontent.com/SPlayer-Dev/plugins/registry/registry.json";
 
 /** 网络请求默认超时 */
 const REQUEST_DEFAULT_TIMEOUT = 15_000;
@@ -96,30 +99,28 @@ export const fetchScript = async (url: string): Promise<string> => {
 };
 
 /**
- * 拉取插件市场索引
- * @returns 市场插件列表
+ * 拉取单个插件市场索引
+ * @param url - 索引地址
+ * @returns 市场条目列表
  */
-export const fetchMarket = async (): Promise<MarketPlugin[]> => {
-  const body = await fetchScript(REGISTRY_URL);
-  let parsed: { plugins?: MarketPlugin[] };
+export const fetchMarketIndex = async (url: string): Promise<MarketPlugin[]> => {
+  const body = await fetchScript(url);
   try {
-    parsed = JSON.parse(body) as { plugins?: MarketPlugin[] };
+    return parseMarketIndex(body);
   } catch {
     throw pluginError(PluginErrorCodes.NETWORK_ERROR, "invalid market index");
   }
-  const plugins = Array.isArray(parsed.plugins) ? parsed.plugins : [];
-  return plugins
-    .filter((item) => Boolean(item?.id) && Boolean(item?.updateUrl))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      author: item.author,
-      version: item.version,
-      description: item.description,
-      homepage: item.homepage,
-      updateUrl: item.updateUrl,
-    }));
 };
+
+/**
+ * 拉取并合并多个插件市场索引，单个索引失败不影响其它索引
+ * @param urls - 索引地址列表，顺序即优先级
+ * @returns 合并后的条目与逐索引失败信息
+ */
+export const fetchMarket = (
+  urls: string[],
+): Promise<{ plugins: MarketPlugin[]; errors: PluginMarketSourceError[] }> =>
+  loadMarketIndexes(urls, fetchMarketIndex);
 
 /**
  * 执行插件发起的一次网络请求

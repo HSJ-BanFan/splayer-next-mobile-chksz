@@ -15,6 +15,7 @@ import type {
   HostStorage,
   PluginAction,
   PluginErrorPayload,
+  PluginLocaleDeclarations,
   PluginRegistration,
   PluginUpdateInfo,
   RegisterArgs,
@@ -153,6 +154,56 @@ const hostCall = (
 };
 
 /**
+ * 判断是否为纯对象
+ * @param value - 任意值
+ * @returns 普通对象或 null 原型对象时为 true
+ */
+const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === Object.prototype || proto === null;
+};
+
+/**
+ * 复制词条树，只保留纯对象与字符串
+ *
+ * 脚本可能把函数或类实例塞进词条，直接 postMessage 会抛 DataCloneError 并丢掉整条注册消息，
+ * 因此这里只挑出可结构化克隆的部分，权威校验交给主线程的 i18n 模块
+ * @param node - 待复制节点
+ * @returns 只含字符串叶子的副本，不是纯对象时为 null
+ */
+const copyMessageTree = (node: unknown): Record<string, unknown> | null => {
+  if (!isPlainRecord(node)) return null;
+  const copied: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (typeof value === "string") {
+      copied[key] = value;
+      continue;
+    }
+    const nested = copyMessageTree(value);
+    if (nested) copied[key] = nested;
+  }
+  return copied;
+};
+
+/**
+ * 复制脚本声明的界面语言
+ * @param locales - 脚本声明的语言
+ * @returns 可结构化克隆的副本，没有任何合格声明时返回 undefined
+ */
+const copyLocales = (locales: unknown): PluginLocaleDeclarations | undefined => {
+  if (!isPlainRecord(locales)) return undefined;
+  const copied: PluginLocaleDeclarations = {};
+  for (const [code, raw] of Object.entries(locales)) {
+    if (!isPlainRecord(raw)) continue;
+    const messages = copyMessageTree(raw.messages);
+    if (!messages) continue;
+    copied[code] = { label: typeof raw.label === "string" ? raw.label : "", messages };
+  }
+  return Object.keys(copied).length > 0 ? copied : undefined;
+};
+
+/**
  * 合并脚本上报的注册信息
  * @param record - 插件上下文
  * @param args - 脚本传入的注册参数
@@ -171,6 +222,8 @@ const mergeRegistration = (record: PluginContextRecord, args: RegisterArgs): voi
     }
   }
   if (args.menus) registration.menus = args.menus;
+  const locales = copyLocales(args.locales);
+  if (locales) registration.locales = locales;
 };
 
 /** 日志级别 */
@@ -276,7 +329,8 @@ const buildSplayer = (record: PluginContextRecord): HostApi => {
         Boolean(args.events) ||
         args.controls !== undefined ||
         Boolean(args.settings) ||
-        Boolean(args.menus);
+        Boolean(args.menus) ||
+        Boolean(args.locales);
       if (hasUi) {
         mergeRegistration(record, args);
         scope.postMessage({
@@ -286,6 +340,7 @@ const buildSplayer = (record: PluginContextRecord): HostApi => {
           controls: record.registration.controls,
           settings: record.registration.settings,
           menus: record.registration.menus,
+          locales: record.registration.locales,
         });
       }
     },
@@ -620,7 +675,7 @@ const handleLoad = (message: Extract<SandboxIn, { kind: "loadPlugin" }>): void =
     playerEventHandlers: new Map(),
     settingChangeHandlers: new Map(),
     registeredSources: {},
-    registration: { events: [], controls: false, settings: [], menus: [] },
+    registration: { events: [], controls: false, settings: [], menus: [], locales: {} },
     hostCallWaiters: new Map(),
     inflight: new Map(),
     userSettingsCache: { ...message.userSettings },

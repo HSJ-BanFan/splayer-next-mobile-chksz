@@ -5,7 +5,11 @@
  * 语义对齐 `electron/main/plugins/registry.ts`，清单与脚本落盘到应用数据目录
  */
 
-import { PluginErrorCodes, RESTART_MAX_ATTEMPTS } from "@shared/defaults/plugin-api";
+import {
+  defaultMarketSources,
+  PluginErrorCodes,
+  RESTART_MAX_ATTEMPTS,
+} from "@shared/defaults/plugin-api";
 import type {
   MarketPlugin,
   MusicUrlRes,
@@ -16,6 +20,7 @@ import type {
   PluginInvokeMenuResult,
   PluginKind,
   PluginManifest,
+  PluginMarketResult,
   PluginPermissions,
   PluginResolveUrlArgs,
   PluginSearchArgs,
@@ -42,6 +47,7 @@ import {
 } from "./sandbox";
 import { searchPluginSource } from "./search";
 import { storageDrop } from "./storage";
+import { registerPluginLocales, unregisterPluginLocales } from "@/i18n/plugin-locales";
 
 /** 插件脚本读取失败时的兜底应用版本 */
 const APP_VERSION = "android";
@@ -491,6 +497,8 @@ const stop = async (runtime: PluginRuntime): Promise<void> => {
   runtime.sessionId += 1;
   runtime.loading = false;
   unloadPlugin(runtime.manifest.id);
+  // 插件停用后它的界面语言也要一并收回，正在使用时回落到系统语言
+  unregisterPluginLocales(runtime.manifest.id);
   setStatus(runtime, { state: "unloaded" });
 };
 
@@ -605,6 +613,7 @@ const registerCallbacks = (): void => {
       runtime.controls = registration.controls;
       runtime.settings = registration.settings;
       runtime.menus = registration.menus;
+      registerPluginLocales(pluginId, registration.locales);
       setStatus(runtime, readyStatus(runtime));
     },
     onHostCall: (pluginId, callId, method, args) => {
@@ -1038,18 +1047,21 @@ export const matchCoverByPlugin = async (
 
 /**
  * 拉取插件市场索引
- * @returns 市场插件列表
+ *
+ * 多个索引并发拉取后按 id 去重；部分索引失败时照常返回可用条目，并把失败信息带回界面
+ * @param sources - 参与合并的索引地址，缺省只用内置索引
+ * @returns 市场插件列表与逐索引失败信息
  */
-export const listMarketPlugins = async (): Promise<{
-  ok: boolean;
-  plugins: MarketPlugin[];
-  error?: string;
-}> => {
-  try {
-    return { ok: true, plugins: await fetchMarket() };
-  } catch (error) {
-    return { ok: false, plugins: [], error: messageOf(error) };
+export const listMarketPlugins = async (sources?: string[]): Promise<PluginMarketResult> => {
+  const urls = sources?.length ? sources : defaultMarketSources().map((item) => item.url);
+  const result = await fetchMarket(urls).catch((error: unknown) => ({
+    plugins: [] as MarketPlugin[],
+    errors: urls.map((url) => ({ url, message: messageOf(error) })),
+  }));
+  if (result.errors.length === urls.length) {
+    return { ok: false, plugins: [], error: result.errors[0]?.message, errors: result.errors };
   }
+  return { ok: true, plugins: result.plugins, errors: result.errors };
 };
 
 /**

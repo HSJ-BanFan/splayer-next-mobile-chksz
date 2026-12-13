@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { LOCALES, type LocaleCode } from "@shared/types/settings";
+import { localeOptions } from "@/i18n/locale-options";
+import type { LocaleId } from "@shared/types/settings";
 import { useSettingsStore } from "@/stores/settings";
 import IconLucideCheck from "~icons/lucide/check";
 import IconLucideArrowRight from "~icons/lucide/arrow-right";
@@ -11,11 +12,11 @@ const settings = useSettingsStore();
 /**
  * 切换界面语言
  *
- * 只改 settings.locale，i18n 与主进程同步由启动层的 watcher 统一处理
- * @param locale - 目标语言
+ * 通过 pickLocale 写入并标记为用户手动选择，i18n 与主进程同步由启动层的 watcher 统一处理
+ * @param locale - 目标语言，内置语言或插件注册的语言
  */
-const choose = (locale: LocaleCode): void => {
-  settings.locale = locale;
+const choose = (locale: LocaleId): void => {
+  settings.pickLocale(locale);
 };
 </script>
 
@@ -31,7 +32,7 @@ const choose = (locale: LocaleCode): void => {
 
     <div class="grid grid-cols-2 gap-3">
       <button
-        v-for="locale in LOCALES"
+        v-for="locale in localeOptions"
         :key="locale.value"
         type="button"
         class="relative flex flex-col items-start gap-1 rounded-xl border border-solid px-5 py-4 text-left transition-colors duration-200"

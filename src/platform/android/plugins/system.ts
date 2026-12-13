@@ -1,4 +1,4 @@
-import { registerNativePlugin } from "../native";
+import { registerNativePlugin, subscribeNativeEvent } from "../native";
 
 /** 原生相册选图结果 */
 export interface PickedImage {
@@ -7,6 +7,25 @@ export interface PickedImage {
   /** 图片 MIME，由原生 contentResolver 读出 */
   mimeType: string;
 }
+
+/** 系统「打开方式」送进来的脚本 */
+export type PendingPluginScript =
+  | {
+      /** 原生已读出脚本文本 */
+      status: "ready";
+      /** 来源文件名，插件清单没给名字时用来提示 */
+      name: string;
+      /** 脚本文本，仍要经注册表解析清单与推导授权 */
+      text: string;
+    }
+  | {
+      /** 原生读取失败 */
+      status: "error";
+      /** 来源文件名 */
+      name: string;
+      /** 失败原因，直接给用户看 */
+      error: string;
+    };
 
 /** 原生系统插件接口 */
 interface SplayerSystemPlugin {
@@ -20,6 +39,11 @@ interface SplayerSystemPlugin {
    * @returns 图片字节与 MIME，用户取消时为 undefined
    */
   pickImage: () => Promise<PickedImage | undefined>;
+  /**
+   * 取走系统「打开方式」送进来的脚本，取走即清空
+   * @returns 待导入脚本，没有待导入脚本时为 undefined
+   */
+  consumePendingPlugin: () => Promise<PendingPluginScript | undefined>;
 }
 
 /** 原生系统插件代理 */
@@ -43,3 +67,26 @@ export const openExternalNative = (url: string): Promise<void> =>
  */
 export const pickImageNative = async (): Promise<PickedImage | null> =>
   (await systemPlugin.pickImage()) ?? null;
+
+/**
+ * 取走系统「打开方式」送进来的脚本
+ *
+ * 原生侧取走即清空，同一次打开只取得到一次
+ * @returns 待导入脚本，没有时为 null
+ */
+export const consumePendingPluginScript = async (): Promise<PendingPluginScript | null> =>
+  (await systemPlugin.consumePendingPlugin()) ?? null;
+
+/**
+ * 订阅脚本送达事件
+ *
+ * App 已在前台时新 intent 不会再走冷启动，靠这个事件立刻去取脚本
+ * @param handler - 收到事件后的回调
+ * @returns 退订函数
+ */
+export const onScriptImportRequested = (handler: () => void): (() => void) =>
+  subscribeNativeEvent<undefined>(
+    systemPlugin as unknown as { addListener: never },
+    "scriptImport",
+    handler,
+  );

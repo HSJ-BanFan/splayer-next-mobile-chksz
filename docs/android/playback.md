@@ -256,3 +256,60 @@ $env:ANDROID_HOME='D:\Soft\.build\android-sdk'
 ```
 
 `gradlew` 在本机会卡在下载 Gradle 发行版（`Connect timed out`），所以直连本地安装的 Gradle。
+
+## 后台保活与生命周期
+
+音频跑在 `SplayerPlaybackService` 里，但**播放编排在渲染层**：自动下一曲、通知栏歌词推送、
+收藏写回、桌面歌词文本都由页面驱动。所以后台真正要守的不是「音频别停」（服务已经保证了），
+而是「页面渲染进程别死」。
+
+- **前台服务状态**：播放开始时 Media3 把 `SplayerPlaybackService` 提升为前台服务
+  （Manifest 里 `foregroundServiceType="mediaPlayback"`，通知走 `DefaultMediaNotificationProvider`），
+  进程因此不进 cached 分组，不会被 App Freezer 冻结，MediaSession 的按键、`onCustomCommand`
+  在后台照常工作。暂停后服务仍是前台，只有 `onTaskRemoved` 且未在播放时才 `stopSelf()`。
+- **WebView 暂停策略**：Capacitor 的 `BridgeActivity.onPause` 只把生命周期转给插件
+  （`node_modules/@capacitor/android/.../Bridge.java` 的 `onPause()` 遍历 `handleOnPause()`），
+  不调用 `WebView.onPause()` 或 `pauseTimers()`，所以切后台后页面 JS 仍在执行。
+  但 Chromium 对不可见页面会限流定时器（`setTimeout` / `setInterval` 最低间隔约 1s），
+  因此后台链路一律挂在原生主动下发的事件上，不用 RAF：位置 5Hz（`position`，同时驱动
+  `useNotificationLyric` 的歌词行推进）、`ended`、`trackAdvanced`、`command`。
+- **渲染进程回收策略**：`MainActivity.attachRendererKeepAlive()` 订阅 `RendererKeepAlive`，
+  **会话还在**就调用 `WebView.setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`
+  （不放弃不可见的渲染进程）。判据是播放器状态而不是「是否正在出声」：
+  服务的 `onPlaybackStateChanged(state)` 把 `sessionAlive = state != Player.STATE_IDLE`
+  与状态名转给 `RendererKeepAlive.update(...)`，因此**暂停、缓冲、单曲播完（`ENDED`）期间都保活**，
+  只有会话真正结束（显式 `stop()` 后回到 `IDLE`，或服务 `onDestroy`）才复位为 `waived=true`
+  （内存优先，先杀界面）。Activity `onDestroy` 注销监听。
+  之所以把暂停也算进来：暂停后退后台同样会被系统回收，用户回前台看到的还是整页重载 + 悬浮歌词被关。
+- **为什么不加「空闲即停服务」的收尾**：Media3 的 `MediaSessionService` 不会因 `STATE_IDLE` 自动
+  `stopSelf()`，但本服务的两个真正退场路径已经覆盖——`onTaskRemoved` 且未在播放时 `stopSelf()`、
+  进程被回收后系统以空 intent 重启时 `stopSelf()`。插件对服务持 `BIND_AUTO_CREATE` 绑定
+  （`SplayerPlayerPlugin.ensureBound()`，仅在 `handleOnDestroy()` 里 unbind），绑定期间 `stopSelf()`
+  既不会销毁服务，还会让下一次 `startForeground` 的通知生命周期变得不确定，所以不在 `stop()` 里加
+  `stopSelf()`；界面真正退场时绑定消失，服务随之销毁。
+- **兜底**：渲染进程仍可能因崩溃或极端内存压力被回收，此时 `onRenderProcessGone` 返回 true
+  让进程活着、音频继续；回到前台 `rebuildRenderer()` 重建页面，`restoreLastTrack()` 里
+  `player.adoptNativeSession()` 接管仍在播放的原生会话（`state=playing` 时不重新 `load`）。
+- **桌面歌词浮窗**：`SplayerLyricOverlayPlugin.handleOnDestroy()` 会 `release()` 原生浮窗，
+  所以渲染进程死一次、页面重建一次，浮窗就被关一次——这是必须不让会话期间的渲染进程被回收的第二个理由。
+- **配置变化**：`MainActivity` 的 `configChanges` 已含
+  `orientation|screenSize|uiMode|density|fontScale|locale|...`，系统字体大小调整也不会重建 Activity。
+
+### 后台保活验证方法
+
+```bash
+adb logcat -c
+adb logcat -s SplayerKeepalive   # 会话进出时各出现一次「渲染进程保活 sessionAlive=true/false state=READY/IDLE」
+adb shell dumpsys activity services com.splayer.next | grep -E "isForeground|foregroundId"
+adb shell "ps -A | grep sandboxed_process"   # WebView 渲染进程
+```
+
+1. 播放中按 HOME 退后台，等 10 分钟以上（低内存机型更快），期间反复确认：
+   渲染进程 pid 不变、通知栏歌词继续换行、曲终自动接下一首、通知栏「上一首/下一首/收藏」都生效。
+2. 回到前台不应出现整页重载：界面、滚动位置与桌面歌词保持原样，logcat 里没有新一轮
+   Capacitor 启动日志与 `adoptNativeSession` 调用。
+3. 暂停后按 HOME 退后台，同样等 10 分钟再回前台，仍然**不应**重载、桌面歌词仍在
+   （logcat 此前的最后一次是 `sessionAlive=true state=READY`，暂停不会让它变成 false）。
+4. 显式停止播放（或播放结束且服务退场）后才出现 `sessionAlive=false`；此后允许系统回收渲染进程，
+   回前台可能整页重载，但队列与播放位置由 `adoptNativeSession` 恢复。
+5. 后台期间改系统字体大小再回前台，界面不应重建。

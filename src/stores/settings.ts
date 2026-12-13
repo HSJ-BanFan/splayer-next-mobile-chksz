@@ -6,20 +6,54 @@ import type {
   SidebarPlaylistOrder,
   SpringPreset,
   PresetSettings,
+  PlatformPrefs,
 } from "@/types/settings";
 import {
   DEFAULT_LYRIC_FORMAT_ORDER,
   DEFAULT_LYRIC_SOURCE_ORDER,
+  DEFAULT_PLATFORM_PREFS,
   DEFAULT_SIDEBAR_NAV_GROUPS,
   SIDEBAR_GROUP_MY_PLAYLISTS,
   SIDEBAR_GROUP_SUBSCRIBED,
   SPRING_PRESETS,
 } from "@/types/settings";
-import type { SystemConfig, LocaleCode } from "@shared/types/settings";
+import type { SystemConfig, LocaleId } from "@shared/types/settings";
+import type { PluginMarketSource } from "@shared/types/plugin";
 import { ALL_PLATFORMS } from "@shared/types/platform";
+import { defaultMarketSources } from "@shared/defaults/plugin-api";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
+import { isRegistryUrl } from "@shared/utils/market";
 import { DEFAULT_SKIP_TRACK_KEYWORDS } from "@/utils/preset/skipKeywords";
+import { detectSystemLocale } from "@/i18n/detect";
+
+/**
+ * 对账插件市场索引：内置索引按默认顺序补回缺失项，
+ * 自定义索引排在后面并剔除地址重复项，避免升级后用户看不到新增的内置索引
+ * @param stored - 存档索引列表
+ * @returns 对账后的索引列表
+ */
+export const reconcileMarketSources = (stored: unknown): PluginMarketSource[] => {
+  const defaults = defaultMarketSources();
+  const saved = Array.isArray(stored) ? (stored as PluginMarketSource[]) : [];
+  const byUrl = new Map<string, PluginMarketSource>();
+  for (const item of saved) {
+    if (!item?.url || byUrl.has(item.url)) continue;
+    const builtin = defaults.find((source) => source.url === item.url);
+    byUrl.set(item.url, {
+      id: item.id || builtin?.id || item.url,
+      name: item.name || builtin?.name || item.url,
+      url: item.url,
+      enabled: item.enabled !== false,
+      builtin: Boolean(builtin) || item.builtin === true,
+    });
+  }
+  const merged = defaults.map((source) => byUrl.get(source.url) ?? source);
+  for (const item of byUrl.values()) {
+    if (!item.builtin) merged.push(item);
+  }
+  return merged;
+};
 
 /**
  * 对账有序集合：保留存档中仍有效的项（顺序不变），
@@ -100,8 +134,20 @@ const reconcilePlaylistOrder = (stored: unknown): SidebarPlaylistOrder => {
 export const useSettingsStore = defineStore(
   "settings",
   () => {
-    /** 界面语言 */
-    const locale = ref<LocaleCode>("zh-CN");
+    /** 界面语言，内置语言或插件注册的语言 */
+    const locale = ref<LocaleId>("zh-CN");
+
+    /** 界面语言是否由用户手动选过；false 表示仍是默认值，可被系统语言覆盖 */
+    const localePicked = ref(false);
+
+    /**
+     * 记录用户手动选择的界面语言
+     * @param next - 目标语言，内置语言或插件注册的语言
+     */
+    const pickLocale = (next: LocaleId): void => {
+      locale.value = next;
+      localePicked.value = true;
+    };
 
     /** 外观 */
     const appearance = reactive<AppearanceSettings>({
@@ -185,6 +231,12 @@ export const useSettingsStore = defineStore(
       hideQualityTag: false,
       hideExplicitTag: false,
       showSubtitle: true,
+    });
+
+    /** 平台切换条的排序与显示偏好 */
+    const platform = reactive<PlatformPrefs>({
+      order: [...DEFAULT_PLATFORM_PREFS.order],
+      hidden: [...DEFAULT_PLATFORM_PREFS.hidden],
     });
 
     /** 歌词 */
@@ -390,8 +442,64 @@ export const useSettingsStore = defineStore(
       }
     };
 
+    /** 插件市场索引，顺序即合并优先级，同 id 以靠前者为准 */
+    const marketSources = ref<PluginMarketSource[]>(defaultMarketSources());
+
+    /** 参与合并的索引地址，按优先级排列 */
+    const marketSourceUrls = computed(() =>
+      marketSources.value.filter((item) => item.enabled).map((item) => item.url),
+    );
+
+    /**
+     * 启用或停用某个索引
+     * @param id - 索引 id
+     * @param enabled - 目标启用状态
+     */
+    const setMarketSourceEnabled = (id: string, enabled: boolean): void => {
+      marketSources.value = marketSources.value.map((item) =>
+        item.id === id ? { ...item, enabled } : item,
+      );
+    };
+
+    /**
+     * 删除自定义索引，内置索引只能停用不能删除
+     * @param id - 索引 id
+     */
+    const removeMarketSource = (id: string): void => {
+      marketSources.value = marketSources.value.filter((item) => item.builtin || item.id !== id);
+    };
+
+    /**
+     * 添加自定义索引
+     * @param name - 索引显示名，留空时用地址兜底
+     * @param url - registry.json 地址
+     * @returns 是否添加成功；地址非法或已存在时返回 false
+     */
+    const addMarketSource = (name: string, url: string): boolean => {
+      const target = url.trim();
+      if (!isRegistryUrl(target)) return false;
+      if (marketSources.value.some((item) => item.url === target)) return false;
+      marketSources.value = [
+        ...marketSources.value,
+        {
+          id: `custom-${marketSources.value.length}-${target}`,
+          name: name.trim() || target,
+          url: target,
+          enabled: true,
+          builtin: false,
+        },
+      ];
+      return true;
+    };
+
+    /** 恢复内置索引列表并删除全部自定义索引 */
+    const resetMarketSources = (): void => {
+      marketSources.value = defaultMarketSources();
+    };
+
     /** 本地配置写入后处理 */
     const afterLocalChange = (path: string, value: unknown): void => {
+      if (path === "locale") localePicked.value = true;
       if (path === "lyric.springPreset" && value !== "custom") {
         const params = SPRING_PRESETS[value as Exclude<SpringPreset, "custom">];
         lyric.springMass = params.mass;
@@ -402,10 +510,13 @@ export const useSettingsStore = defineStore(
 
     return {
       locale,
+      localePicked,
+      pickLocale,
       appearance,
       reducedMotion,
       player,
       preset,
+      platform,
       lyric,
       system,
       systemLoaded,
@@ -416,6 +527,12 @@ export const useSettingsStore = defineStore(
       ensureSystemLoaded,
       setSystem,
       afterLocalChange,
+      marketSources,
+      marketSourceUrls,
+      setMarketSourceEnabled,
+      removeMarketSource,
+      addMarketSource,
+      resetMarketSources,
     };
   },
   {
@@ -436,6 +553,12 @@ export const useSettingsStore = defineStore(
         if (!["mesh", "isolation", "titanium"].includes(player.playerBgRenderer)) {
           player.playerBgRenderer = "mesh";
         }
+        // 内置索引可能随版本增减，存档缺失时补回默认项
+        store.marketSources = reconcileMarketSources(
+          (store as unknown as { marketSources?: unknown }).marketSources,
+        );
+        // 用户未手动选过语言、且仍是简体默认值时，按系统语言初始化，避免覆盖已有的英文选择
+        if (!store.localePicked && store.locale === "zh-CN") store.locale = detectSystemLocale();
       },
     },
   },

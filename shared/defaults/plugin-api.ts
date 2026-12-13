@@ -1,4 +1,4 @@
-import type { PluginsConfig } from "../types/plugin";
+import type { PluginMarketSource, PluginsConfig } from "../types/plugin";
 
 /** 当前 Host API 级别；插件 `@apiLevel` 必须 ≤ 此值才加载 */
 export const HOST_API_LEVEL = 5;
@@ -28,9 +28,34 @@ export const INSTALL_URL_MAX_SIZE = 9_000_000;
 /** 在线导入请求超时（毫秒） */
 export const INSTALL_URL_TIMEOUT = 15_000;
 
-/** 插件市场索引地址 */
-export const PLUGIN_REGISTRY_URL =
+/** 上游插件市场索引（SPlayer-Dev/plugins） */
+export const UPSTREAM_REGISTRY_URL =
   "https://raw.githubusercontent.com/SPlayer-Dev/plugins/registry/registry.json";
+
+/** 本站插件市场索引（LiuyeStudio/SPlayer-Plugins） */
+export const PLUGIN_REGISTRY_URL =
+  "https://raw.githubusercontent.com/LiuyeStudio/SPlayer-Plugins/registry/registry.json";
+
+/** 内置索引，顺序即合并优先级，同 id 以靠前者为准 */
+export const BUILTIN_MARKET_SOURCES: readonly PluginMarketSource[] = [
+  { id: "liuye", name: "LiuyeStudio", url: PLUGIN_REGISTRY_URL, enabled: true, builtin: true },
+  {
+    id: "splayer",
+    name: "SPlayer Plugins",
+    url: UPSTREAM_REGISTRY_URL,
+    enabled: true,
+    builtin: true,
+  },
+];
+
+/**
+ * 生成默认索引列表的副本
+ *
+ * 调用方会就地增删改，不能直接改到内置常量
+ * @returns 内置索引列表
+ */
+export const defaultMarketSources = (): PluginMarketSource[] =>
+  BUILTIN_MARKET_SOURCES.map((item) => ({ ...item }));
 
 /** 心跳间隔 */
 export const HEARTBEAT_INTERVAL = 10_000;

@@ -18,6 +18,7 @@ import {
   COMMIT_DATE,
 } from "@/utils/config";
 import IconLucideGithub from "~icons/lucide/github";
+import IconLucideBug from "~icons/lucide/bug";
 import IconLucideRss from "~icons/lucide/rss";
 import IconLucideUsers from "~icons/lucide/users";
 import IconLucideBuilding2 from "~icons/lucide/building-2";
@@ -137,6 +138,7 @@ const dependencies: Dependency[] = [
 /** 社区与资讯入口 */
 const community = computed(() => [
   { name: REPO_NAME, url: REPO_URL, icon: IconLucideGithub },
+  { name: t("settings.about.issue"), url: `${REPO_URL}/issues`, icon: IconLucideBug },
   { name: t("settings.about.officialSite"), url: HOMEPAGE_URL, icon: IconLucideRss },
   { name: t("settings.about.qq"), url: "https://qm.qq.com/q/8wdfCAr74Q", icon: IconLucideUsers },
   { name: t("settings.about.studio"), url: "https://liuyes.top", icon: IconLucideBuilding2 },

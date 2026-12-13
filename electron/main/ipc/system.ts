@@ -4,7 +4,6 @@ import { join, basename, extname } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Track } from "@shared/types/player";
 import { getFonts } from "font-list";
-import type { LocaleCode } from "@shared/types/settings";
 import { setLocale } from "@main/utils/i18n";
 import { systemLog } from "@main/utils/logger";
 import { refreshTray } from "@main/services/tray";
@@ -69,8 +68,8 @@ export const registerSystemIpc = (): void => {
   // 打开日志目录
   ipcMain.handle("system:openLogsDir", () => shell.openPath(logsDir));
 
-  // 切换主进程语言
-  ipcMain.on("system:setLocale", (_event, locale: LocaleCode) => {
+  // 切换主进程语言，插件注册的语言在主进程词表里按英文处理
+  ipcMain.on("system:setLocale", (_event, locale: string) => {
     if (setLocale(locale)) {
       refreshTray();
       getThumbar()?.refreshLocale();

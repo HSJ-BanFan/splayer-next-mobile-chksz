@@ -32,7 +32,7 @@
         android:theme="@style/AppTheme">
 
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density|fontScale"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
@@ -42,6 +42,38 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+                系统「打开方式」关联：文件管理器、浏览器、聊天软件把 .js 音源脚本交给本应用
+                content:// 靠 MIME 命中（Android 按扩展名推断出的 js 类型各厂商不同，故列全常见写法）；
+                file:// 没有 MIME，用 host + pathPattern 只认 .js 结尾，避免用户点开任意文件都被拉进来
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="text/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="text/x-javascript" />
+                <data android:mimeType="application/ecmascript" />
+                <data android:mimeType="text/ecmascript" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="file"
+                    android:host="*"
+                    android:pathPattern=".*\\.js" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="text/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="text/x-javascript" />
+                <data android:mimeType="application/ecmascript" />
+                <data android:mimeType="text/ecmascript" />
             </intent-filter>
 
         </activity>

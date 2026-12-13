@@ -1,5 +1,5 @@
 import type { SettingCategory } from "@/types/settings-schema";
-import { LOCALES } from "@shared/types/settings";
+import { localeOptions } from "@/i18n/locale-options";
 import { can } from "@/platform/capabilities";
 import StorageManager from "@/components/settings/custom/StorageManager.vue";
 import IconLucideCog from "~icons/lucide/cog";
@@ -15,7 +15,7 @@ const generalCategory: SettingCategory = {
           key: "language",
           type: "select",
           binding: { store: "settings", path: "locale" },
-          options: LOCALES.map(({ value, label }) => ({ value, label })),
+          options: () => localeOptions.value,
           defaultValue: "zh-CN",
         },
       ],

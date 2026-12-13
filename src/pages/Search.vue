@@ -2,39 +2,25 @@
 defineOptions({ name: "SearchPage" });
 
 import type { PlaybackContext, Track } from "@shared/types/player";
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { PluginSearchResult } from "@shared/types/plugin";
 import {
-  buildPlatformTabs,
   planPluginSearch,
   resolveSelectionKey,
-  type BuiltinPlatformTab,
-  type PlatformTab,
   type PluginSearchTarget,
   type PluginSourceEntry,
 } from "@/pages/search/platform-tabs";
 import type { CoverItem } from "@/types/artist";
 import { searchSongs, searchAlbums, searchArtists, searchPlaylists } from "@/apis/search";
 import { useStatusStore } from "@/stores/status";
-import { usePluginsStore } from "@/stores/plugins";
-import { can, searchablePlatforms } from "@/platform/capabilities";
+import { searchablePlatforms } from "@/platform/capabilities";
 import { useKeyboardInset } from "@/composables/useKeyboardInset";
+import { useSearchPlatforms } from "@/composables/useSearchPlatforms";
 import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
-const plugins = usePluginsStore();
-
-/** 在线平台能力，移动端为 false */
-const onlineAvailable = can("onlinePlatform");
-
-/** 插件搜索能力，移动端为 false */
-const pluginsAvailable = can("plugins");
-
-/** 是否存在可用的搜索来源，两者都缺失时整页提示不可用 */
-const searchAvailable = onlineAvailable || pluginsAvailable;
 
 type TabKey = "songs" | "albums" | "artists" | "playlists";
 
@@ -62,33 +48,15 @@ const pluginSelection = computed(() =>
     : null,
 );
 
-/** 内置平台 tab，文案走 i18n */
-const builtinPlatformTabs = computed<BuiltinPlatformTab[]>(() => {
-  if (!onlineAvailable) return [];
-  return searchablePlatforms.map((platform) => ({
-    key: platform,
-    label: PLATFORM_SHORT_NAME[platform],
-    title: t(`search.platformNames.${platform}`),
-    platform,
-  }));
-});
+/** 平台切换条：内置平台在前、插件平台在后，顺序按设置里的排序偏好，被移出的平台不出现 */
+const {
+  onlineAvailable,
+  pluginsAvailable,
+  tabs: platformTabs,
+} = useSearchPlatforms(() => pluginSelection.value);
 
-/**
- * 平台 tab：内置平台与插件音源平铺在同一层
- *
- * 只有脚本自己声明了搜索的音源才生成插件 tab，其余音源不参与平台列表；
- * 插件未就绪时由 store 的 knownSources 快照兜底，选择器不会整块消失
- */
-const platformTabs = computed<PlatformTab[]>(() =>
-  buildPlatformTabs({
-    builtin: builtinPlatformTabs.value,
-    plugins: pluginsAvailable ? plugins.list : [],
-    knownSources: plugins.knownSources,
-    selection: pluginSelection.value,
-    onlineAvailable,
-    usablePlatforms: searchablePlatforms,
-  }),
-);
+/** 是否存在可用的搜索来源，两者都缺失时整页提示不可用 */
+const searchAvailable = onlineAvailable || pluginsAvailable;
 
 /** 当前选中的平台 key：插件平台用聚合 key，内置平台用 Platform 字面量 */
 const selectedPlatform = computed(() =>

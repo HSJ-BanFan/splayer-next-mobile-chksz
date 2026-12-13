@@ -11,6 +11,7 @@ import mediaSourceCategory from "./categories/streaming";
 import downloadCategory from "./categories/download";
 import localCacheCategory from "./categories/localCache";
 import pluginsCategory from "./categories/plugins";
+import platformsCategory from "./categories/platforms";
 import otherCategory from "./categories/other";
 import androidCategory from "./categories/android";
 import { updateSection } from "./sections/update";
@@ -31,6 +32,7 @@ export const settingsSchema: SettingCategory[] = [
   downloadCategory,
   localCacheCategory,
   pluginsCategory,
+  platformsCategory,
   otherCategory,
   androidCategory,
   {

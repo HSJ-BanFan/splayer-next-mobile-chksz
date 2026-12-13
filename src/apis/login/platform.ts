@@ -26,7 +26,8 @@ export interface QrLoginOption {
 }
 
 export interface PlatformAccountAdapter {
-  displayName: string;
+  /** 平台名称的 i18n 键，由卡片用 t() 解析成当前语言 */
+  displayNameKey: string;
   userIdLabel: string;
   fetchProfile: () => Promise<PlatformProfile | null>;
   logout: () => Promise<void>;
@@ -38,7 +39,7 @@ export interface PlatformAccountAdapter {
 
 const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
   qqmusic: {
-    displayName: "QM",
+    displayNameKey: "settings.platformLogin.platform.qqmusic",
     userIdLabel: "UIN",
     fetchProfile: fetchQQMusicLoginStatus,
     logout: logoutQQMusic,
@@ -58,7 +59,7 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
     ],
   },
   kugou: {
-    displayName: "KG",
+    displayNameKey: "settings.platformLogin.platform.kugou",
     userIdLabel: "ID",
     fetchProfile: fetchKugouLoginStatus,
     logout: logoutKugou,

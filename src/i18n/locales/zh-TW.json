@@ -1,0 +1,2921 @@
+{
+  "capability": {
+    "unavailableTitle": "目前裝置不支援此功能",
+    "onlineHint": "行動版不提供線上排行榜、精選與雲端硬碟功能，本機音樂與串流伺服器不受影響",
+    "downloadHint": "目前裝置未開啟下載功能"
+  },
+  "update": {
+    "dialogTitle": "發現新版本",
+    "later": "稍後",
+    "download": "下載",
+    "downloading": "下載中",
+    "installNow": "立即重新啟動並安裝",
+    "goDownload": "前往下載頁面",
+    "goStore": "前往商店更新",
+    "upToDate": "已是最新版本",
+    "readyToast": "更新已就緒，可以安裝",
+    "failed": "更新失敗，請稍後再試",
+    "installing": "正在安裝",
+    "downloadingTitle": "正在下載更新",
+    "downloadedTitle": "更新已下載",
+    "installingTitle": "正在安裝更新",
+    "downloadFailedTitle": "更新下載失敗",
+    "bytesProgress": "{done} / {total}",
+    "retryDownload": "重試下載",
+    "backgroundHint": "下載會在背景繼續，可以關閉視窗",
+    "continueInBackground": "背景繼續",
+    "installHint": "下載完成，點選「安裝」繼續",
+    "install": "安裝",
+    "openProgress": "下載進度",
+    "notesTitle": "更新說明",
+    "releasePage": "發佈頁面",
+    "ignore": "忽略此版本",
+    "mirrorWarning": "加速下載已開啟：安裝檔經第三方鏡像轉送，無法驗證完整性，建議優先從 GitHub Release 直接下載",
+    "goGitHubRelease": "前往 GitHub Release"
+  },
+  "agreement": {
+    "meta": "版本 1.0 · 生效日期 2026 年 1 月 1 日",
+    "pageTitle": "服務條款與隱私權政策",
+    "pageHint": "本頁僅供檢視，條款內容以目前應用程式版本內嵌的文字為準",
+    "tabs": {
+      "tos": "服務條款",
+      "privacy": "隱私權政策"
+    },
+    "scrollHint": "捲動閱讀至結尾後即可勾選",
+    "agree": "我已閱讀並同意《服務條款》與《隱私權政策》",
+    "accept": "同意並繼續",
+    "tos": {
+      "title": "SPlayer-Next 服務條款",
+      "blocks": [
+        {
+          "heading": "一、條款範圍與接受",
+          "body": [
+            "本條款是你與 SPlayer-Next（以下簡稱「本應用程式」）之間就安裝、使用本應用程式所訂立的條款。",
+            "本應用程式是一款執行於行動裝置的本機音樂播放器，用於播放與整理本機或你有權存取的音訊檔案，並可選擇性連線第三方音樂平台帳號、第三方音源與外掛。",
+            "你開始使用本應用程式即視為已完整閱讀並同意本條款全部內容；如不同意，請停止使用並解除安裝本應用程式。"
+          ]
+        },
+        {
+          "heading": "二、軟體性質與授權",
+          "body": [
+            "本應用程式以用戶端工具軟體的形式提供，不營運面向公眾的雲端音樂服務，不自行建置帳號體系，也不代管、上傳你的音訊檔案。",
+            "在遵守儲存庫授權條款的前提下，你可以在自己的裝置上安裝與執行本應用程式。",
+            "本應用程式依「現狀」提供，開發者不對特定用途的適用性、服務連續性、無錯誤執行作出承諾。"
+          ]
+        },
+        {
+          "heading": "三、你的使用義務",
+          "body": [
+            "你應確保匯入本應用程式的音訊、封面、歌詞等素材來源合法，並具備相應的使用權利。",
+            "你不得利用本應用程式從事侵害著作權、散布違法資訊、繞過第三方平台付費或地區限制等行為。",
+            "第三方音源與外掛由你自行選擇啟用，其啟用的後果由你自行承擔。"
+          ]
+        },
+        {
+          "heading": "四、第三方平台與外部服務",
+          "body": [
+            "登入第三方音樂平台（如網易雲音樂、QQ 音樂、酷狗音樂）時，帳號憑證僅儲存在本機，由你的裝置直接與該平台伺服器互動。",
+            "第三方平台的內容著作權、服務可用性與計費由該平台負責；平台介面調整可能導致對應功能無法使用，本應用程式不因此承擔賠償責任。",
+            "應用程式內開啟的外部連結會跳轉至第三方頁面，其內容與資料處理方式不受本應用程式控制。"
+          ]
+        },
+        {
+          "heading": "五、免責與責任限制",
+          "body": [
+            "因裝置故障、系統升級、儲存空間損壞或誤刪檔案導致的資料遺失，本應用程式不承擔責任，請自行備份音樂檔案與曲庫設定。",
+            "在法律允許的最大範圍內，本應用程式不對你因使用或無法使用本應用程式而產生的間接損失、利潤損失承擔責任。",
+            "本應用程式不對透過第三方音源取得之內容的合法性作任何擔保，相關風險由你自行判斷與承擔。"
+          ]
+        },
+        {
+          "heading": "六、條款變更與終止",
+          "body": [
+            "本應用程式可能隨版本更新調整本條款，條款版本變更後會在應用程式內重新提示你閱讀並確認。",
+            "你可以隨時停止使用並解除安裝本應用程式以終止本條款；解除安裝不會刪除你裝置上既有的音訊檔案。"
+          ]
+        },
+        {
+          "heading": "七、其他",
+          "body": [
+            "本條款未盡事宜，適用你所在地法律中強制適用的規定。",
+            "如對本條款有疑問，可透過應用程式儲存庫的 Issue 回饋管道聯絡開發者。"
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "SPlayer-Next 隱私權政策",
+      "blocks": [
+        {
+          "heading": "一、適用範圍",
+          "body": [
+            "本政策說明本應用程式在執行過程中如何處理與你的裝置、曲庫以及第三方帳號有關的資訊。",
+            "本應用程式不自行建置雲端帳號體系，你無需註冊開發者帳號即可使用本機播放功能。"
+          ]
+        },
+        {
+          "heading": "二、僅在本機處理的資訊",
+          "body": [
+            "音樂庫目錄、曲目中繼資料、播放紀錄、收藏與播放清單、歌詞與封面快取、外觀與播放設定，均儲存在你的裝置本機（應用程式私有目錄或應用程式資料庫）。",
+            "上述資訊不會上傳至開發者伺服器；解除安裝應用程式或在系統應用程式管理中清除應用程式資料後，這些資訊會被刪除。"
+          ]
+        },
+        {
+          "heading": "三、裝置權限與用途",
+          "body": [
+            "通知權限（Android 13 及以上）：用於顯示播放控制與目前歌曲資訊；拒絕後播放功能仍可使用，但通知列不會出現播放控制。",
+            "音訊讀取權限：僅用於讀取你在引導或設定中選定的音樂目錄，以建立本機曲庫索引。",
+            "前景服務與喚醒鎖定：用於應用程式退到背景後繼續播放並更新進度。",
+            "懸浮視窗權限：僅在開啟懸浮歌詞時用於在其他應用程式上層顯示歌詞。",
+            "網路與網路狀態權限：用於向第三方音源、歌詞與封面服務發起請求，以及檢查應用程式更新。"
+          ]
+        },
+        {
+          "heading": "四、網路請求會攜帶哪些資訊",
+          "body": [
+            "向第三方平台或音源發起請求時，會依該服務的要求攜帶曲目標識、你已登入的憑證以及裝置的網路位址（IP），這是完成請求所必需；接收方為該第三方服務。",
+            "檢查更新時向應用程式發布管道請求版本資訊，不會攜帶你的曲庫內容。"
+          ]
+        },
+        {
+          "heading": "五、第三方帳號憑證",
+          "body": [
+            "你在應用程式內登入第三方音樂平台後，登入 Cookie 或權杖僅儲存在本機應用程式私有目錄，用於代表你向該平台發起請求。",
+            "本應用程式不會將這些憑證上傳至開發者伺服器；登出或清除應用程式資料會刪除它們。"
+          ]
+        },
+        {
+          "heading": "六、第三方外掛與音源",
+          "body": [
+            "你自行匯入的外掛指令碼可能存取網路或讀取本機資料，其行為由外掛作者決定，請只啟用可信來源的外掛。"
+          ]
+        },
+        {
+          "heading": "七、分享與揭露",
+          "body": [
+            "本應用程式不向開發者以外的第三方出售或分享你的曲庫與播放資料。",
+            "除法律明確要求或你明確指示外，本應用程式不會對外提供本機儲存的資料。"
+          ]
+        },
+        {
+          "heading": "八、你的控制權",
+          "body": [
+            "你可以在設定中隨時移除音樂庫目錄、登出第三方帳號、關閉懸浮歌詞與通知。",
+            "你可以在系統設定中撤銷已授予的權限，或在系統應用程式管理中清除本應用程式的全部資料。",
+            "服務條款與隱私權政策可隨時在「設定 → 關於 → 服務條款與隱私權政策」重新查看。"
+          ]
+        },
+        {
+          "heading": "九、未成年人",
+          "body": [
+            "若你未滿 18 歲，請在監護人陪同下閱讀本條款與本政策，並在取得監護人同意後使用本應用程式。"
+          ]
+        },
+        {
+          "heading": "十、政策更新與聯絡方式",
+          "body": [
+            "本政策可能隨應用程式版本更新調整，重大變更會在應用程式內重新提示你閱讀並確認。",
+            "相關問題可透過應用程式儲存庫的 Issue 回饋管道聯絡開發者。"
+          ]
+        }
+      ]
+    }
+  },
+  "agreementUpdate": {
+    "title": "使用者條款與免責聲明已更新",
+    "subtitle": "條款內容有變更，請重新閱讀並同意後繼續使用",
+    "accept": "我已閱讀並同意，繼續使用",
+    "reject": "不同意並退出"
+  },
+  "common": {
+    "back": "返回",
+    "confirm": "確認",
+    "cancel": "取消",
+    "close": "關閉",
+    "configure": "設定",
+    "more": "更多",
+    "save": "儲存",
+    "add": "新增",
+    "edit": "編輯",
+    "delete": "刪除",
+    "enable": "啟用",
+    "enabled": "已啟用",
+    "disabled": "未啟用",
+    "active": "已啟用",
+    "saveAndRelaunch": "儲存並重新啟動",
+    "reset": "重設",
+    "retry": "重試",
+    "prev": "上一頁",
+    "next": "下一頁",
+    "search": "搜尋",
+    "loading": "載入中",
+    "noData": "暫無資料",
+    "noMore": "沒有更多了 ~",
+    "refreshCache": "重新整理快取",
+    "success": "成功",
+    "copied": "已複製",
+    "copyFailed": "複製失敗",
+    "playAll": "播放全部",
+    "totalSongs": "共 {count} 首",
+    "totalAlbums": "共 {count} 張專輯",
+    "totalArtists": "共 {count} 位歌手",
+    "totalPlaylists": "共 {count} 個播放清單"
+  },
+  "notice": {
+    "ok": "知道了",
+    "info": "提示",
+    "success": "操作成功",
+    "warning": "請注意",
+    "error": "操作失敗"
+  },
+  "comments": {
+    "name": "歌曲評論",
+    "title": "「{name}」的評論",
+    "hot": "熱門評論",
+    "new": "最新評論",
+    "loading": "評論載入中...",
+    "empty": "暫無評論",
+    "noSource": "沒有可用的評論來源",
+    "unsupported": "該平台暫不支援評論",
+    "noMatch": "沒有找到相符的網易雲歌曲，無法取得評論",
+    "refresh": "重新整理評論",
+    "location": "來自{location}",
+    "page": "第 {page} / {total} 頁"
+  },
+  "equalizer": {
+    "title": "等化器",
+    "preamp": "前級",
+    "preset": {
+      "label": "預設",
+      "flat": "預設值",
+      "pop": "流行",
+      "rock": "搖滾",
+      "classical": "古典",
+      "electronic": "電子",
+      "bass": "重低音",
+      "vocal": "人聲",
+      "dance": "舞曲",
+      "soft": "輕音樂",
+      "custom": "自訂"
+    }
+  },
+  "speed": {
+    "title": "播放速度",
+    "speed": "速度",
+    "pitchSync": "音調同步",
+    "pitchSyncTip": "變速時保持原音調",
+    "pitch": "音調",
+    "semitone": "{n} 半音"
+  },
+  "autoClose": {
+    "title": "定時關閉",
+    "duration": "時長",
+    "unitHint": "單位：分鐘",
+    "custom": "自訂",
+    "minute": "{n} 分鐘",
+    "waitSongEnd": "等待整首歌曲結束",
+    "waitSongEndTip": "到達時間後等本曲播放完再停止",
+    "remaining": "剩餘時間",
+    "start": "啟用",
+    "update": "更新",
+    "stop": "關閉定時"
+  },
+  "abLoop": {
+    "title": "AB 循環",
+    "enable": "啟用循環",
+    "enableTip": "需要先設定 A 與 B 兩個點，且 B > A",
+    "pointA": "起點 A",
+    "pointB": "終點 B",
+    "setCurrent": "設為目前",
+    "clear": "清除",
+    "minus": "-{n}s",
+    "plus": "+{n}s",
+    "warningBLessThanA": "B 點必須晚於 A 點，循環未啟用"
+  },
+  "uiZoom": {
+    "title": "介面縮放",
+    "range": "可調整範圍：50% - 200%",
+    "reset": "恢復預設"
+  },
+  "nav": {
+    "home": "首頁",
+    "library": "音樂庫",
+    "liked": "我喜歡的音樂",
+    "history": "播放歷史",
+    "download": "下載管理",
+    "favorites": "我的收藏",
+    "cloud": "我的雲端硬碟",
+    "streaming": "媒體來源",
+    "stats": "統計",
+    "reload": "熱重載",
+    "devtools": "開發者工具",
+    "globalSettings": "全域設定",
+    "searchPlaceholder": "搜尋歌曲、歌手或專輯",
+    "openSidebar": "開啟側邊欄",
+    "searchGoto": "搜尋「{keyword}」",
+    "searchCommandHint": "搜尋歌曲，或輸入 / 進入指令模式",
+    "searchCommandTip": "輸入關鍵字，跳至設定項目、頁面或執行常用操作",
+    "searchSection": {
+      "quick": "快捷",
+      "history": "搜尋紀錄",
+      "pages": "頁面",
+      "actions": "操作"
+    },
+    "searchHistoryClearConfirm": "確定要清除全部搜尋紀錄嗎？",
+    "searchFooter": {
+      "select": "選擇",
+      "run": "執行",
+      "command": "指令"
+    },
+    "searchMenu": {
+      "copy": "複製",
+      "paste": "貼上",
+      "pasteSearch": "貼上並搜尋"
+    },
+    "menu": {
+      "hideFromSidebar": "在側邊欄中隱藏",
+      "customizeSidebar": "自訂側邊欄"
+    },
+    "link": {
+      "song": "直接播放「{id}」",
+      "album": "前往專輯「{id}」",
+      "artist": "前往歌手「{id}」",
+      "playlist": "前往播放清單「{id}」"
+    },
+    "settings": "設定"
+  },
+  "recognition": {
+    "title": "聽歌辨識",
+    "entry": "聽歌辨識",
+    "start": "開始辨識",
+    "sourceLabel": "音訊來源",
+    "source": {
+      "system": "桌面音訊",
+      "microphone": "麥克風",
+      "systemAudio": "桌面音訊",
+      "builtinMic": "預設麥克風",
+      "externalMic": "外接麥克風",
+      "micFallback": "麥克風 {index}",
+      "selected": "已選取",
+      "page": "第 {page} 頁",
+      "prevPage": "上一頁",
+      "nextPage": "下一頁"
+    },
+    "phase": {
+      "capturing": "正在聆聽…",
+      "fingerprinting": "正在產生指紋…",
+      "matching": "正在比對曲庫…"
+    },
+    "empty": "沒有辨識到歌曲，請靠近音源後重試",
+    "retry": "再試一次",
+    "cancel": "取消",
+    "play": "播放",
+    "unavailable": "目前裝置不支援聽歌辨識",
+    "searching": "搜尋此歌曲",
+    "error": {
+      "unsupported": "目前平台不支援本機擷取",
+      "no-device": "找不到可用的音訊裝置",
+      "permission-denied": "請在系統設定中允許 SPlayer 錄製{source}",
+      "capture-failed": "音訊擷取失敗",
+      "silent-input": "沒有擷取到聲音，請檢查音訊輸出",
+      "silent-system-mac": "未擷取到系統聲音。請確認其他應用程式正在播放，並在系統設定的「隱私權與安全性」中允許 SPlayer 錄製系統音訊",
+      "network": "比對服務無法使用，請稍後重試",
+      "afp-unavailable": "音訊指紋庫無法使用",
+      "unknown": "辨識失敗，請重試"
+    }
+  },
+  "home": {
+    "greetingLine": "{greeting}，{name}",
+    "greeting": {
+      "dawn": "凌晨好",
+      "morning": "早安",
+      "noon": "午安",
+      "afternoon": "下午好",
+      "evening": "晚安"
+    },
+    "stats": {
+      "weekDuration": "本週時長",
+      "newFavorites": "新增收藏",
+      "listenStreak": "連續收聽",
+      "unitHour": "h",
+      "unitSong": "首",
+      "unitDay": "天"
+    },
+    "duration": {
+      "hm": "{hours} 小時 {minutes} 分鐘",
+      "hours": "{hours} 小時",
+      "minutes": "{minutes} 分鐘"
+    },
+    "subtitle": {
+      "plain1": "願今天有好音樂與你相伴",
+      "plain2": "戴上耳機，讓世界安靜一會兒",
+      "plain3": "音樂已就緒，挑一首開始吧",
+      "streak": "你已連續收聽 {days} 天，繼續保持",
+      "weekListened": "本週已經聽了 {duration}",
+      "weekMore": "本週比上週多聽了 {duration}",
+      "weekLess": "本週比上週少聽了 {duration}",
+      "favorites": "本週新收藏了 {count} 首歌",
+      "recent": "今天想聽點什麼？繼續上次的 {count} 首最近播放吧"
+    },
+    "quickActions": {
+      "luck": {
+        "title": "試試手氣",
+        "desc": "隨機播放一首",
+        "empty": "曲庫裡還沒有歌曲"
+      },
+      "daily": {
+        "title": "每日推薦",
+        "desc": "每天為你精選"
+      },
+      "heartMode": {
+        "title": "心動模式",
+        "desc": "根據喜好智慧播放"
+      },
+      "fm": {
+        "title": "私人 FM",
+        "desc": "為你不停推薦"
+      }
+    },
+    "continue": {
+      "repeatTitle": "反覆聆聽",
+      "repeatSubtitle": "你最常聽的 {count} 首歌",
+      "continueTitle": "繼續聆聽",
+      "continueSubtitle": "你最近在聽的 {count} 首歌",
+      "empty": "還沒有播放記錄，去聽點什麼吧",
+      "playCount": "播放 {count} 次"
+    },
+    "recommend": {
+      "title": "專屬播放清單",
+      "titleGuest": "推薦播放清單",
+      "subtitle": "為你量身打造的播放清單精選",
+      "subtitleGuest": "大家都在聽的熱門播放清單"
+    },
+    "radar": {
+      "title": "雷達播放清單",
+      "subtitle": "持續推薦符合你的音樂口味"
+    },
+    "artists": {
+      "title": "歌手推薦",
+      "subtitle": "發現你可能喜歡的音樂人"
+    },
+    "albums": {
+      "title": "新碟上架",
+      "subtitle": "新鮮出爐的專輯"
+    },
+    "hero": {
+      "play": "立即播放",
+      "addQueue": "加入播放佇列",
+      "empty": "暫無可播放的曲目",
+      "added": "已加入 {count} 首到播放佇列",
+      "daily": {
+        "tag": "每日推薦",
+        "title": "從「{song}」聽起",
+        "subtitle": "根據你的口味精選 · {count} 首"
+      },
+      "local": {
+        "tag": "本機音樂庫",
+        "title": "隨機翻到了「{song}」",
+        "subtitle": "從本機音樂庫隨機精選 · {count} 首"
+      },
+      "liked": {
+        "tag": "我的最愛",
+        "title": "聽聽你喜歡的音樂吧~",
+        "subtitle": "你收藏的全部音樂 · {count} 首"
+      }
+    }
+  },
+  "login": {
+    "qrTipWaiting": "請開啟 APP 掃碼登入",
+    "qrTipScanned": "掃描成功，請在 APP 中確認登入",
+    "qrTipExpired": "QR Code 已過期，正在重試",
+    "qrTipDone": "登入成功",
+    "qrTipUnknown": "狀態異常，請重試",
+    "qrRefresh": "重新整理 QR Code",
+    "autoFetch": "自動取得",
+    "autoFetchTitle": "使用前告知",
+    "autoFetchTip": "此功能無法保證帳號絕對安全，請自行判斷是否使用。開啟視窗後若出現白畫面或無法點擊，請關閉並重試",
+    "autoFetchConfirm": "我已了解",
+    "manualCookie": "手動輸入",
+    "cookieHint": "只需 Cookie 中的 MUSIC_U 欄位，例如：MUSIC_U=xxxx;",
+    "cookiePlaceholder": "貼上 Cookie，至少需要 MUSIC_U=xxx;",
+    "cookieInvalid": "Cookie 無效，必須包含 MUSIC_U",
+    "cookieConfirm": "登入",
+    "webLogin": "開啟網易雲音樂登入",
+    "webLogining": "等待登入",
+    "webLoginTip": "點擊後在網易雲音樂官方頁面完成登入，登入成功會自動回到應用程式並儲存登入狀態",
+    "success": "登入成功",
+    "failed": "登入失敗，請重試",
+    "credentialSavedNoProfile": "登入憑證已儲存，但帳號資訊載入失敗，請稍後重試",
+    "errorNoCredential": "登入頁面沒有傳回登入憑證",
+    "errorVerifyFailed": "登入憑證已儲存，但伺服器端未辨識登入狀態",
+    "errorNetwork": "網路請求失敗",
+    "errorStorage": "登入憑證儲存失敗",
+    "errorUnsupported": "目前平台不支援帳號登入",
+    "unknownUser": "未知使用者",
+    "logout": "登出",
+    "logoutConfirmTitle": "登出",
+    "logoutConfirmDesc": "確定要登出目前帳號？",
+    "logoutDone": "已登出"
+  },
+  "search": {
+    "title": "搜尋",
+    "plugins": "外掛",
+    "pluginSource": "選擇音源",
+    "platformNames": {
+      "netease": "網易雲音樂",
+      "qqmusic": "QQ 音樂",
+      "kugou": "酷狗音樂",
+      "kuwo": "酷我音樂",
+      "migu": "咪咕音樂"
+    },
+    "platformState": {
+      "loading": "音源外掛正在載入，稍後會自動恢復",
+      "error": "音源外掛載入失敗，可在外掛頁面查看原因",
+      "disabled": "音源外掛已停用，啟用後即可使用",
+      "unloaded": "音源外掛未執行，可在外掛頁面啟用",
+      "unsupported": "該音源在目前版本不支援搜尋"
+    },
+    "titleSuffix": "的搜尋結果",
+    "emptyKeyword": "請輸入關鍵字開始搜尋",
+    "noResults": "沒有找到相符的內容",
+    "noResultsHint": "換個關鍵字或切換音源試試看",
+    "errorTitle": "搜尋失敗",
+    "tabs": {
+      "songs": "單曲",
+      "albums": "專輯",
+      "artists": "歌手",
+      "playlists": "播放清單"
+    }
+  },
+  "streaming": {
+    "favoritesOnly": "僅看收藏",
+    "hint": "連線到媒體源",
+    "hintDetail": "新增個人串流媒體伺服器，設定內容全程加密",
+    "errorCode": {
+      "auth": "認證失敗",
+      "network": "網路錯誤",
+      "protocol": "協定錯誤",
+      "unknown": "未知錯誤"
+    },
+    "tabs": {
+      "songs": "歌曲",
+      "albums": "專輯",
+      "artists": "歌手",
+      "playlists": "播放清單"
+    },
+    "empty": {
+      "noFavorites": "目前伺服器尚無收藏歌曲",
+      "noServer": "尚未設定串流媒體伺服器",
+      "addHint": "點擊右上角新增一個即可開始使用",
+      "goToSettings": "前往設定新增",
+      "notConnected": "未連線到伺服器",
+      "noResults": "找不到內容"
+    },
+    "server": {
+      "type": "類型",
+      "name": "名稱",
+      "namePlaceholder": "用來辨識的別名",
+      "url": "伺服器位址",
+      "username": "使用者名稱",
+      "password": "密碼",
+      "test": "測試連線",
+      "testOk": "連線成功",
+      "testFail": "連線失敗",
+      "add": "新增媒體源",
+      "edit": "編輯伺服器",
+      "added": "伺服器已新增",
+      "updated": "伺服器已更新",
+      "removed": "伺服器已刪除",
+      "deleteConfirmTitle": "刪除伺服器",
+      "deleteConfirm": "確定要刪除伺服器「{name}」嗎？此操作無法復原。",
+      "connect": "連線",
+      "connected": "已連線",
+      "connectFailed": "連線失敗",
+      "disconnect": "中斷連線",
+      "disconnected": "已中斷連線",
+      "active": "目前啟用",
+      "lastConnected": "最近連線",
+      "errors": {
+        "nameEmpty": "請輸入伺服器名稱",
+        "urlInvalid": "請輸入有效的 URL（http:// 或 https://）",
+        "usernameEmpty": "請輸入使用者名稱",
+        "passwordEmpty": "請輸入密碼"
+      }
+    },
+    "actions": {
+      "settings": "串流媒體設定"
+    }
+  },
+  "player": {
+    "prev": "上一首",
+    "next": "下一首",
+    "transitioning": "過渡",
+    "automixing": "AutoMix",
+    "heartMode": {
+      "needLogin": "登入後才能使用心動模式",
+      "noSeed": "暫無可用的心動種子歌曲",
+      "loading": "正在開啟心動模式…",
+      "entered": "已開啟心動模式",
+      "already": "已處於心動模式",
+      "failed": "心動模式開啟失敗，請稍後重試",
+      "exit": "退出心動模式"
+    },
+    "fm": {
+      "needLogin": "登入後才能使用私人 FM",
+      "loading": "正在開啟私人 FM…",
+      "entered": "已開啟私人 FM",
+      "already": "已處於私人 FM",
+      "failed": "私人 FM 開啟失敗，請稍後重試",
+      "modeSettings": "私人 FM 模式選擇",
+      "modeTooltip": "FM 模式與情境",
+      "modeSettingsTip": "選擇喜好的推薦模式與情境",
+      "dislike": "不喜歡這首歌"
+    },
+    "lyricOffset": {
+      "title": "歌詞偏移",
+      "hint": "正值為歌詞提前，單位毫秒"
+    },
+    "lyricMatch": {
+      "title": "匹配歌詞",
+      "searchPlaceholder": "輸入歌名或歌手",
+      "search": "搜尋",
+      "searchFailed": "搜尋失敗，請稍後重試",
+      "saveFailed": "儲存失敗，請稍後重試",
+      "noResults": "沒有找到候選",
+      "noLyric": "這首歌沒有可用歌詞",
+      "previewHint": "點擊左側候選預覽歌詞",
+      "current": "目前",
+      "tagBest": "最佳匹配",
+      "tagName": "歌名一致",
+      "tagArtist": "歌手一致",
+      "tagDuration": "時長接近",
+      "currentPick": "已手動選擇：{name}（{platform}）",
+      "restoreAuto": "恢復自動匹配",
+      "preferenceIgnored": "已手動選擇歌詞",
+      "apply": "使用此歌詞"
+    },
+    "lyricPlaceholder": {
+      "loading": "歌詞載入中",
+      "empty": "暫無歌詞"
+    },
+    "lyricCredit": "歌詞製作",
+    "collapse": "收合播放器",
+    "copyLyric": {
+      "title": "複製歌詞",
+      "contentLabel": "要複製的內容",
+      "translation": "翻譯",
+      "romaji": "音譯",
+      "emptyLine": "空行",
+      "songName": "歌名",
+      "artist": "歌手",
+      "selectAll": "全選",
+      "deselectAll": "全不選",
+      "invert": "反選",
+      "selected": "已選 {n} 行",
+      "copy": "複製",
+      "copyRaw": "複製原文",
+      "exportImage": "匯出圖片",
+      "saveDialogTitle": "儲存歌詞圖片",
+      "saved": "已儲存到所選位置",
+      "fileSuffix": "歌詞分享",
+      "exportFailed": "匯出圖片失敗",
+      "empty": "沒有可複製的內容"
+    },
+    "repeatMode": {
+      "list": "清單循環",
+      "one": "單曲循環"
+    },
+    "shuffleMode": {
+      "on": "隨機播放",
+      "off": "順序播放"
+    },
+    "playMode": {
+      "list": "播放模式：清單循環",
+      "one": "播放模式：單曲循環",
+      "shuffle": "播放模式：隨機播放"
+    },
+    "desktopLyric": "桌面歌詞"
+  },
+  "songList": {
+    "title": "標題",
+    "album": "專輯",
+    "actions": "操作",
+    "size": "大小",
+    "duration": "時長",
+    "noResults": "沒有符合的歌曲",
+    "explicitTagLabel": "Explicit 內容（髒標）",
+    "sort": {
+      "mode": "排列方式",
+      "order": "排序方向",
+      "default": "預設",
+      "asc": "正序",
+      "desc": "倒序",
+      "byTitle": "標題",
+      "byArtist": "歌手",
+      "byAlbum": "專輯",
+      "byPath": "檔案路徑",
+      "byDuration": "時長",
+      "bySize": "大小",
+      "byMtime": "修改時間",
+      "byCtime": "建立時間",
+      "byName": "名稱",
+      "byTrackCount": "歌曲數量",
+      "byTrack": "曲目編號"
+    },
+    "context": {
+      "play": "播放",
+      "playNext": "下一首播放",
+      "showInExplorer": "開啟檔案位置",
+      "copyFile": "複製歌曲檔案",
+      "copyPath": "複製檔案路徑",
+      "editTags": "編輯中繼資料",
+      "download": "下載歌曲",
+      "deleteFile": "刪除檔案",
+      "searchSame": "同名搜尋",
+      "more": "更多操作",
+      "copyTitle": "複製歌曲名稱",
+      "copyId": "複製歌曲 ID",
+      "copyUrl": "分享歌曲連結"
+    },
+    "batch": {
+      "manage": "批次管理",
+      "selected": "已選 {count} 首",
+      "invert": "反選",
+      "addToQueue": "加入播放佇列",
+      "download": "批次下載",
+      "exit": "退出",
+      "exitSelection": "退出多選"
+    },
+    "delete": {
+      "removeConfirmOne": "確認從{type}移除「{title}」？",
+      "removeConfirm": "確認從{type}移除 {count} 首歌曲？",
+      "fileTitle": "刪除檔案",
+      "fileConfirmOne": "確認從磁碟刪除「{title}」？此操作無法復原",
+      "fileConfirm": "確認從磁碟刪除 {count} 個檔案？此操作無法復原"
+    },
+    "toast": {
+      "addedToNext": "已加入下一曲播放"
+    }
+  },
+  "quality": {
+    "outputInfo": "輸出資訊",
+    "outputSection": "輸出資訊",
+    "outputMode": "輸出模式",
+    "dspSection": "音訊處理",
+    "details": "音質詳情",
+    "codec": "編碼格式",
+    "sampleRate": "取樣率",
+    "bitDepth": "位元深度",
+    "bitRate": "位元速率",
+    "channels": "聲道",
+    "stereo": "立體聲",
+    "mono": "單聲道",
+    "multiChannel": "多聲道",
+    "tempoPitch": "變速變調",
+    "limiter": "輸出限幅器",
+    "resampling": "重新取樣"
+  },
+  "playlist": {
+    "title": "播放清單",
+    "empty": "播放清單為空",
+    "unknownArtist": "未知演出者",
+    "clearList": "清空清單",
+    "locateCurrent": "目前播放",
+    "clearConfirmTitle": "清空播放清單",
+    "clearConfirmContent": "確認要清空全部播放清單嗎？此操作無法復原！"
+  },
+  "liked": {
+    "title": "我喜歡的音樂",
+    "action": {
+      "add": "收藏",
+      "remove": "取消收藏"
+    },
+    "tabs": {
+      "local": "本機",
+      "online": "線上"
+    },
+    "empty": {
+      "local": "還沒有收藏的本機歌曲，點選歌曲右側的愛心試試",
+      "online": "還沒有喜歡的線上音樂"
+    },
+    "needLogin": "登入後才能查看線上喜歡的音樂",
+    "toast": {
+      "added": "已新增到喜歡",
+      "removed": "已從喜歡中移除",
+      "needLogin": "請先登入帳號",
+      "unsupported": "該來源目前不支援喜歡",
+      "failed": "操作失敗，請稍後再試"
+    }
+  },
+  "cloud": {
+    "title": "我的雲端硬碟",
+    "empty": "雲端硬碟裡還沒有歌曲",
+    "needLogin": "登入後才能查看雲端硬碟歌曲",
+    "removeAction": "從雲端硬碟刪除",
+    "removeTitle": "刪除雲端硬碟歌曲",
+    "removeConfirmOne": "確認從雲端硬碟刪除「{title}」？此操作無法復原",
+    "removeConfirm": "確認從雲端硬碟刪除選取的 {count} 首歌？此操作無法復原",
+    "match": {
+      "action": "歌曲資訊糾錯",
+      "title": "雲端硬碟歌曲資訊糾錯",
+      "sourceId": "原歌曲 ID",
+      "targetId": "比對的 ID",
+      "targetIdPlaceholder": "請輸入要比對的歌曲 ID",
+      "verify": "驗證",
+      "verified": "驗證成功",
+      "confirm": "確認糾正",
+      "inputRequired": "請輸入要比對的歌曲 ID",
+      "invalidId": "請輸入有效的數字歌曲 ID",
+      "notFound": "找不到該歌曲，請重試",
+      "verifySuccess": "驗證成功",
+      "verifyFailed": "驗證失敗，請重試",
+      "needLogin": "請先登入網易雲音樂帳號",
+      "sameId": "與原歌曲 ID 相同，無需糾正",
+      "needVerify": "歌曲尚未通過驗證，請先點擊驗證",
+      "success": "歌曲資訊糾正成功",
+      "failed": "糾正失敗，請重試"
+    },
+    "upload": {
+      "button": "上傳",
+      "title": "上傳到雲端硬碟",
+      "selectFile": "選擇檔案",
+      "emptyHint": "點擊「選擇檔案」新增要上傳的歌曲",
+      "clearFinished": "清除已完成",
+      "instant": "秒傳",
+      "done": "完成",
+      "reading": "讀取中",
+      "retry": "重試",
+      "remove": "移除",
+      "capacityFull": "雲端硬碟空間不足",
+      "riskTip": "上傳操作可能導致帳號被風控，請謹慎使用。上傳完成後雲端需要一段時間進行比對，可稍後再重新整理查看",
+      "error": "上傳失敗",
+      "errorWithCode": "上傳失敗（{code}）",
+      "unavailable": "行動版暫不支援上傳"
+    }
+  },
+  "history": {
+    "title": "播放歷史",
+    "empty": "還沒有播放紀錄，先去隨便聽點什麼吧",
+    "clear": "清空歷史",
+    "clearConfirmTitle": "清空播放歷史",
+    "clearConfirmContent": "確認要清空全部播放歷史嗎？此操作無法復原！"
+  },
+  "download": {
+    "title": "下載管理",
+    "button": "下載",
+    "activeCount": "{count} 個進行中",
+    "clearFinished": "清空已完成",
+    "clearConfirmTitle": "清空已完成工作",
+    "clearConfirmContent": "將從清單移除所有已完成和出錯的工作記錄，已下載的本機檔案不會被刪除。確認清空？",
+    "tabActive": "待下載",
+    "tabError": "下載出錯",
+    "tabDone": "已完成",
+    "colStatus": "狀態",
+    "colSize": "大小",
+    "empty": "尚無下載工作",
+    "emptyDone": "還沒有下載完成的歌曲",
+    "qualityDefault": "跟隨預設",
+    "qualityDialogTitle": "選擇下載音質",
+    "qualityDialogDescription": "選定音質後立即加入下載佇列",
+    "qualityCurrent": "目前音質：{quality}",
+    "qualityCurrentTag": "目前",
+    "qualityFollowHint": "使用設定中的預設音質",
+    "cancel": "取消",
+    "retry": "重試",
+    "openFolder": "開啟所在資料夾",
+    "remove": "移除",
+    "deleteFile": "刪除檔案",
+    "deleteConfirmTitle": "刪除下載檔案",
+    "deleteConfirmContent": "將從磁碟永久刪除該歌曲檔案，此操作無法復原。確認刪除？",
+    "tagWarning": "標籤寫入失敗，檔案已儲存",
+    "resolveFailed": "無法下載：{title}",
+    "alreadyQueued": "該歌曲已在下載佇列中",
+    "alreadyDownloaded": "該歌曲已下載",
+    "started": "已加入下載：{title}",
+    "enqueued": "已加入 {count} 首下載",
+    "status": {
+      "queued": "排隊中",
+      "downloading": "下載中",
+      "done": "已完成",
+      "failed": "失敗",
+      "canceled": "已取消",
+      "interrupted": "已中斷"
+    }
+  },
+  "daily": {
+    "title": "每日推薦",
+    "tagline": "依據你的音樂口味",
+    "today": "今天",
+    "refresh": "重新整理每日推薦",
+    "empty": "暫無每日推薦內容",
+    "needLogin": "登入後查看每日推薦"
+  },
+  "favorites": {
+    "title": "我的收藏",
+    "empty": "這裡還空空的，去發掘一些喜歡的內容吧",
+    "notLogin": "登入後才能查看收藏的內容",
+    "tabs": {
+      "playlist": "播放清單",
+      "album": "專輯",
+      "artist": "歌手"
+    }
+  },
+  "library": {
+    "title": "音樂庫",
+    "empty": "音樂庫為空",
+    "emptyHint": "新增音樂資料夾開始使用",
+    "noLocalData": "暫無本機內容",
+    "noLocalDataHint": "前往音樂庫新增歌曲後將自動彙整",
+    "goLibrary": "前往音樂庫",
+    "addFolder": "新增資料夾",
+    "scanAll": "完整掃描",
+    "scanning": "正在掃描...",
+    "scanProgress": "正在掃描 {scanned}/{total}",
+    "folders": "本機歌曲目錄",
+    "foldersDescription": "資料夾內歌曲的新增與刪除會自動同步",
+    "removeFolder": "移除此目錄",
+    "removeFolderConfirm": "移除該目錄後，其中的歌曲將從音樂庫中刪除！",
+    "nestedHint": "該目錄與已新增的目錄巢狀重疊，已自動略過",
+    "loadMore": "載入更多",
+    "folderExists": "該資料夾已在音樂庫中",
+    "folderAdded": "已新增",
+    "addFolderEmpty": "沒有發現其他可新增的目錄，可使用下方的系統選擇器選擇",
+    "addFolderPicker": "使用系統選擇器新增"
+  },
+  "settings": {
+    "title": "設定",
+    "subtitle": "調整您的專屬設定",
+    "search": "搜尋設定項目...",
+    "group": {
+      "general": "一般設定",
+      "player": "播放設定",
+      "lyric": "歌詞設定",
+      "externalLyric": "外部歌詞",
+      "appearance": "外觀設定",
+      "hotkeys": "快速鍵設定",
+      "services": "網路與服務",
+      "aiIntegration": "AI 整合",
+      "mediaSource": "媒體來源設定",
+      "download": "下載設定",
+      "localCache": "本機與快取",
+      "plugins": "外掛管理",
+      "platforms": "平台設定",
+      "other": "其他設定",
+      "android": "Android 設定",
+      "about": "關於軟體"
+    },
+    "section": {
+      "platformLogin": "平台登入",
+      "platformConfig": "平台設定",
+      "network": "網路代理",
+      "aboutApp": "關於軟體",
+      "specialThanks": "特別致謝",
+      "developers": "開發人員",
+      "community": "社群與資訊",
+      "update": "更新",
+      "updateMirror": "下載加速",
+      "language": "語言",
+      "playControl": "播放控制",
+      "playBehavior": "播放行為",
+      "playbackTransition": "播放轉場",
+      "audioSource": "播放音源",
+      "scrobble": "聽歌打卡",
+      "lyricContent": "歌詞內容",
+      "lyricExtensions": "歌詞擴充",
+      "lyricExclude": "歌詞排除",
+      "lyricGeneral": "內容樣式",
+      "lyricDisplay": "顯示效果",
+      "lyricAMLLOptimize": "歌詞最佳化",
+      "lyricSpring": "彈簧動畫",
+      "lyricLayout": "版面與透明度",
+      "desktopLyric": "桌面歌詞",
+      "dynamicIsland": "動態島歌詞",
+      "taskbarLyric": "工作列歌詞",
+      "theme": "主題與顏色",
+      "appearanceStyle": "外觀風格",
+      "layout": "版面",
+      "softwareAnimations": "轉場與動畫",
+      "font": "字型",
+      "playerBar": "播放列",
+      "fullPlayer": "播放器",
+      "playerBackground": "播放器背景",
+      "media": "媒體控制",
+      "device": "輸出裝置",
+      "hotkeys": "快速鍵",
+      "musicSpectrum": "音樂頻譜",
+      "discord": "Discord RPC",
+      "lastfm": "Last.fm",
+      "externalApi": "外部 API",
+      "mcp": "MCP",
+      "aiModel": "AI 模型",
+      "systemConfig": "系統設定",
+      "pluginManage": "匯入外掛",
+      "pluginsList": "外掛管理",
+      "pluginMarket": "外掛索引",
+      "platforms": "平台排序",
+      "streaming": "媒體來源設定",
+      "mediaServerManagement": "媒體來源管理",
+      "songCache": "歌曲快取",
+      "cache": "快取管理",
+      "database": "資料庫管理",
+      "downloadLocation": "下載設定",
+      "downloadGeneral": "下載選項",
+      "downloadTags": "寫入內容",
+      "backupReset": "備份與重設",
+      "debug": "偵錯",
+      "preset": "強迫症設定",
+      "envInfo": "環境資訊",
+      "androidStorage": "儲存與快取",
+      "androidNotifications": "通知與背景播放",
+      "androidLibrary": "曲庫權限",
+      "uiScale": "介面縮放",
+      "legal": "服務條款與隱私權政策"
+    },
+    "platforms": {
+      "label": "平台排序",
+      "description": "調整搜尋頁平台切換列的顯示順序，移除的平台不會出現在切換列中，已下載與收藏資料不受影響",
+      "empty": "尚未顯示任何平台",
+      "hidden": "已移除的平台",
+      "restore": "恢復預設",
+      "confirmTitle": "恢復預設平台設定",
+      "confirmContent": "將恢復內建平台的預設順序，並重新顯示所有平台",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "remove": "從切換列移除",
+      "add": "加回切換列",
+      "pluginSource": "外掛：{plugin}"
+    },
+    "about": {
+      "checkUpdate": "檢查更新",
+      "checking": "檢查中",
+      "newVersion": "發現新版本",
+      "updateFound": "發現新版本 v{version}",
+      "updateLatest": "已是最新版本",
+      "updateFailed": "檢查更新失敗",
+      "openRelease": "前往下載",
+      "officialSite": "官方網站",
+      "issue": "問題回報",
+      "qq": "QQ 群組",
+      "studio": "流葉科技工作室",
+      "showMore": "更多貢獻者",
+      "collapse": "收合",
+      "commit": "提交",
+      "date": "日期",
+      "appVersion": "應用程式版本",
+      "ignoredVersion": "已忽略版本 v{version}",
+      "windowsDeveloper": "SPlayer-Next Windows 開發人員",
+      "windowsDeveloperRole": "上游 Windows 桌面版創作者",
+      "dependencies": {
+        "lyrics": "類 Apple Music 歌詞顯示元件庫",
+        "neteaseApi": "NCM API 備份 + 增強"
+      }
+    },
+    "storeVersion": "Store",
+    "language": {
+      "label": "介面語言",
+      "description": "切換應用程式的顯示語言"
+    },
+    "autoPlay": {
+      "label": "自動播放",
+      "description": "載入歌曲後自動開始播放"
+    },
+    "skipKeywordsSongs": {
+      "label": "跳過指定關鍵字歌曲",
+      "description": "偵測到歌曲標題或歌手名稱包含指定關鍵字時自動跳過",
+      "button": "管理",
+      "enable": "啟用跳過關鍵字歌曲",
+      "enableDesc": "播放時若命中關鍵字清單則自動跳至下一首"
+    },
+    "skipKeywordsRules": {
+      "label": "關鍵字清單",
+      "description": "自訂需要跳過的歌曲關鍵字清單",
+      "button": "管理",
+      "hint": "當歌曲標題或歌手名稱包含以下關鍵字時將自動跳過",
+      "placeholder": "輸入關鍵字",
+      "add": "新增",
+      "clear": "清空目前清單",
+      "empty": "尚未設定任何關鍵字",
+      "duplicate": "已存在該關鍵字"
+    },
+    "hideVipTag": {
+      "label": "隱藏 VIP 標籤",
+      "description": "歌曲清單中不顯示 VIP 標籤"
+    },
+    "hideQualityTag": {
+      "label": "隱藏音質標籤",
+      "description": "歌曲清單中不顯示音質標籤"
+    },
+    "hideExplicitTag": {
+      "label": "隱藏限制級標記",
+      "description": "不顯示 Explicit 限制級標記"
+    },
+    "showSubtitle": {
+      "label": "顯示副標題",
+      "description": "歌曲清單中顯示別名等副標題資訊"
+    },
+    "rememberLastTrack": {
+      "label": "記住播放進度",
+      "description": "啟動時還原上次歌曲的播放進度"
+    },
+    "searchPlayBehavior": {
+      "label": "搜尋頁播放",
+      "description": "設定搜尋頁面雙擊歌曲時的行為",
+      "current": "僅播放目前",
+      "all": "播放全部"
+    },
+    "songListPlayBehavior": {
+      "label": "歌曲播放按鈕行為",
+      "description": "設定歌曲清單列首播放按鈕的行為",
+      "current": "僅播放目前",
+      "all": "播放全部"
+    },
+    "barLyricMode": {
+      "label": "播放列歌詞模式",
+      "description": "選擇歌詞內容與醒目提示方式，過長歌詞會隨目前句子的播放進度捲動",
+      "lyric": "歌詞",
+      "translation": "歌詞+翻譯",
+      "word": "逐字"
+    },
+    "showLyricInBar": {
+      "label": "播放時顯示歌詞",
+      "description": "底部播放列播放時將歌手名稱替換為目前歌詞"
+    },
+    "showPlaybackSource": {
+      "label": "顯示播放來源",
+      "description": "在全螢幕播放器中顯示目前歌曲的來源，點擊可跳轉至對應頁面"
+    },
+    "fadeEnabled": {
+      "label": "淡入淡出",
+      "description": "播放與暫停時音訊淡入淡出"
+    },
+    "fadeDuration": {
+      "label": "淡化時長",
+      "description": "淡入淡出的持續時間（毫秒）"
+    },
+    "loudnessNormalization": {
+      "label": "響度正規化",
+      "description": "自動調整不同歌曲之間的音量差異"
+    },
+    "transitionMode": {
+      "label": "轉場方式",
+      "description": "調整歌曲交替時的播放效果",
+      "none": "無轉場",
+      "crossfade": "交叉轉場",
+      "automix": "AutoMix 智慧混音"
+    },
+    "automixCrossfadeFallback": {
+      "label": "無法混音時交叉轉場",
+      "description": "無法混音時改用交叉轉場"
+    },
+    "automixComponents": {
+      "label": "AutoMix 模型管理",
+      "description": "AutoMix 效果所需的模型，尚未就緒時將回復為預設效果",
+      "configure": "模型設定",
+      "download": "下載",
+      "ready": "已安裝",
+      "unsupported": "暫不支援",
+      "missing": "未安裝",
+      "error": "安裝失敗"
+    },
+    "transitionPreference": {
+      "label": "混音銜接傾向",
+      "description": "調整曲尾銜接時機與轉場長度，積極等級更早、更長",
+      "conservative": "保守",
+      "standard": "標準",
+      "eager": "積極"
+    },
+    "songLevel": {
+      "label": "線上歌曲音質",
+      "description": "線上歌曲的音質偏好，取決於帳號實際可用等級",
+      "switchTitle": "音質切換",
+      "switchHint": "以帳號實際權限為準",
+      "unsupportedHint": "目前歌曲不支援調整音質",
+      "lq": "標準 (LQ)",
+      "sq": "較高 (SQ)",
+      "hq": "極高 (HQ)",
+      "lossless": "無損 (Lossless)",
+      "hi-res": "高解析度無損 (Hi-Res)"
+    },
+    "allowTrialPlay": {
+      "label": "允許播放試聽",
+      "description": "完整音源與外掛皆不可用時，允許播放平台傳回的試聽片段"
+    },
+    "preloadNextTrack": {
+      "label": "預先載入下一首歌曲",
+      "description": "提前快取並解碼下一曲，可能會增加網路用量"
+    },
+    "outputDevice": {
+      "label": "輸出裝置",
+      "description": "選擇音訊輸出裝置",
+      "default": "系統預設"
+    },
+    "rememberDeviceVolume": {
+      "label": "個別裝置音量記憶",
+      "description": "切換或插拔不同音訊輸出裝置時，分別儲存並還原各自的音量大小"
+    },
+    "audioOutputMode": {
+      "label": "音訊輸出模式",
+      "description": "切換目前 Windows WASAPI 音訊的輸出模式",
+      "shared": "共用模式",
+      "exclusive": "WASAPI 獨佔模式",
+      "fallback": {
+        "deviceBusy": "裝置無法以獨佔模式開啟，已回復為共用模式",
+        "formatUnsupported": "裝置不支援獨佔模式所需的音訊格式，已回復為共用模式",
+        "unavailable": "獨佔模式暫不可用，已回復為共用模式"
+      }
+    },
+    "pauseOnDeviceSwitch": {
+      "label": "切換時暫停播放",
+      "description": "切換輸出裝置時暫停播放，例如藍牙裝置斷線"
+    },
+    "timeFormat": {
+      "label": "時間顯示格式",
+      "description": "底欄右側與播放頁面底部時間的顯示方式（點擊時間可快速切換）",
+      "currentTotal": "播放時間 / 總時長",
+      "remainingTotal": "剩餘時間 / 總時長",
+      "currentRemaining": "播放時間 / 剩餘時間"
+    },
+    "showProgressTooltip": {
+      "label": "顯示進度列懸浮資訊",
+      "description": "拖曳進度列時顯示懸浮提示框"
+    },
+    "showProgressLyric": {
+      "label": "進度列懸浮時顯示歌詞",
+      "description": "懸浮提示框中同時顯示目前時間對應的歌詞"
+    },
+    "snapToLyric": {
+      "label": "調整進度時貼齊最近歌詞",
+      "description": "調整進度時自動貼齊至最近的歌詞行"
+    },
+    "enableSpectrum": {
+      "label": "啟用音樂頻譜",
+      "description": "即時頻譜分析會持續佔用一定的 CPU，效能敏感的裝置建議關閉"
+    },
+    "spectrumBarWidth": {
+      "label": "頻譜條寬度",
+      "description": "數值越小柱條越細越密"
+    },
+    "reverseSpectrum": {
+      "label": "頻譜反向",
+      "description": "啟用後頻率由中間向兩側遞減，否則遞增"
+    },
+    "lyricSourcePreference": {
+      "label": "歌詞來源偏好",
+      "description": "比對線上歌詞時的平台優先順序",
+      "auto": "智慧選擇",
+      "qqmusic": "優先 QM",
+      "kugou": "優先 KG",
+      "netease": "優先 NCM",
+      "self": "跟隨歌曲自身"
+    },
+    "lyricSourceOrder": {
+      "label": "音源排序",
+      "description": "自訂音源優先順序",
+      "hint": "歌曲自身平台優先，其餘平台在「智慧選擇」且關閉自動升級時會依此順序逐一嘗試；開啟自動升級後則同時請求，並依歌詞格式優先順序擇優"
+    },
+    "lyricFormatOrder": {
+      "label": "歌詞格式優先順序",
+      "description": "自訂歌詞格式優先順序",
+      "hint": "有多個可用格式時依此順序選擇，例如本機多個外掛歌詞、線上 TTML 升級等情境"
+    },
+    "smartPreferOnline": {
+      "label": "自動升級歌詞格式",
+      "description": "從其他平台取得更高級的格式，內容與目前歌詞一致才會替換"
+    },
+    "preferPluginLyric": {
+      "label": "優先使用外掛歌詞",
+      "description": "開啟後同時請求外掛歌詞，若傳回更佳格式則自動替換"
+    },
+    "detectBackgroundLyrics": {
+      "label": "自動辨識背景歌詞",
+      "description": "依括號辨識背景人聲，誤判時可關閉"
+    },
+    "cjkTransform": {
+      "label": "繁簡轉換",
+      "description": "對歌詞文字進行簡繁中文或日文漢字轉換",
+      "none": "不轉換",
+      "s2t": "簡體 → 繁體",
+      "t2s": "繁體 → 簡體",
+      "s2tw": "簡體 → 台灣正體",
+      "tw2s": "台灣正體 → 簡體",
+      "s2hk": "簡體 → 香港繁體",
+      "hk2s": "香港繁體 → 簡體",
+      "s2twp": "簡體 → 台灣正體",
+      "tw2sp": "台灣正體 → 簡體",
+      "t2tw": "繁體 → 台灣正體",
+      "tw2t": "台灣正體 → 繁體",
+      "t2hk": "繁體 → 香港繁體",
+      "hk2t": "香港繁體 → 繁體",
+      "jp2t": "日本新字體 → 繁體",
+      "t2jp": "繁體 → 日本新字體"
+    },
+    "enableOnlineTTMLLyric": {
+      "label": "啟用線上 TTML 歌詞",
+      "description": "從 AMLL TTML DB 取得歌詞，支援逐字、翻譯、音譯"
+    },
+    "amllDbServer": {
+      "label": "AMLL TTML DB 位址",
+      "description": "請確認位址正確，否則將導致歌詞取得失敗",
+      "placeholder": "留空則使用官方 API",
+      "warning": "若不清楚此處用途，請勿修改",
+      "hint": "留空則使用 AMLL 官方 API；填寫鏡像位址時需包含 %s",
+      "placeholders": "%s 為歌曲 ID（必填），%p 為平台目錄（選填）",
+      "docsHint": "更多資訊可前往",
+      "invalid": "請輸入正確的網址，需包含 %s"
+    },
+    "enableExcludeLyrics": {
+      "label": "啟用歌詞排除",
+      "description": "自動清理歌詞開頭與結尾的中繼資料行（如作詞、作曲、編曲、製作人等）"
+    },
+    "excludeLyricsRules": {
+      "label": "自訂規則",
+      "description": "在內建預設規則之外追加關鍵字與正規表示式",
+      "button": "管理",
+      "hint": "使用者規則會與內建規則合併使用",
+      "tabKeywords": "關鍵字",
+      "tabRegexes": "正規表示式",
+      "keywordHint": "中繼資料關鍵字過濾，比對冒號前的內容",
+      "keywordPlaceholder": "輸入關鍵字",
+      "regexHint": "支援 JavaScript 正規表示式，編譯時忽略大小寫",
+      "regexPlaceholder": "輸入正規表示式字串",
+      "add": "新增",
+      "remove": "移除",
+      "empty": "尚未設定任何規則",
+      "clear": "清空目前清單",
+      "duplicate": "已存在該規則",
+      "invalidRegex": "無效的正規表示式"
+    },
+    "hotkeys": {
+      "label": "快速鍵",
+      "description": "管理應用程式內與全域快速鍵",
+      "globalEnabled": "開啟全域快速鍵",
+      "globalEnabledHint": "應用程式未聚焦時也可觸發，可能與系統或其他應用程式衝突",
+      "colAction": "動作",
+      "colInApp": "應用程式內",
+      "colGlobal": "全域",
+      "unbound": "未綁定",
+      "recording": "請按下快速鍵",
+      "resetRow": "還原預設",
+      "resetAll": "全部還原預設",
+      "resetAllHint": "將每個動作的快速鍵還原為預設值",
+      "confirmResetTitle": "確認還原預設？",
+      "confirmResetDesc": "所有快速鍵將被重設，已自訂的綁定會被覆寫！",
+      "duplicateWith": "與「{action}」衝突",
+      "crossScopeWith": "與「{action}」的應用程式內綁定相同，會重複觸發",
+      "osOccupied": "該組合鍵已被系統或其他應用程式佔用",
+      "osDuplicate": "已被另一個全域快速鍵佔用",
+      "invalid": "組合鍵無效",
+      "groups": {
+        "player": "播放控制",
+        "window": "視窗",
+        "view": "檢視"
+      },
+      "actions": {
+        "togglePlay": "播放 / 暫停",
+        "next": "下一首",
+        "prev": "上一首",
+        "seekForward": "快轉 5 秒",
+        "seekBack": "倒轉 5 秒",
+        "volumeUp": "音量增加",
+        "volumeDown": "音量減小",
+        "cycleRepeat": "切換循環模式",
+        "toggleShuffle": "切換隨機播放",
+        "toggleDesktopLyric": "切換桌面歌詞",
+        "toggleDynamicIsland": "切換動態島",
+        "toggleTaskbarLyric": "切換工作列歌詞",
+        "openPlayer": "開啟播放介面",
+        "closePlayer": "關閉播放介面",
+        "togglePlaylist": "展開 / 收合播放清單",
+        "openSearch": "開啟搜尋",
+        "searchInPage": "頁面內搜尋",
+        "openSettings": "開啟設定"
+      }
+    },
+    "engine": {
+      "label": "歌詞渲染引擎",
+      "description": "選擇用於歌詞渲染與捲動的動效引擎"
+    },
+    "lyricEngine": {
+      "physics": "預設",
+      "amll": "AMLL"
+    },
+    "confirm": {
+      "highResourceTitle": "高佔用功能",
+      "enableTitle": "確認開啟",
+      "scrobbleRiskContent": "聽歌打卡功能目前仍處於測試階段，不保證上報記錄會計入有效聽歌次數，相關風險尚不明確\n開啟後可能觸發帳號風控等帳號安全問題，請充分了解潛在風險後謹慎開啟",
+      "highResourceContent": "開啟後可能明顯增加記憶體與 CPU 佔用，低配裝置上或出現卡頓。確定開啟嗎？",
+      "transitionHighResourceContent": "播放轉場為高佔用功能，請裝置效能較高的使用者使用\n該功能仍處於測試階段，部分歌曲的銜接效果目前可能比直接切歌更差\n開啟後將同時開啟歌曲預載、歌曲快取和串流快取，會增加記憶體、CPU、網路流量和磁碟佔用。確定開啟嗎？",
+      "restartRequiredTitle": "需要重新啟動應用程式",
+      "restartRequiredContent": "此設定需要重新啟動應用程式後生效。確定儲存並立即重新啟動嗎？",
+      "testChannelTitle": "切換到測試通道",
+      "testChannelContent": "Beta 與 Nightly 通道會提前收到測試版本，其中 Nightly 版本可能非常不穩定。確定切換嗎？",
+      "kugouLoginVersionTitle": "切換 KG 登入版本",
+      "kugouLoginVersionContent": "切換後目前登入憑證與新版本不相符，需登出並重新掃碼，否則會員權益與高音質解析會失效。確定切換嗎？",
+      "exclusiveModeTitle": "切換到獨佔模式",
+      "exclusiveModeContent": "獨佔模式繞過系統混音器，優先使用音源取樣率與位元深度，適合外接 DAC / Hi-Fi 裝置。播放器的音量、等化器等處理仍然生效，不保證逐位元無損輸出。獨佔期間其他應用程式可能無法播放聲音；獨佔不可用時會嘗試共享模式，若裝置被其他應用程式獨佔，共享模式也可能無法播放。確定切換嗎？",
+      "preloadCacheTitle": "開啟預載所需的快取？",
+      "preloadCacheContent": "歌曲預載需要快取下一首音訊。繼續將同時開啟歌曲快取和串流快取，可能增加網路流量和磁碟佔用",
+      "disableSongCacheTitle": "關閉歌曲快取？",
+      "disableSongCacheContent": "預載下一首歌曲與交叉轉場依賴歌曲快取，關閉後會一併停用"
+    },
+    "useAMSpring": {
+      "label": "彈簧動畫偵錯開關",
+      "description": "為 applemusic-like-lyrics 啟用物理彈性回彈與焦點行縮放效果"
+    },
+    "amllVerticalSpringMass": {
+      "label": "垂直回彈質量",
+      "description": "垂直彈性捲動的慣性質量。質量越大，回彈慣性越大"
+    },
+    "amllVerticalSpringDamping": {
+      "label": "垂直回彈阻尼",
+      "description": "垂直彈性捲動的阻尼阻力。阻力越大，回彈振幅越小且越快靜止"
+    },
+    "amllVerticalSpringStiffness": {
+      "label": "垂直回彈剛度",
+      "description": "垂直彈性捲動的彈簧剛度。剛度越大，拉力越強，回彈速度越快"
+    },
+    "amllVerticalSpringSoft": {
+      "label": "垂直強制軟彈簧",
+      "description": "啟用後將強制使用較軟的垂直捲動彈簧動效"
+    },
+    "amllScaleSpringMass": {
+      "label": "縮放回彈質量",
+      "description": "焦點行縮放動畫的質量。值越大，縮放回彈的慣性越大"
+    },
+    "amllScaleSpringDamping": {
+      "label": "縮放回彈阻尼",
+      "description": "焦點行縮放動畫的阻尼阻力。值越大，縮放震盪越少且越快靜止"
+    },
+    "amllScaleSpringStiffness": {
+      "label": "縮放回彈剛度",
+      "description": "焦點行縮放動畫的彈簧剛度。值越大，縮放回彈越迅速"
+    },
+    "amllScaleSpringSoft": {
+      "label": "縮放強制軟彈簧",
+      "description": "啟用後將強制使用較軟的焦點行縮放彈簧動效"
+    },
+    "amllCleanUnintentionalOverlaps": {
+      "label": "清洗時間重疊",
+      "description": "自動截斷兩行之間非刻意的微小時間重疊，避免多行同時高亮"
+    },
+    "amllTryAdvanceStartTime": {
+      "label": "提前入場動畫",
+      "description": "嘗試讓歌詞入場動畫提前開始（最多 1 秒），使轉場更加平滑"
+    },
+    "amllSyncMainAndBackgroundLines": {
+      "label": "同步背景人聲時間",
+      "description": "自動同步主歌詞與背景人聲的時間軸"
+    },
+    "amllNormalizeSpaces": {
+      "label": "正規化空格",
+      "description": "將歌詞文字中的多個連續空格合併為單個空格"
+    },
+    "amllResetLineTimestamps": {
+      "label": "重設行時間戳",
+      "description": "將行級時間戳強制重設為字級時間戳範圍"
+    },
+    "autoCenterCover": {
+      "label": "自動置中封面",
+      "description": "無歌詞時自動置中封面並隱藏歌詞區域"
+    },
+    "adaptiveFontSize": {
+      "label": "自適應字級",
+      "description": "歌詞字級隨視窗高度調整"
+    },
+    "fontSize": {
+      "label": "歌詞字級",
+      "description": "主行文字大小"
+    },
+    "translationFontSizeFollowMain": {
+      "label": "副行字級跟隨主行",
+      "description": "副行字級為主行的一半"
+    },
+    "translationFontSize": {
+      "label": "翻譯/音譯字級",
+      "description": "關閉跟隨主行後生效"
+    },
+    "fontWeight": {
+      "label": "歌詞字重",
+      "description": "歌詞文字粗細"
+    },
+    "lyricBlendMode": {
+      "label": "歌詞混合模式",
+      "description": "控制歌詞與背景的混合方式",
+      "normal": "Normal",
+      "screen": "Screen",
+      "plusLighter": "Plus Lighter"
+    },
+    "followCoverColor": {
+      "label": "跟隨封面顏色",
+      "description": "歌詞顏色跟隨目前封面主色調"
+    },
+    "motionCover": {
+      "label": "動態封面",
+      "description": "在全螢幕播放器中播放專輯動態封面",
+      "off": "關閉",
+      "ncm": "僅 NCM",
+      "am": "僅 AM",
+      "amFirst": "AM 優先"
+    },
+    "autoImmersive": {
+      "label": "自動沉浸模式",
+      "description": "滑鼠靜止或離開視窗時，自動隱藏全螢幕播放器頂/底欄與滑鼠"
+    },
+    "keepScreenAwake": {
+      "label": "播放時保持螢幕常亮",
+      "description": "僅在播放頁展開時生效"
+    },
+    "showTranslation": {
+      "label": "顯示翻譯",
+      "description": "顯示歌詞的翻譯文字"
+    },
+    "showRuby": {
+      "label": "顯示詞內注音",
+      "description": "顯示歌詞中漢字詞語的假名或拼音注音"
+    },
+    "showRomanization": {
+      "label": "顯示逐行音譯",
+      "description": "顯示歌詞行的音譯文字"
+    },
+    "showWordRomanization": {
+      "label": "顯示逐詞音譯",
+      "description": "在逐字歌詞中，顯示每個字詞的音譯文字"
+    },
+    "enableScale": {
+      "label": "歌詞縮放",
+      "description": "聚焦播放行，非啟動行輕微縮小"
+    },
+    "enableBalancedWrap": {
+      "label": "智慧換行",
+      "description": "超長歌詞行折成長度相近的幾行，優先於標點、空格處斷開"
+    },
+    "lyricAlignment": {
+      "label": "歌詞水平對齊",
+      "description": "自動按演唱聲部分左右顯示，也可統一靠左、置中或靠右",
+      "auto": "自動",
+      "left": "靠左",
+      "center": "置中",
+      "right": "靠右"
+    },
+    "bgAlwaysBelow": {
+      "label": "背景歌詞置於下方",
+      "description": "始終將背景和聲歌詞顯示在主歌詞行下方"
+    },
+    "autoGenerateWordByWord": {
+      "label": "自動產生逐字效果",
+      "description": "為非逐字歌詞產生逐字效果"
+    },
+    "enableWordHighlight": {
+      "label": "逐字高亮",
+      "description": "逐字顯示歌詞高亮進度"
+    },
+    "enableFloatAnimation": {
+      "label": "逐字上浮",
+      "description": "播放到的文字向上微浮"
+    },
+    "enableEmphasizeEffect": {
+      "label": "強調效果",
+      "description": "長音節文字顯示縮放和輝光動畫"
+    },
+    "enableBlur": {
+      "label": "逐行模糊",
+      "description": "遠離目前行的歌詞逐漸模糊"
+    },
+    "hidePassedLines": {
+      "label": "隱藏已播放行",
+      "description": "播放過的歌詞行自動隱藏"
+    },
+    "springPreset": {
+      "label": "彈簧預設",
+      "description": "歌詞捲動動畫的彈簧物理參數預設",
+      "default": "預設",
+      "smooth": "更平滑",
+      "responsive": "快速跟手",
+      "jello": "果凍感",
+      "heavy": "厚重緩慢",
+      "noBounce": "無彈跳",
+      "custom": "自訂"
+    },
+    "springMass": {
+      "label": "質量",
+      "description": "值越大運動越遲鈍，慣性越大"
+    },
+    "springDamping": {
+      "label": "阻尼",
+      "description": "值越大振盪衰減越快，運動越平滑"
+    },
+    "springStiffness": {
+      "label": "剛度",
+      "description": "值越大彈簧回彈越快，頻率越高"
+    },
+    "alignPosition": {
+      "label": "對齊位置",
+      "description": "目前行在歌詞區域中的垂直位置（0 = 頂部，1 = 底部）"
+    },
+    "wordFadeWidth": {
+      "label": "漸層寬度",
+      "description": "逐字高亮遮罩的漸層寬度比例"
+    },
+    "inactiveAlpha": {
+      "label": "非啟動行透明度",
+      "description": "非目前行的基礎透明度，同時影響翻譯和音譯的透明度"
+    },
+    "desktopLyricEnabled": {
+      "label": "開啟桌面歌詞",
+      "description": "在桌面顯示一個獨立的歌詞懸浮視窗"
+    },
+    "desktopLyricFontSize": {
+      "label": "字級",
+      "description": "桌面歌詞的文字大小（像素）"
+    },
+    "desktopLyricFontWeight": {
+      "label": "字重",
+      "description": "桌面歌詞的文字粗細"
+    },
+    "desktopLyricShowTranslation": {
+      "label": "顯示翻譯",
+      "description": "在桌面歌詞中顯示翻譯文字"
+    },
+    "desktopLyricDoubleLine": {
+      "label": "雙行顯示",
+      "description": "同時顯示目前行與下一行"
+    },
+    "desktopLyricOpacity": {
+      "label": "不透明度",
+      "description": "調整懸浮歌詞整體的不透明度"
+    },
+    "desktopLyricMaxWidth": {
+      "label": "最大寬度",
+      "description": "橫排懸浮歌詞的寬度上限，0 為不限制；超出上限後隨演唱橫向捲動"
+    },
+    "desktopLyricMaxHeight": {
+      "label": "最大高度",
+      "description": "直排懸浮歌詞的高度上限，0 為不限制；超出上限後隨演唱縱向捲動"
+    },
+    "desktopLyricOverlay": {
+      "lock": "鎖定",
+      "close": "關閉",
+      "permissionRequired": "請先允許「顯示在其他應用程式上層」權限",
+      "orientation": "切換直排/橫排",
+      "locked": "已鎖定，在 App 內解鎖",
+      "windowRejected": "系統拒絕顯示懸浮視窗，請在系統設定允許本應用程式「顯示在其他應用程式上層」"
+    },
+    "desktopLyricOrientation": {
+      "label": "排列方向",
+      "description": "切換桌面歌詞橫排或直排顯示",
+      "horizontal": "橫排",
+      "vertical": "直排"
+    },
+    "desktopLyricAlign": {
+      "label": "對齊方式",
+      "description": "歌詞文字的水平對齊",
+      "left": "置左",
+      "center": "置中",
+      "right": "置右",
+      "justify": "左右對齊"
+    },
+    "desktopLyricWordByWord": {
+      "label": "逐字高亮",
+      "description": "按單詞進度逐字渲染高亮"
+    },
+    "desktopLyricPlayedColor": {
+      "label": "已播放顏色",
+      "description": "已播放的歌詞文字顏色"
+    },
+    "desktopLyricUnplayedColor": {
+      "label": "未播放顏色",
+      "description": "未播放的歌詞文字顏色"
+    },
+    "desktopLyricStrokeColor": {
+      "label": "描邊顏色",
+      "description": "歌詞文字的描邊顏色，透明則視為關閉描邊"
+    },
+    "desktopLyricBackgroundMask": {
+      "label": "文字背景遮罩",
+      "description": "為每行歌詞文字加上半透明背景色塊，提升弱對比下的可讀性"
+    },
+    "desktopLyricBackgroundMaskColor": {
+      "label": "遮罩顏色",
+      "description": "文字背景遮罩的顏色與透明度"
+    },
+    "desktopLyricAlwaysShowSongInfo": {
+      "label": "常駐顯示歌曲資訊",
+      "description": "始終顯示歌曲名與演出者，關閉後僅懸停時顯示"
+    },
+    "desktopLyricAnimation": {
+      "label": "切換動畫",
+      "description": "歌詞行切換時的滑入 / 滑出轉場動畫"
+    },
+    "desktopLyricLimitBounds": {
+      "label": "限制在螢幕內",
+      "description": "拖曳時把視窗邊界限制在目前螢幕的工作區範圍內"
+    },
+    "desktopLyricAlwaysOnTop": {
+      "label": "視窗置頂",
+      "description": "桌面歌詞視窗始終保持在最前"
+    },
+    "desktopLyricLocked": {
+      "label": "鎖定視窗",
+      "description": "鎖定後點擊會穿透到下層視窗，無法拖曳；在本頁關閉此開關即可解鎖"
+    },
+    "desktopLyricUseCSSDrag": {
+      "label": "使用 CSS 拖曳",
+      "description": "使用 CSS -webkit-app-region 拖曳，在 Wayland 環境建議啟用"
+    },
+    "dynamicIslandEnabled": {
+      "label": "開啟靈動島",
+      "description": "在螢幕頂部顯示一個簡潔的懸浮歌詞視窗，可拖曳至任意位置"
+    },
+    "dynamicIslandScale": {
+      "label": "縮放比例",
+      "description": "視窗高度與字級同步縮放，100% 為預設大小"
+    },
+    "dynamicIslandFontWeight": {
+      "label": "字重",
+      "description": "靈動島歌詞的文字粗細"
+    },
+    "dynamicIslandWordByWord": {
+      "label": "逐字高亮",
+      "description": "按單詞進度逐字渲染高亮"
+    },
+    "dynamicIslandTransition": {
+      "label": "切換動畫",
+      "description": "選擇靈動島寬度與歌詞行的切換方式",
+      "bounce": "靈動回彈",
+      "smooth": "平滑轉場"
+    },
+    "dynamicIslandDoubleLine": {
+      "label": "總是顯示雙行",
+      "description": "即使沒有翻譯可用也保持雙行版面"
+    },
+    "dynamicIslandShowTranslation": {
+      "label": "顯示翻譯",
+      "description": "有翻譯的句子在副行顯示翻譯"
+    },
+    "dynamicIslandPlayedColor": {
+      "label": "已播放顏色",
+      "description": "目前已唱到部分的文字顏色"
+    },
+    "dynamicIslandUnplayedColor": {
+      "label": "未播放顏色",
+      "description": "尚未唱到部分及演出者名的文字顏色"
+    },
+    "dynamicIslandBackgroundColor": {
+      "label": "背景顏色",
+      "description": "視窗背板的顏色與透明度"
+    },
+    "dynamicIslandAlwaysOnTop": {
+      "label": "視窗置頂",
+      "description": "靈動島視窗始終保持在最前"
+    },
+    "dynamicIslandNotchFusion": {
+      "label": "瀏海融合",
+      "description": "在 MacBook 瀏海螢幕上讓靈動島從實體瀏海向下擴展"
+    },
+    "dynamicIslandSnapCentered": {
+      "label": "吸附時置中",
+      "description": "關閉後吸附到頂部時保留拖曳到的水平位置"
+    },
+    "dynamicIslandNonOcclusive": {
+      "label": "非遮擋模式",
+      "description": "滑鼠穿透視窗，懸停時隱藏內容"
+    },
+    "dynamicIslandUseCSSDrag": {
+      "label": "使用 CSS 拖曳",
+      "description": "使用 CSS -webkit-app-region 拖曳，在 Wayland 環境建議啟用"
+    },
+    "taskbarLyricEnabled": {
+      "label": "開啟工作列歌詞",
+      "description": "將歌詞嵌入 Windows 工作列中顯示"
+    },
+    "taskbarLyricPosition": {
+      "label": "顯示位置",
+      "description": "歌詞在工作列中的位置，自動模式下依工作列對齊方式選擇",
+      "auto": "自動",
+      "left": "左側",
+      "right": "右側"
+    },
+    "taskbarLyricAutoMaxWidth": {
+      "label": "自動寬度",
+      "description": "自動使用工作列可用區域作為最大寬度；關閉後手動設定最大寬度"
+    },
+    "taskbarLyricAutoAdjustOccupiedSpace": {
+      "label": "依內容收縮視窗",
+      "description": "在自動寬度範圍內，依目前主行和懸浮控制項縮小實際佔用空間"
+    },
+    "taskbarLyricMaxWidth": {
+      "label": "最大寬度",
+      "description": "超出可用空間時仍以可用空間為準，避免擠佔"
+    },
+    "taskbarLyricLeftMargin": {
+      "label": "左邊距",
+      "description": "歌詞與可用空間左側的間距，用於避開工作列上的其他元件"
+    },
+    "taskbarLyricRightMargin": {
+      "label": "右邊距",
+      "description": "歌詞與可用空間右側的間距，用於避開工作列上的其他元件"
+    },
+    "taskbarLyricColorMode": {
+      "label": "配色模式",
+      "description": "工作列歌詞的文字與背景配色",
+      "taskbar": "跟隨工作列",
+      "taskbarInverse": "跟隨工作列（反向）",
+      "light": "淺色",
+      "dark": "深色"
+    },
+    "taskbarLyricShowBackground": {
+      "label": "顯示背景",
+      "description": "取得焦點時顯示半透明背景，增強歌詞與工作列的區分"
+    },
+    "taskbarLyricFontSize": {
+      "label": "字級",
+      "description": "工作列歌詞的文字大小（像素）"
+    },
+    "taskbarLyricFontWeight": {
+      "label": "字重",
+      "description": "工作列歌詞的文字粗細"
+    },
+    "taskbarLyricShowCover": {
+      "label": "顯示封面",
+      "description": "在歌詞旁顯示目前曲目的封面縮圖"
+    },
+    "taskbarLyricDoubleLine": {
+      "label": "雙行顯示",
+      "description": "同時顯示目前歌詞與翻譯或下一行"
+    },
+    "taskbarLyricShowTranslation": {
+      "label": "顯示翻譯",
+      "description": "雙行模式下優先顯示翻譯，無翻譯時回退到下一行"
+    },
+    "taskbarLyricWordByWord": {
+      "label": "逐字高亮",
+      "description": "依單字進度逐字渲染高亮"
+    },
+    "playerBgType": {
+      "label": "背景樣式",
+      "description": "全螢幕播放器的背景類型",
+      "blur": "模糊",
+      "solid": "純色",
+      "animation": "流體"
+    },
+    "playerBgRenderer": {
+      "label": "渲染引擎",
+      "description": "選擇流體背景渲染引擎",
+      "mesh": "網格漸變渲染器",
+      "isolation": "Isolation 渲染器",
+      "titanium": "Titanium 流沙渲染器"
+    },
+    "playerBgFlowSpeed": {
+      "label": "流動速度",
+      "description": "流體背景的動畫流動速度"
+    },
+    "playerBgRenderScale": {
+      "label": "渲染縮放",
+      "description": "適當提高可減少分界線鋸齒、畫面更細膩，但會增加顯示卡負擔"
+    },
+    "playerBgFps": {
+      "label": "動畫影格率",
+      "description": "流體背景的渲染影格率，越高越流暢但更耗效能"
+    },
+    "playerBgFreezeOnPause": {
+      "label": "暫停時凍結",
+      "description": "暫停播放時同時停止流體背景動畫"
+    },
+    "playerBgBeat": {
+      "label": "背景跳動",
+      "description": "使流體背景隨音樂低頻節拍產生脈動效果"
+    },
+    "playerBgTitaniumPaletteAlgorithm": {
+      "label": "取色演算法",
+      "auto": "自動擇優（K-Means / 八叉樹）",
+      "kmeans": "K-Means",
+      "octtree": "八叉樹"
+    },
+    "playerBgTitaniumGrain": {
+      "label": "顆粒強度"
+    },
+    "playerBgTitaniumSparkle": {
+      "label": "閃粉強度"
+    },
+    "playerBgTitaniumSheen": {
+      "label": "金屬高光"
+    },
+    "playerBgTitaniumMetalness": {
+      "label": "金屬化"
+    },
+    "playerBgTitaniumCrestShiftMs": {
+      "label": "鋒線遷移時長",
+      "description": "換封面時鋒線遷移的時長（毫秒）"
+    },
+    "playerBgTitaniumDithering": {
+      "label": "抖動",
+      "description": "疊加極弱雜訊消除顆粒產生的色帶"
+    },
+    "playerLayout": {
+      "label": "播放器版面",
+      "description": "全螢幕播放器的整體版面",
+      "classic": "經典預設",
+      "fullCover": "全螢幕封面",
+      "fullLyric": "全螢幕歌詞",
+      "apple": "AM 風格"
+    },
+    "coverLyricRatio": {
+      "label": "封面/歌詞佔比",
+      "description": "經典版面下封面與歌詞區域的寬度比例"
+    },
+    "themeMode": {
+      "label": "主題模式",
+      "description": "應用程式的主題色彩",
+      "light": "淺色模式",
+      "dark": "深色模式",
+      "system": "跟隨系統"
+    },
+    "themeSource": {
+      "label": "主題色來源",
+      "description": "主題色的取得方式",
+      "default": "預設主題色",
+      "custom": "自訂主色",
+      "cover": "跟隨封面 / 背景",
+      "solid": "無主題色"
+    },
+    "customColor": {
+      "label": "自訂主題色",
+      "description": "自訂來源使用的主色"
+    },
+    "globalTint": {
+      "label": "全域著色",
+      "description": "將主題色套用到全域介面"
+    },
+    "appearanceStyle": {
+      "label": "外觀風格",
+      "description": "應用程式主背景的呈現方式",
+      "solid": "純色背景",
+      "image": "自訂圖片"
+    },
+    "backgroundImage": {
+      "label": "背景圖片",
+      "description": "選擇本機圖片作為應用程式背景",
+      "select": "選擇圖片",
+      "replace": "更換圖片",
+      "clear": "清除"
+    },
+    "backgroundBlur": {
+      "label": "背景模糊",
+      "description": "對背景圖片套用高斯模糊"
+    },
+    "backgroundDim": {
+      "label": "遮罩濃度",
+      "description": "疊加的黑色遮罩透明度，越高前景越易讀"
+    },
+    "backgroundScale": {
+      "label": "縮放大小",
+      "description": "背景圖的縮放倍數"
+    },
+    "layoutMode": {
+      "label": "版面模式",
+      "description": "應用程式的整體版面配置",
+      "default": "經典版面",
+      "sidebarFull": "沉浸側欄",
+      "floating": "靈動懸浮"
+    },
+    "songListStyle": {
+      "label": "歌曲列表樣式",
+      "description": "設定歌曲列表的展示密度",
+      "comfortable": "舒適",
+      "compact": "緊湊"
+    },
+    "routeTransition": {
+      "label": "頁面切換",
+      "description": "切換頁面時的轉場動畫效果",
+      "none": "無",
+      "fade": "淡入淡出",
+      "slide": "滑動",
+      "zoom": "縮放"
+    },
+    "reduceMotion": {
+      "label": "減弱動畫",
+      "description": "減少介面動態效果，降低效能消耗"
+    },
+    "seamlessTransition": {
+      "label": "共享元素轉場",
+      "description": "支援兩個頁面之間的元素無縫轉場"
+    },
+    "sidebarCollapsed": {
+      "label": "摺疊側邊欄",
+      "description": "將側邊欄摺疊為圖示模式"
+    },
+    "sidebarPlaylistCover": {
+      "label": "播放清單顯示封面",
+      "description": "側邊欄的播放清單項目以播放清單封面取代預設圖示"
+    },
+    "sidebarCustomize": {
+      "label": "自訂側邊欄",
+      "description": "調整側邊欄導覽項目的分組、順序與顯示",
+      "hint": "拖曳握把調整順序與分組，點擊眼睛切換顯示",
+      "nav": "導覽項目",
+      "groups": "播放清單分組",
+      "group": "分組 {n}",
+      "addGroup": "新增分組",
+      "emptyGroup": "拖曳導覽項目到此處",
+      "noPlaylists": "尚無播放清單",
+      "keepEmptyDivider": "空分組保留分隔線",
+      "nameWithDivider": "分組名稱與分隔線疊加顯示",
+      "showName": "在側欄顯示分組名稱",
+      "confirmResetTitle": "確認恢復預設？",
+      "confirmResetDesc": "分組、命名、排序與顯示狀態都將重設為預設！",
+      "featureDisabled": "功能未開啟"
+    },
+    "showQualitySwitch": {
+      "label": "顯示快速音質切換",
+      "description": "在播放列顯示線上音質標籤，可點擊快速切換音質"
+    },
+    "fontConfig": {
+      "label": "字型設定",
+      "description": "統一設定應用程式、歌詞和外部歌詞視窗的字型",
+      "title": "字型設定",
+      "loading": "正在載入系統字型",
+      "placeholder": "輸入字型名稱",
+      "useSystem": "系統預設",
+      "useGlobal": "跟隨全域",
+      "useLyric": "跟隨歌詞",
+      "modeLabel": "設定方式",
+      "modeHint": "下方所有欄位統一使用該方式",
+      "modeSelect": "手動選擇",
+      "modeCustom": "自訂字型",
+      "resetRow": "恢復預設",
+      "fieldLabel": "{name}字型",
+      "groups": {
+        "general": "一般字型",
+        "appLyric": "歌詞字型",
+        "externalLyric": "外部歌詞字型"
+      },
+      "fields": {
+        "global": "全域",
+        "lyric": "歌詞",
+        "lyricChinese": "中文歌詞",
+        "lyricJapanese": "日文歌詞",
+        "lyricKorean": "韓文歌詞",
+        "lyricLatin": "英文 / 拉丁文字歌詞",
+        "desktopLyric": "桌面歌詞",
+        "dynamicIsland": "靈動島歌詞",
+        "taskbarLyric": "工作列歌詞"
+      }
+    },
+    "systemMediaControls": {
+      "label": "系統媒體控制",
+      "description": "在系統媒體控制中顯示目前播放資訊"
+    },
+    "discordEnabled": {
+      "label": "Discord 狀態",
+      "description": "在 Discord 中顯示目前播放狀態"
+    },
+    "discordShowWhenPaused": {
+      "label": "暫停時顯示",
+      "description": "暫停播放時仍顯示 Discord 狀態"
+    },
+    "discordDisplayMode": {
+      "label": "簡略狀態顯示",
+      "description": "不開啟詳細資訊面板時，在使用者名稱下方顯示的小字",
+      "name": "應用程式名稱",
+      "details": "歌曲名稱",
+      "state": "歌手名稱"
+    },
+    "lastfmEnabled": {
+      "label": "Last.fm",
+      "description": "連線 Last.fm 帳號，記錄播放並同步喜歡"
+    },
+    "lastfmScrobble": {
+      "label": "記錄播放（Scrobble）",
+      "description": "播放一段時間後自動記錄到 Last.fm"
+    },
+    "lastfmNowPlaying": {
+      "label": "正在播放",
+      "description": "向 Last.fm 同步目前正在播放的歌曲"
+    },
+    "lastfmLoveSync": {
+      "label": "同步喜歡",
+      "description": "點擊喜歡時同步為 Last.fm 的 Love / Unlove"
+    },
+    "lastfmAccount": {
+      "label": "Last.fm 帳號"
+    },
+    "lastfm": {
+      "connect": "連線帳號",
+      "connecting": "請在瀏覽器中完成授權…",
+      "cancel": "取消",
+      "disconnect": "中斷連線",
+      "connectedAs": "已連線：{name}",
+      "notConnected": "尚未連線 Last.fm 帳號",
+      "connectHint": "點擊連線後將在瀏覽器中開啟授權頁面",
+      "toast": {
+        "connected": "已連線到 Last.fm：{name}",
+        "timeout": "授權逾時，請重試",
+        "canceled": "已取消授權",
+        "failed": "連線失敗，請重試",
+        "disconnected": "已中斷 Last.fm 連線"
+      }
+    },
+    "qmAccount": {
+      "label": "QQ 音樂帳號"
+    },
+    "kgAccount": {
+      "label": "酷狗音樂帳號"
+    },
+    "platformLogin": {
+      "title": "登入 {name} 帳號",
+      "desc": "登入後可取得對應平台的播放位址",
+      "platform": {
+        "qqmusic": "QQ 音樂",
+        "kugou": "酷狗音樂"
+      },
+      "loginWeb": "網頁登入",
+      "loginQr": "掃碼登入",
+      "loginQrQQ": "QQ 掃碼登入",
+      "loginQrWX": "微信掃碼登入",
+      "qrTitle": "掃碼登入",
+      "manualCookie": "Cookie 登入",
+      "logout": "登出",
+      "logoutTitle": "登出 {name}",
+      "logoutConfirm": "確定要登出目前的 {name} 帳號（{user}）嗎？",
+      "cookieTitle": "設定 {name} Cookie",
+      "cookiePlaceholder": "請輸入 Cookie",
+      "toast": {
+        "loginSuccess": "{name} 登入成功：{user}",
+        "loginFailed": "{name} 登入失敗，請重試",
+        "logoutDone": "已登出 {name}",
+        "cookieSuccess": "{name} Cookie 設定成功",
+        "cookieInvalid": "Cookie 無效，請檢查後重試"
+      }
+    },
+    "rememberWindowState": {
+      "label": "記住視窗狀態",
+      "description": "下次啟動時還原視窗的大小、位置與最大化狀態"
+    },
+    "borderlessWindow": {
+      "label": "開啟無邊框視窗",
+      "description": "關閉後使用系統原生視窗邊框與標題列"
+    },
+    "autoCheckUpdate": {
+      "label": "自動檢查更新",
+      "description": "啟動後及定時在背景檢查新版本"
+    },
+    "updateChannel": {
+      "label": "更新通道",
+      "description": "選擇接收更新的通道，切換通道不會自動降級",
+      "stable": "正式版",
+      "beta": "Beta 預覽版",
+      "nightly": "Nightly 持續建置"
+    },
+    "updateMirror": {
+      "label": "下載加速位址",
+      "description": "預設關閉，開啟後檢查更新與安裝包下載都經第三方鏡像轉發，存在被竄改風險；建議優先從 GitHub Release 直接下載",
+      "hint": "依序嘗試，全部失敗後回退到 GitHub 原始位址；檢查更新同樣會使用這些位址",
+      "placeholder": "https://ghfast.top/",
+      "add": "新增",
+      "empty": "未設定加速位址，將直連 GitHub",
+      "restore": "恢復預設",
+      "button": "設定加速位址",
+      "enableLabel": "啟用加速下載",
+      "disabledHint": "未啟用時，安裝檔直接從 GitHub 下載",
+      "riskTitle": "加速下載存在風險",
+      "riskContent": "鏡像由第三方轉送，無法驗證安裝檔是否被替換，可能被植入惡意程式碼。建議保持關閉，優先從 GitHub Release 直接下載；僅在 GitHub 無法直連時臨時開啟",
+      "riskAccept": "我已知曉"
+    },
+    "showPerformanceMonitor": {
+      "label": "效能監視器",
+      "description": "懸浮顯示 FPS / 影格時間 / 記憶體用量，點擊切換指標"
+    },
+    "taskbarProgress": {
+      "label": "工作列播放進度",
+      "description": "在工作列圖示上顯示目前播放進度"
+    },
+    "taskbarThumbnailCover": {
+      "label": "工作列封面預覽",
+      "description": "將滑鼠游標停留在工作列時以專輯封面作為視窗預覽，關閉則顯示系統預設的即時視窗"
+    },
+    "networkProxyProtocol": {
+      "label": "網路代理",
+      "description": "為線上請求設定手動代理",
+      "off": "關閉代理",
+      "http": "HTTP 代理",
+      "https": "HTTPS 代理",
+      "socks5": "SOCKS5 代理"
+    },
+    "networkProxyHost": {
+      "label": "代理伺服器位址",
+      "description": "填寫代理伺服器位址，例如 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "networkProxyPort": {
+      "label": "代理伺服器連接埠",
+      "description": "填寫代理伺服器連接埠，例如 7890"
+    },
+    "networkProxyTest": {
+      "label": "測試代理",
+      "description": "測試代理設定是否可以正常連通",
+      "success": "此代理可正常使用",
+      "failed": "代理測試失敗，請檢查設定"
+    },
+    "neteaseRealIp": {
+      "label": "使用真實 IP 位址",
+      "description": "在海外或部分地區可能會受到限制，可開啟此處嘗試解決"
+    },
+    "kugouLoginVersion": {
+      "label": "KG 登入版本",
+      "description": "切換後需重新掃碼登入",
+      "standard": "標準版",
+      "concept": "概念版"
+    },
+    "neteaseScrobbleEnabled": {
+      "label": "啟用聽歌打卡",
+      "description": "依實際收聽時長同步 NCM 播放記錄"
+    },
+    "neteaseScrobbleMode": {
+      "label": "NCM 聽歌打卡方式",
+      "description": "選擇同步播放記錄時使用的回報協定",
+      "legacy": "網頁日誌介面",
+      "ncbl": "NCBL 加密介面"
+    },
+    "orpheusProtocol": {
+      "label": "透過 Orpheus 協定喚起本應用程式",
+      "description": "該協定通常用於官方網頁端喚起官方用戶端，啟用後可能導致官方用戶端無法被喚起"
+    },
+    "streamingServerList": {
+      "label": "媒體來源管理"
+    },
+    "streamingEnabled": {
+      "label": "啟用串流",
+      "description": "關閉後將隱藏側邊欄的媒體來源入口"
+    },
+    "externalApiEnabled": {
+      "label": "允許外部控制",
+      "description": "允許外部應用程式透過 API 控制播放器"
+    },
+    "externalApiWs": {
+      "label": "啟用 WebSocket",
+      "description": "外部應用程式可訂閱播放事件並傳送控制指令"
+    },
+    "externalApiAllowLan": {
+      "label": "允許區域網路存取",
+      "description": "開啟後區域網路內的其他裝置可透過本機 IP 存取，關閉時僅本機可存取"
+    },
+    "externalApiPort": {
+      "label": "監聽連接埠",
+      "description": "外部 API 服務監聽的連接埠（1024–65535）"
+    },
+    "externalApi": {
+      "restart": "重新啟動服務",
+      "restarted": "服務已重新啟動",
+      "portInUse": "連接埠 {port} 已被佔用，請換一個",
+      "running": "服務執行中",
+      "stopped": "服務未執行"
+    },
+    "mcpEnabled": {
+      "label": "啟用 MCP 服務",
+      "description": "啟用本機 MCP 服務，讓 AI Agent 接入應用程式生態，依需求擴充能力"
+    },
+    "aiModelConfig": {
+      "label": "AI 模型",
+      "description": "設定應用程式使用的 AI 模型"
+    },
+    "aiModel": {
+      "hint": "AI 模型設定",
+      "hintDetail": "可為專案中的部分 AI 功能提供支援",
+      "add": "新增模型",
+      "editModel": "編輯模型",
+      "empty": "尚未設定 AI 模型",
+      "emptyHint": "新增一個 AI 模型設定以供應用程式使用",
+      "protocol": "介面協定",
+      "name": "設定名稱",
+      "namePlaceholder": "例如：OpenAI",
+      "baseUrl": "API 位址",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "輸入 API Key",
+      "apiKeySavedPlaceholder": "已儲存，留空則維持不變",
+      "model": "模型 ID",
+      "added": "模型已新增",
+      "updated": "模型已更新",
+      "removed": "模型已刪除",
+      "activated": "已切換啟用模型",
+      "deleteConfirmTitle": "刪除 AI 模型？",
+      "deleteConfirm": "確定刪除「{name}」嗎？儲存的 API Key 也會一併移除。",
+      "errors": {
+        "nameEmpty": "請填寫設定名稱",
+        "urlInvalid": "請輸入以 http:// 或 https:// 開頭的 API 位址",
+        "modelEmpty": "請填寫模型 ID",
+        "apiKeyEmpty": "請填寫 API Key"
+      }
+    },
+    "mcpPort": {
+      "label": "監聽埠",
+      "description": "修改埠後需要點擊「重新啟動服務」才會生效（1024–65535）"
+    },
+    "mcpConfigDetails": {
+      "label": "MCP 設定詳情",
+      "description": "檢視並複製 AI Agent 連線所需的 MCP 設定"
+    },
+    "mcp": {
+      "restart": "重新啟動服務",
+      "restarted": "MCP 服務已重新啟動",
+      "portInUse": "埠 {port} 已被占用，請換一個",
+      "running": "MCP 服務執行中",
+      "stopped": "MCP 服務未執行",
+      "detectHint": "偵測到以下 AI Agent 應用程式，支援的平台可一鍵寫入 MCP 設定",
+      "inject": "一鍵設定",
+      "notSupported": "暫不支援",
+      "injected": "已設定",
+      "injectSuccess": "設定成功"
+    },
+    "closeAction": {
+      "label": "關閉按鈕行為",
+      "description": "點擊標題列關閉按鈕時執行的動作",
+      "quit": "結束應用程式",
+      "hide": "最小化至系統匣"
+    },
+    "rememberCloseChoice": {
+      "label": "記住關閉選擇",
+      "description": "關閉此項後，每次點擊關閉都會彈出視窗詢問"
+    },
+    "closeDialog": {
+      "title": "關閉視窗",
+      "description": "選擇本次關閉要執行的動作",
+      "remember": "記住我的選擇，不再詢問",
+      "quit": "結束應用程式",
+      "hide": "最小化至系統匣"
+    },
+    "storageManager": {
+      "label": "資料管理",
+      "description": "備份、還原、重設設定或清除全部資料"
+    },
+    "backup": {
+      "label": "備份設定",
+      "description": "將目前的設定項目匯出為備份檔案",
+      "button": "備份",
+      "exported": "備份已儲存",
+      "failed": "備份失敗"
+    },
+    "restore": {
+      "label": "還原設定",
+      "description": "從備份檔案匯入設定項目，將覆寫目前設定",
+      "button": "還原",
+      "confirmTitle": "還原設定並重新啟動？",
+      "confirmDesc": "將以備份檔案覆寫目前的設定項目，應用程式會立即重新啟動讓全部設定生效；本機音樂庫、播放清單與播放紀錄不受影響",
+      "invalid": "備份檔案無效",
+      "failed": "還原失敗"
+    },
+    "resetSettings": {
+      "label": "重設設定",
+      "description": "將全部設定項目還原為預設值，不影響播放清單與本機音樂庫",
+      "button": "重設",
+      "confirmTitle": "重設設定？",
+      "confirmDesc": "全部設定項目將還原為預設值，此操作無法復原",
+      "done": "設定已重設"
+    },
+    "resetAll": {
+      "label": "清除全部資料",
+      "description": "清空全部播放清單、登入狀態、快取並重設設定",
+      "button": "清除",
+      "confirmTitle": "清除全部資料？",
+      "confirmDesc": "將清空全部播放清單、登入狀態、快取並重設設定，此操作無法復原",
+      "done": "全部資料已清除"
+    },
+    "pluginImport": {
+      "label": "匯入外掛"
+    },
+    "pluginList": {
+      "label": "已安裝外掛"
+    },
+    "pluginMarket": {
+      "label": "外掛索引",
+      "description": "外掛市場的資料來源，可新增自建索引",
+      "hint": "多個索引會合併顯示，同一外掛依 id 去重，越前面的索引優先",
+      "button": "管理索引",
+      "enabledCount": "已啟用 {count} 個索引",
+      "builtin": "內建",
+      "namePlaceholder": "索引名稱",
+      "urlPlaceholder": "registry.json 的 https:// 位址",
+      "add": "新增",
+      "addHint": "位址需以 registry.json 結尾，新增後立即參與合併",
+      "invalid": "位址不正確或已存在",
+      "restore": "恢復預設"
+    },
+    "plugins": {
+      "securityWarningTitle": "安裝前請注意安全風險",
+      "securityWarning": "外掛為第三方程式碼，軟體已盡可能做好沙箱隔離，但仍無法完全杜絕風險，惡意外掛可能存取你的資料或執行危險操作。請僅安裝來自可信來源的外掛。",
+      "hint": "從本機或線上安裝",
+      "hintDetail": "透過外掛擴充軟體功能，詳見",
+      "docs": "外掛文件",
+      "importLocal": "本機匯入",
+      "importFromUrl": "線上匯入",
+      "importUrlTitle": "從 URL 匯入外掛",
+      "importUrlPlaceholder": "貼上 .js 指令碼的 https:// 連結",
+      "importUrlSubmit": "匯入",
+      "importUrlInvalid": "請輸入有效的 http 或 https 連結",
+      "market": "外掛商店",
+      "marketEntryTitle": "外掛商店",
+      "marketEntryDesc": "瀏覽並一鍵安裝社群音源與控制外掛",
+      "marketBack": "返回外掛管理",
+      "install": "安裝",
+      "installed": "已安裝",
+      "marketEmpty": "暫無外掛",
+      "marketError": "載入失敗",
+      "marketPartialError": "{count} 個索引讀取失敗，已顯示其餘索引的外掛",
+      "publishHint": "想分享你的外掛？",
+      "publishAction": "前往發布",
+      "importSuccess": "外掛匯入成功",
+      "openWithSuccess": "已從系統匯入外掛「{name}」",
+      "importFailed": "外掛匯入失敗",
+      "empty": "暫無已安裝的外掛",
+      "emptyHint": "從本機或線上匯入外掛以啟用擴充能力",
+      "tabAll": "全部",
+      "tabSource": "音源外掛",
+      "tabControl": "控制類",
+      "kind": {
+        "source": "音源外掛",
+        "control": "控制類",
+        "unknown": "其他外掛"
+      },
+      "kindTag": {
+        "source": "音源",
+        "control": "控制",
+        "unknown": "其他"
+      },
+      "emptySource": "暫無音源外掛",
+      "emptySourceHint": "音源外掛串接網易雲音樂、QQ 音樂、酷狗音樂等第三方介面，安裝後在搜尋頁選擇對應平台即可使用",
+      "emptyControl": "暫無控制類外掛",
+      "emptyControlHint": "控制類外掛會改變播放器行為，例如回應播放事件、反向控制與新增歌曲選單",
+      "installWarning": "外掛已安裝，但載入失敗：{reason}",
+      "uninstall": "解除安裝",
+      "configSubtitle": "外掛設定",
+      "uninstallConfirmTitle": "解除安裝外掛",
+      "uninstallConfirm": "確定要解除安裝外掛「{name}」嗎？此操作無法復原。",
+      "uninstallSuccess": "外掛已解除安裝",
+      "uninstallFailed": "解除安裝失敗",
+      "by": "作者",
+      "sources": "支援來源",
+      "pendingUpdate": "待更新",
+      "noChangelog": "暫無更新說明",
+      "openUpdateUrl": "查看更新",
+      "checkUpdate": "檢查更新",
+      "checkUpdateFailed": "檢查更新失敗",
+      "updateFound": "發現新版本",
+      "updateLatest": "已是最新版本",
+      "update": "更新",
+      "updateSuccess": "外掛已更新",
+      "updateFailed": "更新失敗，可點「查看更新」手動安裝",
+      "status": {
+        "ready": "已就緒",
+        "loading": "載入中",
+        "error": "錯誤",
+        "disabled": "已停用",
+        "unloaded": "未載入"
+      },
+      "detail": {
+        "title": "外掛詳情",
+        "intro": "簡介",
+        "grants": "權限",
+        "contributes": "能力",
+        "info": "資訊",
+        "kind": "類型",
+        "noDescription": "暫無簡介",
+        "grantNone": "該外掛未宣告任何權限",
+        "sources": "音源",
+        "sourcesPending": "尚未註冊音源，可能與目前宿主 API 不相容",
+        "events": "事件",
+        "controls": "反向控制",
+        "controlsYes": "是",
+        "settingsCount": "設定項目",
+        "menus": "選單項目",
+        "id": "ID",
+        "author": "作者",
+        "apiLevel": "API 等級",
+        "installed": "安裝",
+        "updated": "更新",
+        "homepage": "首頁"
+      },
+      "grant": {
+        "network": {
+          "label": "連網",
+          "desc": "外掛可發起網路請求"
+        },
+        "control": {
+          "label": "控制",
+          "desc": "外掛可控制播放器"
+        },
+        "ui": {
+          "label": "介面",
+          "desc": "外掛可新增歌曲選單並傳送系統通知"
+        },
+        "library": {
+          "label": "曲庫",
+          "desc": "外掛可搜尋本機曲庫並讀取歌曲資訊"
+        },
+        "api": {
+          "label": "平台介面",
+          "desc": "使用目前登入狀態呼叫音樂平台介面"
+        }
+      }
+    },
+    "pluginManager": {
+      "label": "外掛管理",
+      "description": "匯入、啟用或解除安裝擴充指令碼"
+    },
+    "enableLocalLyricOverride": {
+      "label": "啟用本機歌詞庫",
+      "description": "從指定目錄依歌曲中繼資訊或檔案名稱中的歌曲 ID 比對歌詞檔案，命中後優先於線上歌詞"
+    },
+    "localLyricRepoDirs": {
+      "label": "歌詞庫目錄",
+      "description": "選擇存放歌詞檔案的目錄（支援 .ttml / .lrc / .lys / .ass / .srt），遞迴依中繼資訊比對，或命名為「歌曲ID.副檔名」/「任意前綴.歌曲ID.副檔名」比對線上音樂平台歌曲 ID",
+      "choose": "新增目錄",
+      "clear": "移除",
+      "unset": "尚未新增目錄"
+    },
+    "fileCacheManager": {
+      "label": "快取管理",
+      "description": "查看快取佔用並清理"
+    },
+    "dbCacheManager": {
+      "label": "資料庫管理",
+      "description": "查看資料庫佔用並清理"
+    },
+    "cacheDir": {
+      "label": "快取目錄",
+      "open": "在檔案管理員中開啟",
+      "change": "變更",
+      "reset": "還原預設",
+      "hint": "封面、歌手頭像、背景圖都會存到該目錄下；切換會先清空舊快取，新位置必須是空資料夾",
+      "changedHint": "快取目錄已切換",
+      "notEmpty": "所選資料夾不為空，請選擇一個空資料夾",
+      "switchConfirmTitle": "切換快取目錄？",
+      "switchConfirmDesc": "切換前會清空目前的封面、歌手頭像、背景圖快取，新位置必須是空資料夾。歌詞等資料庫快取不受影響。",
+      "switchConfirmOk": "選擇資料夾",
+      "resetConfirmTitle": "還原預設快取目錄？",
+      "resetConfirmDesc": "還原前同樣會清空目前的檔案類快取"
+    },
+    "cacheUsage": {
+      "label": "佔用情況",
+      "total": "合計",
+      "refresh": "重新整理"
+    },
+    "cacheCategory": {
+      "covers": "封面縮圖",
+      "artists": "歌手頭像",
+      "backgrounds": "背景圖",
+      "songs": "歌曲檔案",
+      "motionCovers": "動態封面",
+      "lyric": "歌詞內容快取",
+      "lyricTTML": "TTML 歌詞快取",
+      "lyricMatch": "歌詞比對快取"
+    },
+    "enableSongCache": {
+      "label": "歌曲快取",
+      "description": "播放線上歌曲時快取至本機，提升載入速度"
+    },
+    "cacheStreaming": {
+      "label": "快取串流媒體",
+      "description": "播放個人串流媒體伺服器歌曲時快取至本機"
+    },
+    "motionCoverSizeLimit": {
+      "label": "動態封面快取上限",
+      "description": "超出後自動清理最久未播放的動態封面"
+    },
+    "songCacheSizeLimit": {
+      "label": "快取上限",
+      "description": "快取達到上限後將自動清理，∞ 表示不限制"
+    },
+    "downloadEnabled": {
+      "label": "啟用下載功能"
+    },
+    "downloadDir": {
+      "label": "下載目錄",
+      "change": "更換"
+    },
+    "downloadQuality": {
+      "label": "下載音質",
+      "description": "下載時優先使用的音質；選擇「跟隨預設」時每次下載前會先詢問，實際可用受平台與帳號權限限制",
+      "followDefault": "跟隨預設"
+    },
+    "downloadUsePlayback": {
+      "label": "模擬播放下載",
+      "description": "下載時優先使用播放連結作為音訊來源"
+    },
+    "downloadFileTemplate": {
+      "label": "檔案名稱格式",
+      "description": "下載檔案的命名方式",
+      "titleOnly": "歌曲名",
+      "artistTitle": "歌手 - 歌曲名",
+      "titleArtist": "歌曲名 - 歌手"
+    },
+    "downloadFolderScheme": {
+      "label": "檔案智慧分類",
+      "description": "下載時依規則歸入子資料夾",
+      "none": "不分資料夾",
+      "artist": "依歌手分資料夾",
+      "artistAlbum": "依歌手 / 專輯分資料夾"
+    },
+    "downloadOverwrite": {
+      "label": "重名處理",
+      "description": "目標檔案已存在時的處理方式",
+      "rename": "兩者都保留（加序號）",
+      "overwrite": "覆寫",
+      "skip": "跳過"
+    },
+    "downloadEmbedCover": {
+      "label": "內嵌封面",
+      "description": "將封面寫入下載的音訊檔案"
+    },
+    "downloadEmbedMeta": {
+      "label": "內嵌中繼資訊",
+      "description": "將標題、演出者、專輯、音軌號、碟號、年份、曲風等寫入檔案標籤"
+    },
+    "downloadEmbedLyric": {
+      "label": "內嵌歌詞",
+      "description": "將歌詞寫入檔案標籤"
+    },
+    "downloadWriteLrc": {
+      "label": "同時儲存歌詞檔案",
+      "description": "下載歌曲時在同目錄額外儲存一份歌詞檔案"
+    },
+    "downloadLyricFormat": {
+      "label": "歌詞檔案格式",
+      "description": "儲存及內嵌到標籤的歌詞格式",
+      "lrc": "LRC（逐行）",
+      "enhanced": "增強 LRC（逐字）"
+    },
+    "downloadSaveTtml": {
+      "label": "同時儲存為 TTML",
+      "description": "額外匯出一份 TTML，單一檔案含原文、翻譯與音譯"
+    },
+    "cacheCategoryClear": {
+      "label": "清除",
+      "confirmTitle": "清除「{name}」？",
+      "confirmDesc": "此操作將刪除該類別下的全部快取資料，無法復原"
+    },
+    "fileClearAll": {
+      "label": "清空檔案快取",
+      "description": "清空全部快取，操作無法復原",
+      "button": "清空全部",
+      "confirmTitle": "清空全部檔案快取？",
+      "confirmDesc": "將刪除上方全部檔案類快取，下次使用時會重新產生，無法復原"
+    },
+    "dbClearAll": {
+      "label": "清空資料庫快取",
+      "description": "清空歌詞及比對資訊等資料庫快取；本機音樂庫與帳號資訊不受影響",
+      "button": "清空全部",
+      "confirmTitle": "清空全部資料庫快取？",
+      "confirmDesc": "將刪除上方全部資料庫快取，操作無法復原"
+    },
+    "androidStoragePanel": {
+      "label": "儲存與快取",
+      "description": "快取預設存放在應用程式私有目錄，下載預設儲存到系統「音樂」資料夾，兩者都可以更換到其他資料夾",
+      "cleared": "檔案快取已清空"
+    },
+    "notificationLyricAsTitle": {
+      "label": "通知列歌詞",
+      "description": "通知列用歌詞當標題"
+    },
+    "androidBackgroundPanel": {
+      "label": "通知與背景播放",
+      "description": "播放時透過系統媒體通知控制，切換到背景後仍可繼續播放",
+      "openSettings": "系統設定",
+      "tipNotification": "首次播放請在系統彈出視窗中允許通知，否則通知列不會出現播放控制",
+      "tipBattery": "在電池設定中取消對本應用程式的省電限制，可避免背景播放被系統中斷"
+    },
+    "androidLibraryPermission": {
+      "label": "授予曲庫權限",
+      "description": "讀取本機音樂需要「音訊」權限，請在系統設定中允許後返回應用程式重新掃描"
+    },
+    "automixModels": {
+      "beat": {
+        "label": "節拍模型（Beat This!）"
+      },
+      "demucs": {
+        "label": "分軌模型（Demucs）"
+      },
+      "runtime": {
+        "label": "分析執行環境"
+      }
+    },
+    "uiZoom": {
+      "label": "介面縮放",
+      "description": "調整整體介面大小，行動裝置依比例縮放整個頁面"
+    },
+    "agreementEntry": {
+      "label": "服務條款與隱私權政策",
+      "description": "查看目前生效的《服務條款》與《隱私權政策》全文",
+      "open": "查看"
+    }
+  },
+  "collection": {
+    "disc": "CD {disc}",
+    "totalDuration": "約 {time}",
+    "unknownAlbum": "未知專輯",
+    "empty": "暫無歌曲",
+    "noDescription": "還沒有描述哦~",
+    "introduction": "{type}簡介",
+    "viewIntroduction": "查看完整簡介",
+    "album": "專輯",
+    "playlist": "播放清單",
+    "radio": "電台",
+    "scope": {
+      "local": "本機",
+      "online": "線上"
+    },
+    "my": "我的{type}",
+    "subscribed": "收藏的{type}",
+    "localPlaylist": "本機播放清單",
+    "onlinePlaylist": "線上播放清單",
+    "playlistNamePlaceholder": "輸入播放清單名稱",
+    "create": "新增{type}",
+    "name": "{type}名稱",
+    "description": "{type}描述",
+    "delete": "刪除{type}",
+    "deleteConfirm": "確認刪除{type}「{title}」？此操作無法復原",
+    "addTo": "加入{type}",
+    "removeFrom": "從{type}移除",
+    "tracksAdded": "新增成功，共 {count} 首",
+    "alreadyInPlaylist": "歌曲已在播放清單中",
+    "edit": "編輯{type}",
+    "subscribe": "收藏",
+    "unsubscribe": "取消收藏",
+    "privacy": {
+      "private": "設為私密"
+    },
+    "context": {
+      "more": "更多操作",
+      "album": {
+        "copyTitle": "複製專輯名稱",
+        "copyId": "複製專輯 ID",
+        "copyUrl": "分享專輯連結"
+      },
+      "playlist": {
+        "copyTitle": "複製播放清單名稱",
+        "copyId": "複製播放清單 ID",
+        "copyUrl": "分享播放清單連結"
+      },
+      "radio": {
+        "copyTitle": "複製電台名稱",
+        "copyId": "複製電台 ID",
+        "copyUrl": "分享電台連結"
+      },
+      "cloud": {
+        "copyTitle": "複製雲端硬碟名稱",
+        "copyId": "複製雲端硬碟 ID",
+        "copyUrl": "分享雲端硬碟連結"
+      }
+    }
+  },
+  "artist": {
+    "label": "演出者",
+    "songs": "歌曲",
+    "totalArtists": "共 {count} 位",
+    "albums": "專輯"
+  },
+  "album": {
+    "label": "專輯"
+  },
+  "folder": {
+    "label": "資料夾",
+    "totalFolders": "共 {count} 個"
+  },
+  "stats": {
+    "label": "統計",
+    "songs": "歌曲",
+    "albums": "專輯",
+    "artists": "歌手",
+    "totalDuration": "總時長",
+    "totalSize": "總大小",
+    "topSongs": "最常聽的歌曲",
+    "topAlbums": "最常聽的專輯",
+    "topArtists": "最常聽的歌手",
+    "plays": "{count} 次播放",
+    "playsUnit": "次播放",
+    "noData": "暫無播放資料",
+    "noDataHint": "暫無資料，去聽一些歌吧",
+    "unknown": "未知",
+    "less": "少",
+    "more": "多",
+    "audioQuality": "音訊格式",
+    "formatCount": "{count} 種格式",
+    "losslessRatio": "無損佔比",
+    "trackUnit": "首",
+    "listeningHours": "播放時段",
+    "peakListening": "最常播放",
+    "favoriteHour": "你最喜歡在 {hour}:00 聽歌，共計 {count} 首",
+    "noPlayHistory": "暫無播放時段資料",
+    "listeningActivity": "聆聽足跡",
+    "last90Days": "近 90 天"
+  },
+  "errors": {
+    "PERMISSION_DENIED": "目前帳號沒有執行此操作的權限",
+    "dialogTitle": "發生錯誤",
+    "deviceHint": "未偵測到可用的音訊輸出裝置，請連接耳機或喇叭後重試。",
+    "DEVICE_NOT_FOUND": "找不到音訊輸出裝置",
+    "DEVICE_INIT_FAILED": "音訊裝置初始化失敗",
+    "FILE_NOT_FOUND": "檔案不存在或無法存取",
+    "FILE_NO_AUDIO_STREAM": "檔案中找不到音訊串流",
+    "FILE_DECODE_ERROR": "音訊解碼失敗",
+    "FILE_NOT_SELECTED": "未選擇檔案",
+    "NETWORK_ERROR": "音源連線失敗，請檢查網路或更換音源",
+    "NETWORK_TIMEOUT": "音源回應逾時，請檢查網路或更換音源",
+    "PLAYBACK_FAILED": "暫時無法繼續播放",
+    "URL_RESOLVE_FAILED": "無法取得播放位址",
+    "MEDIA_URL_REJECTED": "該音源拒絕播放此曲目，多為會員或版權限制",
+    "NO_PLUGIN_AVAILABLE": "找不到可用的音源外掛",
+    "NETEASE_LOGIN_EXPIRED": "登入已失效，已切換為訪客模式",
+    "NETEASE_VIP_REQUIRED": "該歌曲需要會員或單獨購買",
+    "NETEASE_TRIAL_DISABLED": "該歌曲僅提供試聽，請在設定中允許試聽播放",
+    "NETEASE_UNAVAILABLE": "該歌曲目前沒有可用的音源",
+    "SCAN_NO_DIRS": "未設定掃描目錄",
+    "SCAN_DIR_EXISTS": "該目錄已存在",
+    "SCAN_DIR_NOT_FOUND": "目錄不存在",
+    "SCAN_DIR_NOT_SELECTED": "未選擇目錄",
+    "TAG_READ_FAILED": "讀取標籤失敗",
+    "TAG_WRITE_FAILED": "寫入標籤失敗",
+    "MAX_CONSECUTIVE_FAILURES": "連續播放失敗次數過多",
+    "UNKNOWN": "操作失敗"
+  },
+  "tagEditor": {
+    "title": "編輯中繼資料",
+    "replaceCover": "更換封面",
+    "onlineMatch": "自動比對標籤",
+    "matchHint": "不想手動填寫標籤嗎？",
+    "noMatches": "未找到相符的結果",
+    "lyricsPlaceholder": "純文字歌詞，將原樣寫入檔案標籤",
+    "saveSuccess": "中繼資料已儲存",
+    "saveFailed": "儲存失敗",
+    "fields": {
+      "title": "標題",
+      "artist": "演出者",
+      "album": "專輯",
+      "albumArtist": "專輯演出者",
+      "year": "年份",
+      "genre": "曲風",
+      "trackNumber": "曲目編號",
+      "discNumber": "光碟編號",
+      "lyrics": "內嵌歌詞"
+    }
+  },
+  "androidBack": {
+    "exitHint": "再按一次結束應用程式"
+  },
+  "onboarding": {
+    "language": {
+      "title": "選擇介面語言",
+      "subtitle": "介面文案會立即切換，之後也能在「設定 → 一般」裡再次修改",
+      "start": "開始設定"
+    },
+    "appearance": {
+      "title": "外觀與主題",
+      "subtitle": "選擇主題模式與主色調，隨時可在「設定 → 外觀」中繼續調整"
+    },
+    "permissions": {
+      "title": "通知與背景保活",
+      "subtitle": "開啟後才能看到播放控制通知，並讓音樂在鎖定畫面與切換到背景後繼續播放",
+      "notification": {
+        "title": "播放通知",
+        "desc": "Android 13 以上需要通知權限，否則播放時通知列不會出現控制按鈕",
+        "enabled": "已開啟",
+        "disabled": "未開啟",
+        "enable": "開啟通知",
+        "denied": "已拒絕，可至系統設定手動開啟"
+      },
+      "background": {
+        "title": "背景執行",
+        "desc": "若背景播放被系統清理，可在系統設定中允許本應用程式背景執行"
+      },
+      "openSettings": "前往設定",
+      "later": "稍後設定"
+    },
+    "library": {
+      "title": "音樂庫目錄與首次掃描",
+      "subtitle": "新增要掃描的音樂資料夾，SPlayer-Next 會自動建立曲庫索引。可以新增多個目錄，也可以之後再新增",
+      "scan": "開始掃描",
+      "scanning": "掃描中",
+      "scanHint": "掃描會讀取所選目錄下的音訊檔案，只在點擊按鈕後開始",
+      "noDirHint": "還沒有新增目錄，可先跳過，之後在「設定 → 音樂庫」中新增",
+      "dirs": "音樂庫目錄",
+      "add": "新增目錄",
+      "remove": "移除"
+    },
+    "login": {
+      "title": "登入網易雲音樂帳號",
+      "subtitle": "登入後可播放網易雲音樂音源、同步收藏與播放清單；不登入也可繼續使用本機音樂庫",
+      "login": "登入網易雲音樂",
+      "skip": "跳過登入",
+      "loggedIn": "已登入",
+      "logout": "登出",
+      "hint": "也可以稍後在「設定 → 平台登入」中登入"
+    },
+    "agreement": {
+      "title": "服務條款與隱私權政策",
+      "subtitle": "繼續進入應用程式前，請閱讀並同意以下協議與隱私權政策"
+    },
+    "next": "下一步",
+    "back": "上一步",
+    "finish": "完成",
+    "footer": "可隨時在「設定」中調整本次未設定的內容",
+    "skip": "跳過"
+  }
+}

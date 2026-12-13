@@ -24,7 +24,7 @@
 ### Playback
 
 - Media3 / ExoPlayer playback with a real `MediaSession`, so the system lock screen, notification, Bluetooth controls and Android Auto-style surfaces all work
-- Background playback with a foreground service; playback survives the app being backgrounded or its WebView being reclaimed
+- Background playback with a foreground service; the renderer is kept alive while a session is active, and playback survives the app being backgrounded or its WebView being reclaimed
 - Notification media controls, playlist-aware next/previous, configurable skip behavior
 - Volume/speed/pitch, sleep timer, play-mode (list / single / shuffle), playback history
 
@@ -62,7 +62,29 @@
 
 - Declarative settings schema, light/dark themes with Material 3 color roles
 - Plugin system for online sources and scripts
+- The search platform switcher can be reordered, hidden or reset in Settings; plugin-provided platforms take part too
 - Toast/update-check, external links, downloads with quality selection
+
+### Languages
+
+The interface ships in four languages, listed in the in-app language picker (Settings → General):
+
+| Language               | Locale code |
+| ---------------------- | ----------- |
+| English                | `en-US`     |
+| 简体中文 (Simplified)  | `zh-CN`     |
+| 繁體中文 (Traditional) | `zh-TW`     |
+| 日本語 (Japanese)      | `ja-JP`     |
+
+On first launch the language follows the system locale (`zh-Hant`, `zh-TW/HK/MO` → 繁體中文, other
+`zh-*` → 简体中文, `ja-*` → 日本語, everything else → English). An explicit choice in the picker
+wins and is kept across updates.
+
+The list is not closed: a plugin can ship its own interface language through
+`splayer.register({ locales })`, and it then appears in the same picker next to the built-in
+entries. A plugin language lives and dies with its plugin — disabling or removing the plugin drops
+it from the picker and falls back to 简体中文 if it was selected. See
+[docs/android/plugins.md](docs/android/plugins.md) for the declaration format.
 
 ## Plugins
 
@@ -74,8 +96,15 @@ run here without modification.
   LX API) and answer search, stream URL, lyric and cover requests
 - **Control plugins** register events, controls, settings and menus, and get a page in Settings
 
-Three ways to install: import a local `.js` file, paste a URL, or browse the built-in plugin market
-under Settings → Plugins.
+Four ways to install: import a local `.js` file, paste a URL, browse the built-in plugin market
+under Settings → Plugins, or open a `.js` file with this app from your file manager or browser
+(audio-source scripts are imported automatically).
+
+Market entries come from the public index repositories
+[LiuyeStudio/SPlayer-Plugins](https://github.com/LiuyeStudio/SPlayer-Plugins) and the upstream
+[SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins). Settings → Plugins → Plugin sources
+lets you add, remove and disable indexes: all enabled indexes are fetched concurrently, merged by
+plugin ID with earlier indexes winning, and one failing index never hides the others.
 
 Scripts run in a Web Worker sandbox — never in the page and never in native code. The sandbox
 exposes `splayer`, `lx`, `Buffer` and `console`, and nothing else:
@@ -122,7 +151,9 @@ Download the APK matching your device architecture from [Releases](https://githu
 
 ### Mainland China mirror (GitHub accelerators)
 
-The links below are forwarded by GitHub accelerator proxies; packages are identical to the Releases assets. If one prefix is unavailable, try the other or download the GitHub asset directly. The in-app updater also walks this list in order (Settings → Other → acceleration mirrors).
+> **Use with caution.** Accelerator links are relayed by third-party proxies, so the downloaded package cannot be verified against the GitHub asset and may have been replaced or modified. Prefer downloading from [Releases](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases) directly; use a mirror only when GitHub is unreachable.
+
+The links below are forwarded by GitHub accelerator proxies; packages are identical to the Releases assets. If one prefix is unavailable, try the other or download the GitHub asset directly. In-app accelerated download is **off by default**: enabling it in Settings → Other → accelerator mirrors shows a risk confirmation, and the updater then walks the configured list in order.
 
 | Package                              | ghfast.top                                                                                                                          | gh-proxy.com                                                                                                                          |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

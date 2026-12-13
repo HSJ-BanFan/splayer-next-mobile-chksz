@@ -530,7 +530,7 @@ const api = {
     // 经插件兜底匹配封面
     matchCover: (args: PluginMatchCoverArgs) => ipcRenderer.invoke("plugin:matchCover", args),
     // 拉取插件市场列表
-    market: () => ipcRenderer.invoke("plugin:market"),
+    market: (sources?: string[]) => ipcRenderer.invoke("plugin:market", sources),
     // 订阅插件状态变化
     onStatus: (callback: (info: PluginInfo) => void) =>
       subscribe<PluginInfo>("plugin:status", callback),

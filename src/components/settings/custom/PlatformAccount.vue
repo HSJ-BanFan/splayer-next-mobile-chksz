@@ -13,7 +13,7 @@ const dataStore = useDataStore();
 
 const props = defineProps<{ platform: Platform }>();
 const adapter = computed(() => getPlatformAccountAdapter(props.platform));
-const platformName = computed(() => adapter.value.displayName);
+const platformName = computed(() => t(adapter.value.displayNameKey));
 
 const profile = computed(() => dataStore.getPlatformProfile(props.platform));
 const loggingIn = ref(false);
@@ -166,9 +166,9 @@ const handleQrSuccess = async (): Promise<void> => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div v-bind="$attrs" class="flex flex-col gap-3">
     <div
-      class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5"
+      class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 lt-md:flex-col lt-md:items-stretch"
     >
       <div class="flex items-center gap-3 min-w-0 flex-1">
         <span
@@ -210,7 +210,7 @@ const handleQrSuccess = async (): Promise<void> => {
         </div>
       </div>
 
-      <div class="shrink-0 flex items-center gap-2">
+      <div class="shrink-0 flex flex-wrap items-center gap-2">
         <template v-if="profile">
           <SButton variant="secondary" size="small" type="error" @click="confirmOpen = true">
             <template #icon>

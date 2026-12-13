@@ -9,6 +9,7 @@
 
 import { ipcMain, dialog } from "electron";
 import type { PluginInfo, PluginGrant, PluginSearchArgs } from "@shared/types/plugin";
+import { defaultMarketSources } from "@shared/defaults/plugin-api";
 import { pluginRegistry } from "@main/plugins/registry";
 import { resolveUrl, invokeMenu } from "@main/plugins/router";
 import { matchLyric, matchCover } from "@main/plugins/metadata";
@@ -66,14 +67,18 @@ export const registerPluginIpc = (): void => {
     }
   });
 
-  // 拉取插件市场索引
-  ipcMain.handle("plugin:market", async () => {
-    try {
-      return { ok: true, plugins: await fetchMarket() };
-    } catch (err) {
-      coreLog.warn("[plugin] market fetch failed:", err);
-      return { ok: false, plugins: [], error: err instanceof Error ? err.message : String(err) };
-    }
+  // 拉取插件市场索引：多个索引并发拉取，全部失败才判为失败
+  ipcMain.handle("plugin:market", async (_evt, sources?: string[]) => {
+    const urls = sources?.length ? sources : defaultMarketSources().map((item) => item.url);
+    const result = await fetchMarket(urls);
+    const allFailed = urls.length > 0 && result.errors.length === urls.length;
+    if (allFailed) coreLog.warn("[plugin] market fetch failed:", result.errors);
+    return {
+      ok: !allFailed,
+      plugins: result.plugins,
+      error: allFailed ? result.errors[0]?.message : undefined,
+      errors: result.errors,
+    };
   });
 
   // 从远端 URL 下载并安装

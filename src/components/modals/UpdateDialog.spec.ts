@@ -26,8 +26,10 @@ const mocks = vi.hoisted(() => ({
     openDownloadPage: vi.fn(),
     closeDialog: vi.fn(),
   },
+  settings: { system: { update: { useMirror: false } } },
 }));
 vi.mock("@/stores/update", () => ({ useUpdateStore: () => mocks.store }));
+vi.mock("@/stores/settings", () => ({ useSettingsStore: () => mocks.settings }));
 vi.mock("@/utils/config", () => ({ APP_VERSION: "1.0.0", IS_APPX: false }));
 vi.mock("@/utils/format", () => ({ formatFileSize: () => "0 B" }));
 vi.mock("@/utils/url", () => ({ openExternal: vi.fn() }));
@@ -64,6 +66,7 @@ beforeEach(() => {
     bytes: 0,
     total: 0,
   });
+  mocks.settings.system.update.useMirror = false;
 });
 
 describe("更新弹窗的阶段动作", () => {
@@ -161,6 +164,26 @@ describe("更新弹窗的阶段动作", () => {
     expect(wrapper.text()).toContain("update.notesTitle");
     await findButton(wrapper, "update.releasePage")!.trigger("click");
     expect(vi.mocked(openExternal)).toHaveBeenCalledWith(`${__APP_REPO_URL__}/releases/tag/v2.0.0`);
+    wrapper.unmount();
+  });
+
+  it("开启加速下载时提示镜像风险，并可直接跳转 GitHub Release", async () => {
+    const htmlUrl = "https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/tag/v2.0.0";
+    mocks.settings.system.update.useMirror = true;
+    mocks.store.meta = { version: "2.0.0", htmlUrl };
+    const wrapper = mountDialog();
+
+    expect(wrapper.text()).toContain("update.mirrorWarning");
+    await findButton(wrapper, "update.goGitHubRelease")!.trigger("click");
+    expect(vi.mocked(openExternal)).toHaveBeenCalledWith(htmlUrl);
+    wrapper.unmount();
+  });
+
+  it("未开启加速下载时不提示镜像风险", () => {
+    mocks.store.meta = { version: "2.0.0" };
+    const wrapper = mountDialog();
+
+    expect(wrapper.text()).not.toContain("update.mirrorWarning");
     wrapper.unmount();
   });
 });

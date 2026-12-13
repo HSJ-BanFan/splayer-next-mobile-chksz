@@ -114,10 +114,11 @@ const metaFromFileName = (fileName: string): UpdateMeta | null => {
 };
 
 /**
- * 读取用户配置的下载加速地址
- * @returns 加速地址列表，未配置时为空数组
+ * 读取本次可用的加速地址，未开启加速下载时为空数组
+ * @returns 加速地址列表，关闭加速下载时返回空数组，检查与下载都直连 GitHub
  */
 const readMirrors = (): string[] => {
+  if (getConfigValue("update.useMirror") !== true) return [];
   const value = getConfigValue("update.mirrors");
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")

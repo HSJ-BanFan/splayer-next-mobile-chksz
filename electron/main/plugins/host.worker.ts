@@ -218,7 +218,7 @@ const buildSplayer = (record: PluginContextRecord, spec: LoadSpec): HostApi => (
       record.registeredSources = { ...record.registeredSources, ...args.sources };
       send({ kind: "sourcesUpdate", pluginId: record.pluginId, sources: record.registeredSources });
     }
-    if (args.events || args.controls !== undefined || args.settings || args.menus) {
+    if (args.events || args.controls !== undefined || args.settings || args.menus || args.locales) {
       if (Array.isArray(args.settings)) {
         for (const item of args.settings) {
           if (!(item.key in record.userSettingsCache)) {
@@ -232,6 +232,7 @@ const buildSplayer = (record: PluginContextRecord, spec: LoadSpec): HostApi => (
         controls: args.controls === undefined ? previous.controls : Boolean(args.controls),
         settings: Array.isArray(args.settings) ? args.settings : previous.settings,
         menus: Array.isArray(args.menus) ? args.menus : previous.menus,
+        locales: args.locales ?? previous.locales,
       };
       send({ kind: "registered", pluginId: record.pluginId, ...record.registration });
     }
@@ -506,7 +507,7 @@ const loadPluginIntoContext = (spec: LoadSpec): void => {
     playerEventHandlers: new Map(),
     settingChangeHandlers: new Map(),
     registeredSources: {},
-    registration: { events: [], controls: false, settings: [], menus: [] },
+    registration: { events: [], controls: false, settings: [], menus: [], locales: {} },
     inflight: new Map(),
     hostCallWaiters: new Map(),
     userSettingsCache: spec.userSettings ?? {},

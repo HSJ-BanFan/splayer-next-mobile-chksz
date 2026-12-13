@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { marked } from "marked";
+import { useSettingsStore } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { APP_VERSION, IS_APPX } from "@/utils/config";
 import { formatFileSize } from "@/utils/format";
@@ -7,6 +8,10 @@ import { openExternal } from "@/utils/url";
 
 const { t } = useI18n();
 const update = useUpdateStore();
+const settings = useSettingsStore();
+
+/** 是否启用了加速下载，启用时提示镜像风险 */
+const mirrorEnabled = computed(() => settings.system.update.useMirror === true);
 
 /** 有进行中的下载时弹窗切换成进度窗口 */
 const isProgress = computed(() => update.downloadIconVisible);
@@ -101,6 +106,13 @@ const handleOpenChange = (open: boolean): void => {
       >
         {{ t("update.failed") }}
       </p>
+      <div
+        v-if="mirrorEnabled"
+        class="flex items-start gap-2 rounded-md bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-600"
+      >
+        <IconLucideTriangleAlert class="mt-0.5 size-4 shrink-0" />
+        <span>{{ t("update.mirrorWarning") }}</span>
+      </div>
       <p v-else-if="update.phase === 'downloading'" class="text-xs text-on-surface-variant/60">
         {{ t("update.backgroundHint") }}
       </p>
@@ -131,6 +143,18 @@ const handleOpenChange = (open: boolean): void => {
             <IconLucideHardDrive class="size-3.5" />
             {{ formatFileSize(update.meta.size) }}
           </span>
+        </div>
+      </div>
+      <div
+        v-if="mirrorEnabled"
+        class="flex items-start gap-2 rounded-md bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-600"
+      >
+        <IconLucideTriangleAlert class="mt-0.5 size-4 shrink-0" />
+        <div class="flex min-w-0 flex-col gap-1">
+          <span>{{ t("update.mirrorWarning") }}</span>
+          <SButton variant="text" size="tiny" class="self-start" @click="openReleasePage()">
+            {{ t("update.goGitHubRelease") }}
+          </SButton>
         </div>
       </div>
       <div v-if="update.meta" class="flex flex-col gap-2">

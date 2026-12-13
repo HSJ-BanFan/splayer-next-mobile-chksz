@@ -48,6 +48,53 @@ Android 版本没有 Node 主进程，插件脚本改在**渲染层的 Web Worke
 4. 动作调用（`musicUrl` / `musicSearch` / `musicLyric` / `musicPic` / `menuClick`）单次超时 20 秒，超时会向 worker 下发 `cancel`。
 5. worker 每 10 秒收一次心跳，连续 3 次无响应视为崩溃：终止 worker、全部调用以 `PLUGIN_WORKER_CRASHED` 失败，并按 2s / 8s / 30s 退避重启，超过 3 次后相关插件置为错误态。
 
+## `splayer.register` 支持的字段
+
+脚本用它声明自己贡献的能力，可以分多次调用，宿主按合并方式并入同一份注册；Worker 侧先把入参结构化拷贝一遍，非纯对象、非字符串、含保留键的成员在回到主线程前就被丢掉（不报错，只丢该成员）。
+
+| 字段       | 类型                                  | 作用                                                                               |
+| ---------- | ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `sources`  | `Record<string, SourceCapability>`    | 音源声明，键是音源 key，值与 `lx.send("inited")` 的 `sources` 同构，两条路径都生效 |
+| `events`   | `PlaybackEventKind[]`                 | 声明要接收的播放事件（`trackChange` / `lineChange` / `positionSync` 等）           |
+| `controls` | `boolean`                             | 声明具备播放控制能力                                                               |
+| `settings` | `PluginSettingItem[]`                 | 插件设置项声明，落到 `plugins.<id>.settings` 并由插件详情页渲染                    |
+| `menus`    | `PluginMenuItem[]`                    | 右键菜单项声明，点击回落到脚本的 `menuClick` 动作                                  |
+| `locales`  | `Record<string, { label; messages }>` | 界面语言声明，见下节                                                               |
+
+## 插件语言
+
+脚本可以用 `locales` 往宿主里加界面语言：既能补一份全新语言，也能只为内置语言追加/覆盖词条。宿主把它并入 vue-i18n，语言选择器（引导页与「设置 → 通用 → 语言」）里与内置四种语言并排展示，选中后走与内置语言完全相同的持久化与切换链路（`settings.locale` → `i18n.global.locale` → 主进程 `system:setLocale`）。
+
+```js
+splayer.register({
+  locales: {
+    "zh-Hant-HK": { label: "香港繁體", messages: { player: { play: "播放" } } },
+    "en-US": { label: "English", messages: { player: { prev: "Previous track" } } },
+  },
+});
+```
+
+实现：`src/i18n/plugin-locales.ts`，注册与撤销接在 `src/platform/android/plugin-host/registry.ts` 的 `onRegistered` 与 `stop()` 上——脚本的 `locales` 经 Worker 结构化拷贝、主线程 `sandbox.ts` 的 `registered` 分发、`registry.ts` 落到 i18n。
+
+- 合并是「深合并到副本」：内置词条仍从 `src/i18n/locales/*.json` 静态导入，插件词典只写进运行时副本，插件停用或卸载后该语言整条消失，内置语言回到静态基线。
+- 语言标签与词条一样是插件提供的纯文本，不做二次翻译。
+- 当前正在使用的插件语言随插件消失时，回落到系统语言（归一化后只会是内置语言，通常是简体中文，系统是繁体或日语时则保留对应语言）；回落结果会写回偏好，下次启动不会再切回来。
+- 主进程托盘/缩略图栏的翻译表只有内置语言，插件语言在那里按 `en-US` 处理。
+- 插件在加载完成前拿不到自己的词典，启动时若偏好语言正是插件语言，`src/main.ts` 的 watcher 会跳过它，等语言注册到位后自动补上。
+
+校验与上限（越界只丢弃该语言并记录一次 warn，不影响其余声明）：
+
+| 项       | 限制                                                                       |
+| -------- | -------------------------------------------------------------------------- |
+| 语言代码 | 匹配 `^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{2,8})*$`                                 |
+| 展示名   | 非空字符串，≤ 64 字                                                        |
+| 词条结构 | 纯对象，叶子只允许字符串，不得含 `__proto__` / `constructor` / `prototype` |
+| 词条深度 | ≤ 4 层                                                                     |
+| 键数     | ≤ 5000                                                                     |
+| 体积     | ≤ 65536 字节（序列化后按 UTF-8 计）                                        |
+| 语言数量 | 每个插件 ≤ 8 个                                                            |
+| 代码占用 | 先到先得，同一 code 已由别的插件声明时忽略后来的声明                       |
+
 ## 存储布局
 
 ```
@@ -87,15 +134,131 @@ Android 版本没有 Node 主进程，插件脚本改在**渲染层的 Web Worke
 
 设置页的「插件管理」按「全部 / 音源插件 / 控制类」切换已安装列表，列表下方是一条通栏入口卡片，点进去是独立的市场页面（路由 `/plugins/market`，`src/pages/PluginMarketPage.vue`），返回条回到插件管理。类别标签只出现在市场卡片上，详情弹窗仍显示类型标签，并在「能力」里列出已注册的音源 key。
 
-三个安装入口都汇到 `installFromSource()`，与桌面端一致：
+四个安装入口都汇到 `installFromSource()`，与桌面端一致：
 
-| 入口     | 实现                                       | 说明                                                                            |
-| -------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
-| 本地导入 | `pickAndInstall()`                         | 隐藏 `<input type="file" accept=".js">` 唤起系统选择器，用 `File.text()` 取文本 |
-| 在线导入 | `installFromUrl(url)`                      | 下载后同样进 `installFromSource()`                                              |
-| 插件市场 | `installFromMarket()` → `installFromUrl()` | 条目来自 `market()`，市场数据没有类别时按名称与描述推断，判不出则不打标签       |
+| 入口         | 实现                                       | 说明                                                                            |
+| ------------ | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| 本地导入     | `pickAndInstall()`                         | 隐藏 `<input type="file" accept=".js">` 唤起系统选择器，用 `File.text()` 取文本 |
+| 在线导入     | `installFromUrl(url)`                      | 下载后同样进 `installFromSource()`                                              |
+| 插件市场     | `installFromMarket()` → `installFromUrl()` | 条目来自 `market()`，市场数据没有类别时按名称与描述推断，判不出则不打标签       |
+| 系统打开方式 | `consumePendingPlugin()`                   | 原生读文本后同样进 `installFromSource()`，见下节                                |
 
 `installFromSource()` 写入解压后的明文脚本、更新 `registry.json`、写 `plugins.<id>.enabled = "1"`，随后 `start()`；同 ID 安装视作覆盖，旧脚本文件会被删除。脚本解析或首次加载失败时返回 `{ ok: true, id, warning }`，UI 提示「插件已安装，但加载失败：…」，卡片同时展示错误详情，不再把失败静默成「装好了却用不了」。
+
+## 插件市场索引
+
+市场不内置条目，只内置「索引地址」。索引是一份 `registry.json`，形如 `{ plugins: MarketPlugin[] }`，字段与 `shared/types/plugin.ts` 的 `MarketPlugin` 一致；发布在索引仓库的 `registry` 分支，由仓库里的 `build-registry` workflow 生成：本仓库收录的 `plugins/*.js` 取脚本头，`seed.json` 里镜像收录的外部插件原样带入。
+
+默认两个内置索引，顺序即合并优先级：
+
+| 索引                | 地址                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| LiuyeStudio（本站） | `https://raw.githubusercontent.com/LiuyeStudio/SPlayer-Plugins/registry/registry.json` |
+| SPlayer Plugins     | `https://raw.githubusercontent.com/SPlayer-Dev/plugins/registry/registry.json`         |
+
+设置 → 插件 → 插件索引里可以停用内置索引、添加自建索引、恢复默认。自定义地址要求 https，且路径以 `registry.json` 结尾（`localhost` / `127.0.0.1` / `::1` 放行 http，方便本地起服务调试），校验规则见 `shared/utils/market.ts` 的 `isRegistryUrl()`。
+
+合并逻辑同样在 `shared/utils/market.ts`：`loadMarketIndexes()` 用 `Promise.allSettled` 并发拉取全部启用索引，`parseMarketIndex()` 按安装时的规则把小写化后的 `id` 作为主键，`mergeMarketIndexes()` 按该主键去重、靠前索引优先，失败的索引只记进 `errors`，市场页据此在顶部提示「N 个索引拉取失败」。宿主入口是 `plugin-host/registry.ts` 的 `listMarketPlugins(sources?)`，未传 sources 时用 `stores/settings.ts` 的 `marketSourceUrls`；索引列表存 `marketSources`，升级时由 `reconcileMarketSources()` 补回新加的内置索引、剔除重复地址。
+
+投稿走索引仓库的 Issue 模板（新建插件 / 更新插件），校验与审核由 workflow 完成，详见 [docs/plugins/index.md](../plugins/index.md)。
+
+## 从系统打开 .js 直接安装
+
+第四个安装入口：在文件管理器、浏览器下载列表或聊天软件里点开一个 `.js`，选本应用打开即可直接导入，不用再进设置页走本地导入。
+
+`AndroidManifest.xml` 的 `MainActivity` 里共两个 intent-filter：一个认 `content://`（Android 按扩展名推断出的 js 类型各厂商写法不同，故列全常见 MIME），一个认 `file://` 且只收 `.js` 结尾的路径。
+
+```xml
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <data android:scheme="content" />
+    <data android:mimeType="application/javascript" />
+    <data android:mimeType="text/javascript" />
+    <data android:mimeType="application/x-javascript" />
+    <data android:mimeType="text/x-javascript" />
+    <data android:mimeType="application/ecmascript" />
+    <data android:mimeType="text/ecmascript" />
+</intent-filter>
+
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <data android:scheme="file" android:host="*" android:pathPattern=".*\\.js" />
+    <data android:mimeType="application/javascript" />
+    <data android:mimeType="text/javascript" />
+    <data android:mimeType="application/x-javascript" />
+    <data android:mimeType="text/x-javascript" />
+    <data android:mimeType="application/ecmascript" />
+    <data android:mimeType="text/ecmascript" />
+</intent-filter>
+```
+
+覆盖的打开场景：
+
+| 场景                                | 送进来的地址                                                  | 命中方式                            |
+| ----------------------------------- | ------------------------------------------------------------- | ----------------------------------- |
+| 文件管理器里点 .js                  | `content://`（DocumentsProvider）                             | MIME（多数为 `text/javascript`）    |
+| 浏览器下载完成后的「打开」          | `content://`（DownloadProvider，常 `application/javascript`） | MIME                                |
+| 聊天软件「用其他应用打开」          | `content://`                                                  | MIME                                |
+| 老式应用或 `adb` 直接给的 `file://` | `file:///sdcard/x.js`                                         | `host="*"` + `pathPattern` 认扩展名 |
+
+只声明 `.js` 相关类型，不抢 `text/plain` 与 `application/octet-stream`：一旦放开，用户点开任意文本都会被拉进本应用。
+
+数据通路（原生读文本，渲染层照既有流程安装）：
+
+```
+文件管理器点 .js
+  → ACTION_VIEW content:// / file://
+  → MainActivity.handleScriptImportIntent() → PendingScriptImport.accept(context, uri)
+  → 后台线程读出脚本文本（SplayerSystemPlugin 之后再来取）
+  → SplayerSystemPlugin.consumePendingPlugin() 返回 {status,name,text} 或 {status,name,error}
+  → plugin-host/pending-import.ts
+  → registry.installFromSource(text)  （与本地导入同一条尾链）
+  → toast：已从系统导入插件「<名字>」
+```
+
+| 环节                | 实现位置                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| 受理与读取          | `PendingScriptImport.kt`（单例 object，`accept(context, uri)` / `consume(callback)`）      |
+| 原生 → 渲染层的取走 | `SplayerSystemPlugin.consumePendingPlugin()`，另有 `scriptImport` 事件通知前台会话立刻来取 |
+| 启动接线            | `src/main.ts` 的 `installPlatformFeatures()` 动态 import `installScriptImport()`           |
+
+读取细节与上限：
+
+- 单脚本上限 **9 MB**（`PendingScriptImport.MAX_SCRIPT_BYTES`），与在线导入的 `INSTALL_URL_MAX_SIZE`（`shared/defaults/plugin-api.ts`）同一数量级；`content://` 先按 `OpenableColumns.SIZE` 预检，再按 8 KB 分块读取并逐次检查累计大小，绝不整份读进内存。
+- 解码先按 UTF-8，出现替换字符时改用 GB18030 再解一次，第三方音源脚本常见的 GBK 编码不会把 `@name` 等头部字段读成乱码。
+- 读取失败按「脚本超过 9 MB 上限」「脚本文件为空」「无法打开脚本」「不支持的脚本来源：<scheme>」等明确文案上报，不含兜底路径。
+
+幂等与重复导入的防护：
+
+- **同一次 intent 只处理一次**：`onCreate` 只在 `savedInstanceState == null` 时受理，旋转屏幕、`configChanges` 未覆盖的重建、`recreate()` 拿到的是同一个 intent，不会第二次读取。
+- **一次取走即清空**：`PendingScriptImport.consume()` 取走结果后把待消费任务置空，重复调用返回空；同一份脚本正在被认领读取时，后来的调用按「没有待导入脚本」处理。
+- **串行消费**：`pending-import.ts` 用一条 promise 串起所有触发（冷启动、`scriptImport` 事件、`visibilitychange` 回前台），没有待导入脚本的那一次直接返回，同一脚本不会装两遍。
+- **冷启动不丢**：渲染层没就绪时脚本留在原生侧，等 `installScriptImport()` 接上后主动取一次；取之前先调 `plugins.list()` 完成注册表初始化，否则安装会抢在初始化之前写 `registry.json`，随后初始化按文件重建实例会把同一个插件启动两次。
+- **安全边界不变**：脚本仍走 `installFromSource()` 的清单解析与授权推导，权限默认全授予是既有语义（可在插件详情页关闭），不因「从系统打开」额外放权或自动启用。
+
+真机验证步骤：
+
+```bash
+# 冷启动：把脚本推到设备并交给本应用打开
+adb push plugin.js /sdcard/Download/plugin.js
+adb shell am start -a android.intent.action.VIEW \
+  -d file:///sdcard/Download/plugin.js -t application/javascript com.splayer.next
+
+# 热启动：应用在前台时再次触发，应只弹一次导入成功提示
+adb shell am start -a android.intent.action.VIEW \
+  -d "content://com.android.providers.downloads.documents/document/1" \
+  -t text/javascript com.splayer.next
+
+# 查看当前能被谁打开，确认本应用出现在候选里
+adb shell cmd package query-activities -a android.intent.action.VIEW \
+  -d file:///sdcard/Download/plugin.js -t application/javascript
+
+# 旋转屏幕后不应重复导入
+adb shell settings put system accelerometer_rotation 1
+adb shell settings put system user_rotation 1
+```
 
 ## 与桌面端的差异
 

@@ -29,7 +29,9 @@
     "openProgress": "下载进度",
     "notesTitle": "更新说明",
     "releasePage": "发布页",
-    "ignore": "忽略此版本"
+    "ignore": "忽略此版本",
+    "mirrorWarning": "加速下载已开启：安装包经第三方镜像转发，无法校验完整性，建议优先从 GitHub Release 直接下载",
+    "goGitHubRelease": "前往 GitHub Release"
   },
   "agreement": {
     "meta": "版本 1.0 · 生效日期 2026 年 1 月 1 日",
@@ -957,6 +959,7 @@
       "download": "下载配置",
       "localCache": "本地与缓存",
       "plugins": "插件管理",
+      "platforms": "平台设置",
       "other": "其他设置",
       "android": "Android 设置",
       "about": "关于软件"
@@ -1008,6 +1011,8 @@
       "systemConfig": "系统配置",
       "pluginManage": "导入插件",
       "pluginsList": "插件管理",
+      "pluginMarket": "插件索引",
+      "platforms": "平台排序",
       "streaming": "媒体源配置",
       "mediaServerManagement": "媒体源管理",
       "songCache": "歌曲缓存",
@@ -1026,6 +1031,20 @@
       "uiScale": "界面缩放",
       "legal": "服务协议与隐私政策"
     },
+    "platforms": {
+      "label": "平台排序",
+      "description": "调整搜索页平台切换条的显示顺序，删除的平台不会出现在切换条中，已下载与收藏数据不受影响",
+      "empty": "尚未显示任何平台",
+      "hidden": "已删除的平台",
+      "restore": "恢复默认",
+      "confirmTitle": "恢复默认平台设置",
+      "confirmContent": "将恢复内置平台的默认顺序，并重新显示所有平台",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "remove": "从切换条移除",
+      "add": "加回切换条",
+      "pluginSource": "插件：{plugin}"
+    },
     "about": {
       "checkUpdate": "检查更新",
       "checking": "检查中",
@@ -1035,6 +1054,7 @@
       "updateFailed": "检查更新失败",
       "openRelease": "前往下载",
       "officialSite": "官方网站",
+      "issue": "问题反馈",
       "qq": "QQ 群",
       "studio": "流叶科技工作室",
       "showMore": "更多贡献者",
@@ -2104,6 +2124,10 @@
     "platformLogin": {
       "title": "登录 {name} 账号",
       "desc": "登录后可获取对应平台播放地址",
+      "platform": {
+        "qqmusic": "QQ音乐",
+        "kugou": "酷狗音乐"
+      },
       "loginWeb": "网页登录",
       "loginQr": "扫码登录",
       "loginQrQQ": "QQ 扫码登录",
@@ -2144,13 +2168,18 @@
     },
     "updateMirror": {
       "label": "下载加速地址",
-      "description": "用于国内加速下载安装包，留空则直连 GitHub",
+      "description": "默认关闭，开启后检查更新与安装包下载都经第三方镜像转发，存在被篡改风险；建议优先从 GitHub Release 直接下载",
       "hint": "按顺序尝试，全部失败后回退到 GitHub 原始地址；检查更新同样会使用这些地址",
       "placeholder": "https://ghfast.top/",
       "add": "添加",
       "empty": "未配置加速地址，将直连 GitHub",
       "restore": "恢复默认",
-      "button": "配置加速地址"
+      "button": "配置加速地址",
+      "enableLabel": "启用加速下载",
+      "disabledHint": "未启用时安装包直连 GitHub 下载",
+      "riskTitle": "加速下载存在风险",
+      "riskContent": "镜像由第三方转发，无法校验安装包是否被替换，可能被植入恶意代码。建议保持关闭，优先从 GitHub Release 直接下载；仅在 GitHub 无法直连时临时开启",
+      "riskAccept": "我已知晓"
     },
     "showPerformanceMonitor": {
       "label": "性能监视器",
@@ -2356,6 +2385,20 @@
     "pluginList": {
       "label": "已安装插件"
     },
+    "pluginMarket": {
+      "label": "插件索引",
+      "description": "插件市场的数据来源，可添加自建索引",
+      "hint": "多个索引会合并展示，同一插件按 id 去重，靠前的索引优先",
+      "button": "管理索引",
+      "enabledCount": "已启用 {count} 个索引",
+      "builtin": "内置",
+      "namePlaceholder": "索引名称",
+      "urlPlaceholder": "registry.json 的 https:// 地址",
+      "add": "添加",
+      "addHint": "地址需以 registry.json 结尾，添加后立即参与合并",
+      "invalid": "地址不合法或已存在",
+      "restore": "恢复默认"
+    },
     "plugins": {
       "securityWarningTitle": "安装前请注意安全风险",
       "securityWarning": "插件为第三方代码，软件已尽可能做了沙箱隔离，但仍无法完全杜绝风险，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件。",
@@ -2376,9 +2419,11 @@
       "installed": "已安装",
       "marketEmpty": "暂无插件",
       "marketError": "加载失败",
+      "marketPartialError": "{count} 个索引拉取失败，已展示其余索引的插件",
       "publishHint": "想分享你的插件？",
       "publishAction": "前往发布",
       "importSuccess": "插件导入成功",
+      "openWithSuccess": "已从系统导入插件「{name}」",
       "importFailed": "插件导入失败",
       "empty": "暂无已安装的插件",
       "emptyHint": "从本地或在线导入插件以启用扩展能力",

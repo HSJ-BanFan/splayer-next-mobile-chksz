@@ -368,3 +368,14 @@ export interface PresetSettings {
   /** 显示歌曲副标题（别名） */
   showSubtitle: boolean;
 }
+
+/** 平台切换条的排序与显示偏好 */
+export interface PlatformPrefs {
+  /** 可见平台的顺序，key 为内置平台字面量或插件聚合 key；未记录的平台追加在末尾 */
+  order: string[];
+  /** 被移出切换条的平台 key，可再次加回 */
+  hidden: string[];
+}
+
+/** 默认平台偏好：不记录顺序即沿用内置平台在前、插件平台在后的默认顺序 */
+export const DEFAULT_PLATFORM_PREFS: PlatformPrefs = { order: [], hidden: [] };

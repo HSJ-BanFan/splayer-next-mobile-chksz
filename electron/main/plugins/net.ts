@@ -6,15 +6,20 @@
  */
 
 import { net } from "electron";
-import type { HostRequestOptions, HostRequestResult, MarketPlugin } from "@shared/types/plugin";
+import type {
+  HostRequestOptions,
+  HostRequestResult,
+  MarketPlugin,
+  PluginMarketSourceError,
+} from "@shared/types/plugin";
 import {
   REQUEST_DEFAULT_TIMEOUT,
   REQUEST_MAX_TIMEOUT,
   INSTALL_URL_MAX_SIZE,
   INSTALL_URL_TIMEOUT,
-  PLUGIN_REGISTRY_URL,
   PluginErrorCodes,
 } from "@shared/defaults/plugin-api";
+import { loadMarketIndexes, parseMarketIndex } from "@shared/utils/market";
 
 /**
  * 拉取远端脚本源码，带协议白名单、大小与超时限制
@@ -48,31 +53,29 @@ export const fetchScript = async (url: string): Promise<string> => {
 };
 
 /**
- * 读取插件市场索引并过滤无效条目
+ * 读取单个插件市场索引并过滤无效条目
+ * @param url - 索引地址
  * @returns 可安装的插件列表
  */
-export const fetchMarket = async (): Promise<MarketPlugin[]> => {
-  const resp = await net.fetch(PLUGIN_REGISTRY_URL, {
+export const fetchMarketIndex = async (url: string): Promise<MarketPlugin[]> => {
+  const resp = await net.fetch(url, {
     method: "GET",
     redirect: "follow",
     signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const data = JSON.parse(await resp.text()) as { plugins?: MarketPlugin[] };
-  return Array.isArray(data.plugins)
-    ? data.plugins
-        .filter((item) => item?.id && item?.updateUrl)
-        .map((item) => ({
-          id: item.id,
-          name: item.name,
-          author: item.author,
-          version: item.version,
-          description: item.description,
-          homepage: item.homepage,
-          updateUrl: item.updateUrl,
-        }))
-    : [];
+  return parseMarketIndex(await resp.text());
 };
+
+/**
+ * 并发拉取多个市场索引并按 id 合并，单个索引失败不影响其它索引
+ * @param urls - 索引地址列表，顺序即优先级
+ * @returns 合并后的插件列表与逐索引失败信息
+ */
+export const fetchMarket = (
+  urls: string[],
+): Promise<{ plugins: MarketPlugin[]; errors: PluginMarketSourceError[] }> =>
+  loadMarketIndexes(urls, fetchMarketIndex);
 
 /**
  * 校验地址与请求参数并通过宿主发送请求

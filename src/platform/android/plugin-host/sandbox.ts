@@ -222,6 +222,7 @@ const dispatch = (message: SandboxOut): void => {
         controls: message.controls,
         settings: message.settings,
         menus: message.menus,
+        locales: message.locales,
       });
       break;
     case "result": {

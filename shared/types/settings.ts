@@ -2,14 +2,27 @@ import type { PluginsConfig, PluginQuality } from "./plugin";
 import type { HotkeyConfig } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
 
-/** 支持的语言代码 */
-export type LocaleCode = "zh-CN" | "en-US";
+/** 内置的语言代码 */
+export type LocaleCode = "zh-CN" | "zh-TW" | "en-US" | "ja-JP";
 
-/** 语言选项 */
-export const LOCALES: { value: LocaleCode; label: string }[] = [
+/** 界面语言标识：内置四种，或插件经 `splayer.register({ locales })` 注册的代码 */
+export type LocaleId = LocaleCode | (string & {});
+
+/** 内置语言选项，顺序稳定，插件语言不写进这张表 */
+export const BUILTIN_LOCALES: { value: LocaleCode; label: string }[] = [
   { value: "zh-CN", label: "简体中文" },
+  { value: "zh-TW", label: "繁體中文" },
   { value: "en-US", label: "English" },
+  { value: "ja-JP", label: "日本語" },
 ];
+
+/**
+ * 判断语言代码是否为内置语言
+ * @param value - 语言代码
+ * @returns 内置语言时为 true
+ */
+export const isLocaleCode = (value: string): value is LocaleCode =>
+  BUILTIN_LOCALES.some((item) => item.value === value);
 
 /** 均衡器预设标识 */
 export type EqualizerPreset =
@@ -442,6 +455,8 @@ export interface AppUpdateSettings {
   autoCheck: boolean;
   /** 更新通道：stable 正式通道 / beta 预览通道 / nightly 持续构建通道 */
   channel: UpdateChannel;
+  /** 是否启用加速下载，默认关闭；开启后安装包走第三方镜像，存在被篡改风险 */
+  useMirror: boolean;
   /** 安装包下载加速地址前缀，按顺序尝试，留空则直连 GitHub */
   mirrors: string[];
   /** 用户点「忽略」的版本号，启动时的静默检查跳过它，空串表示不忽略 */

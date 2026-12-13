@@ -207,7 +207,8 @@ const panelTransitionClasses = computed(() => {
     :style="(type === 'line' || type === 'bar') && justifyContent ? { justifyContent } : undefined"
     :class="[
       type === 'segment' && [
-        'flex w-full gap-1 p-0.5 bg-on-surface/3 border border-solid border-on-surface/15',
+        // 分段样式自带背景胶囊：min-w-max 让胶囊按 tab 总宽撑开，横向滚动时与 tab 作为整体滚动
+        'flex w-full min-w-max gap-1 p-0.5 bg-on-surface/3 border border-solid border-on-surface/15',
         segmentOuterHeight[size],
         round ? 'rounded-full' : 'rounded-lg',
       ],

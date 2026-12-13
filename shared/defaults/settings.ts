@@ -158,6 +158,7 @@ export const defaultSystemConfig: SystemConfig = {
   update: {
     autoCheck: true,
     channel: "stable",
+    useMirror: false,
     mirrors: [...defaultUpdateMirrors],
     ignoredVersion: "",
   },

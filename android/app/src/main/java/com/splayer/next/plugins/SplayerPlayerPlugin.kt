@@ -56,6 +56,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
 import com.splayer.next.R
+import com.splayer.next.RendererKeepAlive
 import com.splayer.next.overlay.PlaybackSample
 import java.io.File
 import java.io.FileOutputStream
@@ -356,6 +357,14 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 播放器监听，负责把状态变化翻译成事件 */
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            // 会话还在就不能让系统回收界面：暂停后退后台同样会整页重载，悬浮歌词也会被关掉
+            val state = when (playbackState) {
+                Player.STATE_IDLE -> "IDLE"
+                Player.STATE_BUFFERING -> "BUFFERING"
+                Player.STATE_READY -> "READY"
+                else -> "ENDED"
+            }
+            RendererKeepAlive.update(playbackState != Player.STATE_IDLE, state)
             when (playbackState) {
                 Player.STATE_READY -> {
                     resolvePrepared()
@@ -658,6 +667,8 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        // 服务没了就没有会话，界面回到可牺牲状态
+        RendererKeepAlive.update(false, "IDLE")
         // 动画回调晚于播放器释放会往已释放的实例写音量，先作废
         fadeInPending = false
         cancelFade(restoreVolume = false)

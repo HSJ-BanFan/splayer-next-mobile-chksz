@@ -258,9 +258,9 @@ export const createPluginsApi = (deps: PluginApiDeps): PluginsApi => {
       return matchCoverByPlugin(args);
     },
 
-    market: async () => {
+    market: async (sources) => {
       await ensureReady();
-      return listMarketPlugins();
+      return listMarketPlugins(sources);
     },
 
     onStatus: (listener) => onPluginStatus(listener),

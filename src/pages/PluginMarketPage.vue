@@ -14,7 +14,7 @@ const { loaded } = storeToRefs(pluginsStore);
 /** 插件开发文档 */
 const DOCS_URL = "https://splayer-next.imsyy.top/plugins/";
 /** 提交入口 */
-const SUBMIT_URL = "https://github.com/SPlayer-Dev/plugins/issues/new/choose";
+const SUBMIT_URL = "https://github.com/LiuyeStudio/SPlayer-Plugins/issues/new/choose";
 
 // 市场卡片的「已安装 / 可更新」状态依赖已安装列表，直接进入本页时补一次加载
 onMounted(() => {

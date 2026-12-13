@@ -29,12 +29,15 @@ const applyChange = async (next: unknown): Promise<void> => {
   await props.item.action?.(next);
 };
 
-const selectOptions = computed(() =>
-  (props.item.options ?? []).map((o) => ({
+// 选项既可以是静态数组，也可以是函数，后者用于插件语言这类运行时才确定的动态选项
+const selectOptions = computed(() => {
+  const source =
+    typeof props.item.options === "function" ? props.item.options() : props.item.options;
+  return (source ?? []).map((o) => ({
     value: o.value,
     label: o.label ?? (o.labelKey ? t(o.labelKey) : String(o.value)),
-  })),
-);
+  }));
+});
 
 const isChildrenActive = computed(() => {
   if (props.item.childrenCondition) return props.item.childrenCondition();

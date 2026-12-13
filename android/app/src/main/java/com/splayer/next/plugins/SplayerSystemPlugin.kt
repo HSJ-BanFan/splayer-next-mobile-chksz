@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
+import com.splayer.next.PendingScriptImport
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
@@ -25,7 +28,17 @@ import com.getcapacitor.annotation.CapacitorPlugin
  */
 @CapacitorPlugin(name = "SplayerSystem")
 class SplayerSystemPlugin : Plugin() {
+    /** 主线程 Handler，事件与回调必须在主线程发出 */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     companion object {
+        /** 脚本送达事件，渲染层收到后立刻去取待导入脚本 */
+        private const val EVENT_SCRIPT_IMPORT = "scriptImport"
+
+        /** 当前插件实例，渲染层还没加载时为空 */
+        @Volatile
+        private var instance: SplayerSystemPlugin? = null
+
         /**
          * 交给系统处理 http(s) 链接
          *
@@ -46,6 +59,66 @@ class SplayerSystemPlugin : Plugin() {
                 true
             } catch (_: ActivityNotFoundException) {
                 false
+            }
+        }
+
+        /**
+         * 通知渲染层有脚本送达
+         *
+         * 渲染层还没加载时不记标记：冷启动会自己去拉一次，拉取即拿得到
+         */
+        @JvmStatic
+        fun onScriptImportRequested() {
+            val plugin = instance ?: return
+            plugin.mainHandler.post { plugin.dispatchScriptImport() }
+        }
+    }
+
+    /**
+     * 插件加载完成时记录实例，事件才有地方发
+     */
+    override fun load() {
+        instance = this
+    }
+
+    /**
+     * 插件销毁时清掉实例，避免事件发到已销毁的桥
+     */
+    override fun handleOnDestroy() {
+        if (instance === this) instance = null
+    }
+
+    /**
+     * 发出脚本送达事件
+     */
+    private fun dispatchScriptImport() {
+        if (!hasListeners(EVENT_SCRIPT_IMPORT)) return
+        notifyListeners(EVENT_SCRIPT_IMPORT, JSObject())
+    }
+
+    /**
+     * 取走系统「打开方式」送进来的脚本
+     *
+     * 一次性契约：取走即清空，同一次打开只导入一次；读取在后台线程结束，回调要回到主线程再 resolve
+     * @param call - 有脚本时回传 `{status:"ready",name,text}`，读取失败回传 `{status:"error",name,error}`，
+     * 没有待导入脚本时无返回
+     */
+    @PluginMethod
+    fun consumePendingPlugin(call: PluginCall) {
+        PendingScriptImport.consume { pending ->
+            mainHandler.post {
+                if (pending == null) {
+                    call.resolve()
+                    return@post
+                }
+                val payload = JSObject().put("name", pending.name)
+                val text = pending.text
+                if (text != null) {
+                    payload.put("status", "ready").put("text", text)
+                } else {
+                    payload.put("status", "error").put("error", pending.error ?: "")
+                }
+                call.resolve(payload)
             }
         }
     }

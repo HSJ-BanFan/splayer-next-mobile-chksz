@@ -168,4 +168,5 @@ splayer.player.on("trackChange", ({ track }) => {
 
 ## 发布插件
 
-在 [SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins) 使用「新建插件」或「更新插件」Issue 模板提交脚本，通过校验和维护者审核后进入插件市场。
+在 [LiuyeStudio/SPlayer-Plugins](https://github.com/LiuyeStudio/SPlayer-Plugins) 使用「新建插件」或「更新插件」Issue 模板提交脚本，
+通过校验和维护者审核后进入插件市场；上游 [SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins) 同样接受投稿。
