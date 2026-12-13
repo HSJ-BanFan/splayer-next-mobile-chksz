@@ -268,3 +268,16 @@ html[data-appearance-style="image"] [role="alertdialog"] .bg-field {
   opacity: 0;
   transform: scale(1.02);
 }
+
+/* 拖拽中的克隆体沿用卡片原位尺寸与样式，不做放大、发光与半透明 */
+.sortable-drag {
+  opacity: 1 !important;
+  box-shadow: none !important;
+  cursor: grabbing;
+}
+
+/* 拖拽起点用淡底占位，只提示落点，不额外描边 */
+.sortable-placeholder {
+  background-color: rgb(var(--s-on-surface) / 0.08) !important;
+  box-shadow: none !important;
+}

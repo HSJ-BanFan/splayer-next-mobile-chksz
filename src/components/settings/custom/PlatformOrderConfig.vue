@@ -4,6 +4,7 @@ import { useSortable } from "@vueuse/integrations/useSortable";
 import { useSearchPlatforms } from "@/composables/useSearchPlatforms";
 import { useSettingsStore } from "@/stores/settings";
 import { resolvePlatformOrder } from "@/utils/platformOrder";
+import { sortableOptions } from "@/utils/sortable";
 import IconLucideGripVertical from "~icons/lucide/grip-vertical";
 import IconLucideRotateCcw from "~icons/lucide/rotate-ccw";
 
@@ -45,13 +46,14 @@ watch([allKeys, () => settings.platform.order, () => settings.platform.hidden], 
   deep: true,
 });
 
-useSortable(listEl, visibleKeys, {
-  animation: 150,
-  forceFallback: true,
-  watchElement: true,
-  fallbackClass: "sortable-ghost",
-  onEnd: commit,
-});
+useSortable(
+  listEl,
+  visibleKeys,
+  sortableOptions({
+    watchElement: true,
+    onEnd: commit,
+  }),
+);
 
 /**
  * 平台短名，缺失时退回 key

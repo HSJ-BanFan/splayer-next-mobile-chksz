@@ -10,6 +10,7 @@ import {
   SIDEBAR_GROUP_SUBSCRIBED,
 } from "@/types/settings";
 import { SIDEBAR_NAV_META, applySavedOrder, isNavFeatureOff } from "@/utils/sidebarNav";
+import { sortableOptions } from "@/utils/sortable";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
@@ -98,22 +99,22 @@ const attachPlaylistSortable = (
   targetOf: () => keyof SidebarPlaylistOrder,
 ): void => {
   sortables.push(
-    Sortable.create(el, {
-      animation: 150,
-      handle: ".item-handle",
-      draggable: "[data-playlist-key]",
-      forceFallback: true,
-      fallbackClass: "sortable-ghost",
-      onEnd: (evt) => {
-        const { oldIndex, newIndex } = evt;
-        if (oldIndex == null || newIndex == null || oldIndex === newIndex) return;
-        const keys = rowsOf().map((row) => row.key);
-        const [moved] = keys.splice(oldIndex, 1);
-        keys.splice(newIndex, 0, moved);
-        playlistOrder.value[targetOf()] = keys;
-        bump();
-      },
-    }),
+    Sortable.create(
+      el,
+      sortableOptions({
+        handle: ".item-handle",
+        draggable: "[data-playlist-key]",
+        onEnd: (evt) => {
+          const { oldIndex, newIndex } = evt;
+          if (oldIndex == null || newIndex == null || oldIndex === newIndex) return;
+          const keys = rowsOf().map((row) => row.key);
+          const [moved] = keys.splice(oldIndex, 1);
+          keys.splice(newIndex, 0, moved);
+          playlistOrder.value[targetOf()] = keys;
+          bump();
+        },
+      }),
+    ),
   );
 };
 
@@ -121,42 +122,42 @@ const initSortables = (): void => {
   destroySortables();
   if (groupsEl.value) {
     sortables.push(
-      Sortable.create(groupsEl.value, {
-        animation: 150,
-        handle: ".group-handle",
-        draggable: "[data-editor-group]",
-        forceFallback: true,
-        fallbackClass: "sortable-ghost",
-        onEnd: (evt) => {
-          const { oldIndex, newIndex } = evt;
-          if (oldIndex == null || newIndex == null || oldIndex === newIndex) return;
-          const [moved] = groups.value.splice(oldIndex, 1);
-          groups.value.splice(newIndex, 0, moved);
-          bump();
-        },
-      }),
+      Sortable.create(
+        groupsEl.value,
+        sortableOptions({
+          handle: ".group-handle",
+          draggable: "[data-editor-group]",
+          onEnd: (evt) => {
+            const { oldIndex, newIndex } = evt;
+            if (oldIndex == null || newIndex == null || oldIndex === newIndex) return;
+            const [moved] = groups.value.splice(oldIndex, 1);
+            groups.value.splice(newIndex, 0, moved);
+            bump();
+          },
+        }),
+      ),
     );
   }
   for (const el of navListEls.value) {
     sortables.push(
-      Sortable.create(el, {
-        animation: 150,
-        group: "sidebar-nav-items",
-        handle: ".item-handle",
-        draggable: "[data-nav-key]",
-        forceFallback: true,
-        fallbackClass: "sortable-ghost",
-        onEnd: (evt) => {
-          const from = Number((evt.from as HTMLElement).dataset.groupList);
-          const to = Number((evt.to as HTMLElement).dataset.groupList);
-          const { oldIndex, newIndex } = evt;
-          if (oldIndex == null || newIndex == null) return;
-          if (from === to && oldIndex === newIndex) return;
-          const [moved] = groups.value[from].keys.splice(oldIndex, 1);
-          groups.value[to].keys.splice(newIndex, 0, moved);
-          bump();
-        },
-      }),
+      Sortable.create(
+        el,
+        sortableOptions({
+          group: "sidebar-nav-items",
+          handle: ".item-handle",
+          draggable: "[data-nav-key]",
+          onEnd: (evt) => {
+            const from = Number((evt.from as HTMLElement).dataset.groupList);
+            const to = Number((evt.to as HTMLElement).dataset.groupList);
+            const { oldIndex, newIndex } = evt;
+            if (oldIndex == null || newIndex == null) return;
+            if (from === to && oldIndex === newIndex) return;
+            const [moved] = groups.value[from].keys.splice(oldIndex, 1);
+            groups.value[to].keys.splice(newIndex, 0, moved);
+            bump();
+          },
+        }),
+      ),
     );
   }
   if (myListEl.value) {

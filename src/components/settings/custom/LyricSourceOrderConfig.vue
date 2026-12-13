@@ -3,6 +3,7 @@ import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import { useSortable } from "@vueuse/integrations/useSortable";
 import { DEFAULT_LYRIC_SOURCE_ORDER } from "@/types/settings";
 import { useSettingsStore } from "@/stores/settings";
+import { sortableOptions } from "@/utils/sortable";
 import IconLucideGripVertical from "~icons/lucide/grip-vertical";
 
 defineOptions({ inheritAttrs: false });
@@ -18,12 +19,13 @@ watch(open, (val) => {
   if (val) list.value = [...settings.lyric.lyricSourceOrder];
 });
 
-useSortable(listEl, list, {
-  animation: 150,
-  forceFallback: true,
-  watchElement: true,
-  fallbackClass: "sortable-ghost",
-});
+useSortable(
+  listEl,
+  list,
+  sortableOptions({
+    watchElement: true,
+  }),
+);
 
 const labelOf = (v: Platform): string => PLATFORM_SHORT_NAME[v] ?? v;
 
