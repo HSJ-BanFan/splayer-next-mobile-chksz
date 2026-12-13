@@ -88,6 +88,8 @@ const toNextItem = (track: Track, source: PlayableSource): NativeNextItemOptions
   album: track.album?.name ?? "",
   duration: track.duration ?? 0,
   coverUrl: nativeCoverUrl(track.cover),
+  trackId: track.id,
+  source: track.source,
 });
 
 /**

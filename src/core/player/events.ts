@@ -214,7 +214,8 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       insertManyToQueue(event.data.tracks, event.data.position);
       break;
     case "toggleLike":
-      await useFavorite().toggle(useMediaStore().track);
+      // 通知栏发起的收藏：原生能闭环的已自行落盘，这里只同步状态，不再补弹提示
+      await useFavorite().toggle(useMediaStore().track, { silent: true });
       break;
     case "deviceChanged": {
       const prevActiveId = getActiveDeviceId();

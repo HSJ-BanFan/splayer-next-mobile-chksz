@@ -467,6 +467,11 @@ export interface PlayerApi {
   syncQueueIndex: (index: number) => void;
   /** 同步当前歌曲喜欢状态到托盘 */
   syncLikeState: (liked: boolean) => void;
+  /**
+   * 取走应用不在场时由系统通知栏记下的收藏变更
+   * @returns 曲目 id 到收藏状态的映射，桌面端没有原生记录时为 null
+   */
+  drainNativeLikeChanges?: () => Promise<Record<string, boolean> | null>;
   /** 广播播放控制事件 */
   dispatch: (type: string) => void;
   /**

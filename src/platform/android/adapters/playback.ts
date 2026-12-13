@@ -28,6 +28,7 @@ import type {
   TrackDetail,
 } from "@shared/types/player";
 import { queue, queueLength } from "@/stores/queue";
+import { useLibraryStore } from "@/stores/library";
 import { useStatusStore } from "@/stores/status";
 import { httpPlugin } from "../plugins/http";
 import type {
@@ -370,6 +371,8 @@ const watchVisibilityResync = (): void => {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     void resyncFromNative();
+    // WebView 冻结期间通知栏的收藏只留在原生待取清单里，回到前台补一次
+    void useLibraryStore().mergeNativeLikeChanges();
   });
 };
 
@@ -561,6 +564,8 @@ const pushNowPlaying = (): void => {
       hasPrev: queueIndex > 0,
       hasNext: queueIndex >= 0 && queueIndex < queueLength.value - 1,
       liked,
+      trackId: track.id,
+      source: track.source,
     })
     .catch((error: unknown) => {
       console.warn("[android:player] 更新通知栏失败", error);
@@ -647,6 +652,12 @@ const bindNativeEvents = (): void => {
   onPlayerEvent<{ mediaId?: string; reason?: string }>("trackAdvanced", (payload) => {
     if (!payload?.mediaId) return;
     handleNativeAdvance({ mediaId: payload.mediaId, reason: payload.reason });
+  });
+
+  // 应用不在场时由通知栏翻转的收藏：原生先写了本地待取清单，这里只补一次渲染层同步
+  onPlayerEvent<{ trackId?: string; liked?: boolean }>("likeChanged", (payload) => {
+    if (!payload?.trackId) return;
+    useLibraryStore().setLiked(payload.trackId, Boolean(payload.liked));
   });
 };
 
@@ -1171,6 +1182,15 @@ export const createPlayerApi = (): PlayerApi => {
     syncLikeState: (isLiked: boolean): void => {
       liked = isLiked;
       refreshNowPlaying?.();
+    },
+
+    drainNativeLikeChanges: async (): Promise<Record<string, boolean> | null> => {
+      try {
+        return await playerPlugin.drainLikeChanges();
+      } catch (error: unknown) {
+        console.warn("[android:player] 读取原生收藏记录失败", error);
+        return null;
+      }
     },
 
     dispatch: (_type: string): void => {

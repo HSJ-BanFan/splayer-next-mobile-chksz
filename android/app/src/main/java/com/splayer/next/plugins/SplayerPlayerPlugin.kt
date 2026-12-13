@@ -184,6 +184,15 @@ class SplayerPlaybackService : MediaSessionService() {
 
         /** 通知保活间隔，必须短于 Media3 的 10 分钟前台超时，否则暂停满超时后服务已退回后台 */
         private const val NOTIFICATION_KEEPALIVE_MS = 2 * 60 * 1000L
+
+        /** 元数据里携带曲目 id 的键，通知栏收藏靠它在渲染层不在场时定位曲目 */
+        const val EXTRA_TRACK_ID = "com.splayer.next.extra.TRACK_ID"
+
+        /** 元数据里携带曲目来源的键，决定收藏能否在原生侧闭环 */
+        const val EXTRA_SOURCE = "com.splayer.next.extra.SOURCE"
+
+        /** 只有本地曲目的收藏能由原生直接落盘，其余来源依赖渲染层在线 */
+        private const val SOURCE_LOCAL = "local"
     }
 
     /** 播放器实例，服务销毁时释放 */
@@ -211,6 +220,14 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 当前曲目是否已收藏，通知卡片据此切换爱心图标 */
     @Volatile
     private var likedCurrent: Boolean = false
+
+    /** 当前曲目的渲染层 id，渲染层不在场时由原生据此代写收藏 */
+    @Volatile
+    private var currentTrackId: String = ""
+
+    /** 当前曲目来源，非本地来源的收藏拿不到原生登录态，只能交回渲染层 */
+    @Volatile
+    private var currentSource: String = ""
 
     /** 曲目原始元数据，歌词标题模式下以它为基准派生，开关关闭后据此还原 */
     @Volatile
@@ -540,7 +557,12 @@ class SplayerPlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            val type = when (customCommand.customAction) {
+            val action = customCommand.customAction
+            // 本地曲目的收藏由服务自己翻转并落盘，渲染层被冻结时也能立刻生效
+            if (action == ACTION_TOGGLE_LIKE && toggleLikeFromNotification()) {
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            val type = when (action) {
                 ACTION_NEXT -> "next"
                 ACTION_PREVIOUS -> "prev"
                 ACTION_TOGGLE_LIKE -> "toggleLike"
@@ -1303,16 +1325,61 @@ class SplayerPlaybackService : MediaSessionService() {
     /**
      * 更新通知栏元数据
      *
-     * 只把元数据推给会话替身，真播放器的媒体项与播放位置都不动，因此刷新标题不会打断音频
+     * 只把元数据推给会话替身，真播放器的媒体项与播放位置都不动，因此刷新标题不会打断音频；
+     * 曲目 id 与来源由渲染层写在元数据 extras 里带过来，供通知栏收藏使用
      * @param metadata - 曲目元数据
      * @param liked - 当前曲目是否已收藏
      */
     fun applyNowPlaying(metadata: MediaMetadata, liked: Boolean) {
         baseMetadata = metadata
         likedCurrent = liked
+        currentTrackId = trackIdOf(metadata)
+        currentSource = sourceOf(metadata)
         pushSessionMetadata()
         session?.setMediaButtonPreferences(buildMediaButtons(liked))
     }
+
+    /**
+     * 翻转当前曲目的收藏
+     *
+     * 渲染层在后台可能被系统冻结，甚至随应用被划掉而消失，只把指令抛回 WebView 会一直排队到
+     * 应用重新打开才生效。本地曲目没有网络依赖，这里直接翻转并有原生存储落盘，等渲染层醒来取走；
+     * 在线曲目拿不到原生登录态，按钮保持原状，指令照旧交回渲染层
+     * @returns 原生是否已自行完成翻转，为 false 时需要渲染层接手
+     */
+    fun toggleLikeFromNotification(): Boolean {
+        val trackId = currentTrackId
+        if (currentSource != SOURCE_LOCAL || trackId.isEmpty()) {
+            Log.i(TAG_SERVICE, "收藏需要应用在线 source=$currentSource trackId=$trackId")
+            return false
+        }
+        val next = !likedCurrent
+        NativeLikeStore.recordToggle(applicationContext, trackId, next)
+        likedCurrent = next
+        session?.setMediaButtonPreferences(buildMediaButtons(next))
+        refreshNotification()
+        val payload = JSObject()
+        payload.put("trackId", trackId)
+        payload.put("liked", next)
+        SplayerPlayerBridge.emit("likeChanged", payload)
+        return true
+    }
+
+    /**
+     * 读取元数据里携带的曲目 id
+     * @param metadata - 曲目元数据
+     * @returns 曲目 id，元数据没带时为空串
+     */
+    private fun trackIdOf(metadata: MediaMetadata): String =
+        metadata.extras?.getString(EXTRA_TRACK_ID).orEmpty()
+
+    /**
+     * 读取元数据里携带的曲目来源
+     * @param metadata - 曲目元数据
+     * @returns 来源标识，元数据没带时为空串
+     */
+    private fun sourceOf(metadata: MediaMetadata): String =
+        metadata.extras?.getString(EXTRA_SOURCE).orEmpty()
 
     /**
      * 更新通知栏展示的歌词行
@@ -1507,6 +1574,8 @@ class SplayerPlaybackService : MediaSessionService() {
         lyricNextLine = ""
         likedCurrent = false
         baseMetadata = mediaItem.mediaMetadata
+        currentTrackId = trackIdOf(mediaItem.mediaMetadata)
+        currentSource = sourceOf(mediaItem.mediaMetadata)
         pushSessionMetadata()
         val payload = JSObject()
         payload.put("mediaId", mediaItem.mediaId)
@@ -2093,6 +2162,19 @@ class SplayerPlayerPlugin : Plugin() {
     }
 
     /**
+     * 取走应用未运行时原生记录的收藏变更
+     *
+     * 渲染层醒来的第一件事就是取走这份记录并写回自己的存储，原生不留副本
+     * @param call - 结果以曲目 id 到收藏状态的映射返回，没有记录时为空对象
+     */
+    @PluginMethod
+    fun drainLikeChanges(call: PluginCall) {
+        val payload = JSObject()
+        for ((trackId, liked) in NativeLikeStore.drain(context)) payload.put(trackId, liked)
+        call.resolve(payload)
+    }
+
+    /**
      * 预置播放窗口
      *
      * 只用于曲尾兜底，元数据用原始曲名与歌手：冻结期间切歌时不会把上一首的歌词行当成标题
@@ -2151,7 +2233,10 @@ class SplayerPlayerPlugin : Plugin() {
 
     /**
      * 按调用参数构造媒体元数据
-     * @param source - 带 title/artist/album/duration/coverPath/coverUrl 的调用或窗口项
+     *
+     * 曲目 id 与来源写进 extras：通知栏收藏要能在渲染层不在场时定位曲目，
+     * 而媒体项的 mediaId 是载入批次令牌，不能拿来当曲目 id
+     * @param source - 带 title/artist/album/duration/coverPath/coverUrl/trackId/source 的调用或窗口项
      * @returns 媒体元数据
      */
     private fun buildMetadata(source: JSONObject): MediaMetadata {
@@ -2163,6 +2248,14 @@ class SplayerPlayerPlugin : Plugin() {
             .setDurationMs(if (duration > 0) duration.toLong() else null)
             .setIsBrowsable(false)
             .setIsPlayable(true)
+        val extras = Bundle()
+        source.optString("trackId", "").takeIf { it.isNotEmpty() }?.let { trackId ->
+            extras.putString(SplayerPlaybackService.EXTRA_TRACK_ID, trackId)
+        }
+        source.optString("source", "").takeIf { it.isNotEmpty() }?.let { trackSource ->
+            extras.putString(SplayerPlaybackService.EXTRA_SOURCE, trackSource)
+        }
+        if (!extras.isEmpty) builder.setExtras(extras)
         // 本地曲目用抽好的封面文件；在线曲目的封面是 Capacitor 的本地缓存地址或远程地址
         val coverPath = source.optString("coverPath", "").takeIf { it.isNotEmpty() }
         val coverUrl = source.optString("coverUrl", "").takeIf { it.isNotEmpty() }
@@ -2493,5 +2586,44 @@ internal fun resolveCompatUri(raw: String): Uri {
         raw.startsWith("http") || raw.startsWith("file:") || raw.startsWith("content:") -> Uri.parse(raw)
         File(raw).isAbsolute -> Uri.fromFile(File(raw))
         else -> Uri.parse(raw)
+    }
+}
+
+/**
+ * 应用未运行时在原生侧记下的收藏变更
+ *
+ * 收藏的权威数据在渲染层，应用被划掉时它拿不到写入机会，所以这里先记成一份待取走的清单；
+ * 渲染层醒来取走后立即清空，不长期持有第二份收藏数据
+ */
+internal object NativeLikeStore {
+    private const val PREFS_NAME = "splayer_likes"
+    private const val CHANGES_KEY = "pending-changes"
+
+    /**
+     * 记录一次由通知栏发起的收藏变更
+     * @param context - 取应用上下文读写偏好文件
+     * @param trackId - 曲目 id
+     * @param liked - 变更后的收藏状态
+     */
+    fun recordToggle(context: Context, trackId: String, liked: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val changes = JSONObject(prefs.getString(CHANGES_KEY, null) ?: "{}")
+        changes.put(trackId, liked)
+        prefs.edit().putString(CHANGES_KEY, changes.toString()).apply()
+    }
+
+    /**
+     * 取走并清空待处理的收藏变更
+     * @param context - 取应用上下文读写偏好文件
+     * @returns 曲目 id 到收藏状态的映射，没有记录时为空
+     */
+    fun drain(context: Context): Map<String, Boolean> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(CHANGES_KEY, null) ?: return emptyMap()
+        prefs.edit().remove(CHANGES_KEY).apply()
+        val changes = JSONObject(raw)
+        val result = LinkedHashMap<String, Boolean>()
+        for (trackId in changes.keys()) result[trackId] = changes.optBoolean(trackId, false)
+        return result
     }
 }

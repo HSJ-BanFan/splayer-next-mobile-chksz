@@ -72,9 +72,14 @@ export const useFavorite = () => {
   /**
    * 切换收藏
    * @param track - 歌曲
+   * @param options - silent 为 true 时不弹成功提示，用于通知栏发起的收藏
    * @returns 是否切换成功
    */
-  const toggle = async (track: Track | null | undefined): Promise<void> => {
+  const toggle = async (
+    track: Track | null | undefined,
+    options: { silent?: boolean } = {},
+  ): Promise<void> => {
+    const silent = options.silent === true;
     if (!track) return;
     if (track.source === "streaming") {
       try {
@@ -82,7 +87,7 @@ export const useFavorite = () => {
         if (favorite === null) return;
         recordFavoriteChange(track, favorite);
         syncLastfmLove(track, favorite);
-        toast.success(t(favorite ? "liked.toast.added" : "liked.toast.removed"));
+        if (!silent) toast.success(t(favorite ? "liked.toast.added" : "liked.toast.removed"));
       } catch {
         toast.error(t("liked.toast.failed"));
       }
@@ -92,7 +97,7 @@ export const useFavorite = () => {
       const next = library.toggleLike(track.id);
       recordFavoriteChange(track, next);
       syncLastfmLove(track, next);
-      toast.success(t(next ? "liked.toast.added" : "liked.toast.removed"));
+      if (!silent) toast.success(t(next ? "liked.toast.added" : "liked.toast.removed"));
       return;
     }
     if (track.source === "netease") {
@@ -109,7 +114,9 @@ export const useFavorite = () => {
       }
       recordFavoriteChange(track, !wasLiked);
       syncLastfmLove(track, !wasLiked);
-      toast.success(t(wasLiked ? "liked.toast.removed" : "liked.toast.added"));
+      if (!silent) {
+        toast.success(t(wasLiked ? "liked.toast.removed" : "liked.toast.added"));
+      }
       return;
     }
     toast.warning(t("liked.toast.unsupported"));

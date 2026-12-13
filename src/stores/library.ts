@@ -38,22 +38,45 @@ export const useLibraryStore = defineStore("library", () => {
   const isLiked = (trackId: string): boolean => likedIdSet.value.has(trackId);
 
   /**
+   * 写入指定收藏状态
+   * @param trackId 歌曲 id
+   * @param liked 目标收藏状态
+   */
+  const setLiked = (trackId: string, liked: boolean): void => {
+    if (!trackId) return;
+    if (likedIdSet.value.has(trackId) === liked) return;
+    const next = new Set(likedIdSet.value);
+    if (liked) {
+      next.add(trackId);
+      likedOrderedIds.value = [trackId, ...likedOrderedIds.value.filter((id) => id !== trackId)];
+    } else {
+      next.delete(trackId);
+      likedOrderedIds.value = likedOrderedIds.value.filter((id) => id !== trackId);
+    }
+    likedIdSet.value = next;
+    persistLiked();
+  };
+
+  /**
    * 切换收藏
    * @param trackId 歌曲 id
    */
   const toggleLike = (trackId: string): boolean => {
     if (!trackId) return false;
-    const next = new Set(likedIdSet.value);
-    if (next.has(trackId)) {
-      next.delete(trackId);
-      likedOrderedIds.value = likedOrderedIds.value.filter((id) => id !== trackId);
-    } else {
-      next.add(trackId);
-      likedOrderedIds.value = [trackId, ...likedOrderedIds.value];
-    }
-    likedIdSet.value = next;
-    persistLiked();
-    return next.has(trackId);
+    const liked = !likedIdSet.value.has(trackId);
+    setLiked(trackId, liked);
+    return liked;
+  };
+
+  /**
+   * 合并应用不在场时由通知栏记下的收藏变更
+   *
+   * 收藏的权威数据在渲染层，原生只留一份待取清单，取走后立即清空
+   */
+  const mergeNativeLikeChanges = async (): Promise<void> => {
+    const changes = await window.api.player.drainNativeLikeChanges?.();
+    if (!changes) return;
+    for (const [trackId, liked] of Object.entries(changes)) setLiked(trackId, liked);
   };
 
   /** 标准化歌手名 */
@@ -116,6 +139,8 @@ export const useLibraryStore = defineStore("library", () => {
       likedOrderedIds.value = likedCached;
       likedIdSet.value = new Set(likedCached);
     }
+    // 应用不在场时通知栏的收藏先合进来，否则界面会先闪一段旧的爱心状态
+    await mergeNativeLikeChanges();
     // 拿最新数据并回写缓存
     const [tracksRes, dirsRes] = await Promise.all([
       window.api.library.getTracks(),
@@ -351,6 +376,8 @@ export const useLibraryStore = defineStore("library", () => {
     likedIdSet,
     isLiked,
     toggleLike,
+    setLiked,
+    mergeNativeLikeChanges,
     load,
     startScan,
     ensureInitialScan,

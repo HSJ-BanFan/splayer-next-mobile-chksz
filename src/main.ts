@@ -11,6 +11,7 @@ import { isLocaleAvailable } from "./i18n/plugin-locales";
 import { useThemeStore } from "./stores/theme";
 import { useSettingsStore } from "./stores/settings";
 import { useHotkeyStore } from "./stores/hotkey";
+import { useLibraryStore } from "./stores/library";
 import { initPlayer, playFiles, restoreLastTrack } from "./core/player";
 import { handleOrpheus } from "./services/orpheus";
 import { installHotkeyManager } from "./core/hotkey/manager";
@@ -85,6 +86,10 @@ const installPlatformFeatures = (): void => {
 /** 启动层退出后初始化播放器、恢复播放和快捷键 */
 export const startApplication = (): void => {
   installPlatformFeatures();
+  // 应用不在场时由通知栏记下的收藏，先补进渲染层，心形图标才不会从错误状态起步
+  useLibraryStore()
+    .mergeNativeLikeChanges()
+    .catch((err) => console.error("[library] 合并原生收藏失败", err));
   void (async () => {
     await initPlayer();
     console.log("[app] player ready");

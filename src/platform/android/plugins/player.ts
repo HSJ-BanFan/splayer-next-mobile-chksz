@@ -95,6 +95,10 @@ export interface NativeNowPlayingInfo {
   hasNext: boolean;
   /** 是否已喜欢 */
   liked: boolean;
+  /** 曲目 id，原生在应用不在场时据此写收藏 */
+  trackId?: string;
+  /** 曲目来源，local 的收藏可由原生直接闭环 */
+  source?: string;
 }
 
 /** 预置下一首参数，元数据用原始曲名而非歌词，避免切歌瞬间出现上一首歌词 */
@@ -115,6 +119,10 @@ export interface NativeNextItemOptions {
   duration: number;
   /** 原生可读取的封面地址 */
   coverUrl?: string | null;
+  /** 曲目 id，与正在播放信息里的同名参数一致 */
+  trackId?: string;
+  /** 曲目来源 */
+  source?: string;
 }
 
 /** 预置播放窗口参数，顺序即原生连播顺序 */
@@ -149,6 +157,8 @@ export interface SplayerPlayerPlugin {
   setEqualizer: (options: NativeEqualizerSettings) => Promise<void>;
   /** 更新系统媒体信息 */
   updateNowPlaying: (options: NativeNowPlayingInfo) => Promise<void>;
+  /** 取走应用不在场时原生记录的收藏变更 */
+  drainLikeChanges: () => Promise<Record<string, boolean>>;
   /** 更新通知栏歌词行 */
   setNotificationLyric: (options: {
     line: string;
