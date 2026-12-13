@@ -13,26 +13,36 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 const { options } = useSearchPlatforms();
 
-const open = ref(false);
-
 /** 全部平台 key，默认顺序为内置平台在前、插件平台在后 */
 const allKeys = computed(() => options.value.map((option) => option.key));
 
 /** 按 key 查平台项 */
 const byKey = computed(() => new Map(options.value.map((option) => [option.key, option])));
 
-/** 草稿里显示在切换条的平台 key */
+/** 显示在切换条的平台 key，拖动时由 Sortable 改写 */
 const visibleKeys = ref<string[]>([]);
 
-/** 草稿里被移出切换条的平台 key */
+/** 被移出切换条的平台 key */
 const hiddenKeys = ref<string[]>([]);
 
 const listEl = ref<HTMLElement | null>(null);
 
-watch(open, (val) => {
-  if (!val) return;
-  visibleKeys.value = resolvePlatformOrder(allKeys.value, settings.platform);
-  hiddenKeys.value = allKeys.value.filter((key) => !visibleKeys.value.includes(key));
+/** 把本地列表写回设置，直接生效，不再经过确认弹窗 */
+const commit = (): void => {
+  settings.platform.order = [...visibleKeys.value];
+  settings.platform.hidden = [...hiddenKeys.value];
+};
+
+/** 按当前设置重算两份列表，插件增删后也能跟上 */
+const syncFromSettings = (): void => {
+  const next = resolvePlatformOrder(allKeys.value, settings.platform);
+  visibleKeys.value = next;
+  hiddenKeys.value = allKeys.value.filter((key) => !next.includes(key));
+};
+
+watch([allKeys, () => settings.platform.order, () => settings.platform.hidden], syncFromSettings, {
+  immediate: true,
+  deep: true,
 });
 
 useSortable(listEl, visibleKeys, {
@@ -40,6 +50,7 @@ useSortable(listEl, visibleKeys, {
   forceFallback: true,
   watchElement: true,
   fallbackClass: "sortable-ghost",
+  onEnd: commit,
 });
 
 /**
@@ -56,6 +67,7 @@ const shortNameOf = (key: string): string => PLATFORM_SHORT_NAME[key] ?? key;
 const hideKey = (key: string): void => {
   visibleKeys.value = visibleKeys.value.filter((item) => item !== key);
   hiddenKeys.value = [...hiddenKeys.value, key];
+  commit();
 };
 
 /**
@@ -65,38 +77,39 @@ const hideKey = (key: string): void => {
 const showKey = (key: string): void => {
   hiddenKeys.value = hiddenKeys.value.filter((item) => item !== key);
   visibleKeys.value = [...visibleKeys.value, key];
+  commit();
 };
 
 /** 恢复内置平台默认顺序并显示全部平台 */
-const handleReset = (): void => {
+const restoreDefaults = (): void => {
   visibleKeys.value = [...allKeys.value];
   hiddenKeys.value = [];
-};
-
-/** 把草稿写回设置并关闭弹窗 */
-const handleConfirm = (): void => {
-  settings.platform.order = [...visibleKeys.value];
-  settings.platform.hidden = [...hiddenKeys.value];
-  open.value = false;
+  commit();
 };
 </script>
 
 <template>
-  <SButton type="primary" variant="secondary" size="small" @click="open = true">
-    {{ t("common.configure") }}
-  </SButton>
-  <SDialog
-    v-model:open="open"
-    :title="t('settings.platforms.label')"
-    :description="t('settings.platforms.orderHint')"
-    width="420px"
+  <div
+    class="flex flex-col gap-3 rounded-xl border border-solid border-outline-variant/15 bg-surface-panel px-4 py-3.5 lt-md:px-3"
   >
-    <div ref="listEl" class="flex flex-col gap-2.5">
-      <SCard
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <div class="text-base">{{ t("settings.platforms.label") }}</div>
+        <div class="mt-0.5 text-sm text-on-surface-variant/70 break-words">
+          {{ t("settings.platforms.orderHint") }}
+        </div>
+      </div>
+      <SButton class="shrink-0" variant="secondary" size="small" @click="restoreDefaults">
+        <template #icon><IconLucideRotateCcw /></template>
+        {{ t("settings.platforms.restore") }}
+      </SButton>
+    </div>
+
+    <div ref="listEl" class="flex flex-col gap-2">
+      <div
         v-for="(key, idx) in visibleKeys"
         :key="key"
-        variant="settings"
-        class="flex items-center gap-3 cursor-grab active:cursor-grabbing"
+        class="flex items-center gap-3 rounded-lg bg-on-surface/4 px-3 py-2.5 cursor-grab active:cursor-grabbing"
       >
         <span class="w-5 shrink-0 text-center text-xs text-on-surface-variant/60 font-medium">
           {{ idx + 1 }}
@@ -126,7 +139,7 @@ const handleConfirm = (): void => {
           <template #icon><IconLucideX /></template>
         </SButton>
         <IconLucideGripVertical class="shrink-0 text-on-surface-variant/40" />
-      </SCard>
+      </div>
     </div>
 
     <div
@@ -136,52 +149,47 @@ const handleConfirm = (): void => {
       {{ t("settings.platforms.empty") }}
     </div>
 
-    <template v-if="hiddenKeys.length">
-      <p class="mt-3 px-0.5 text-sm text-on-surface-variant/70">
+    <div
+      v-if="hiddenKeys.length"
+      class="flex flex-col gap-2 border-t border-t-solid border-t-outline-variant/10 pt-3"
+    >
+      <p class="px-0.5 text-sm text-on-surface-variant/70">
         {{ t("settings.platforms.hidden") }}
       </p>
-      <div class="flex flex-col gap-2.5">
-        <SCard
-          v-for="key in hiddenKeys"
-          :key="key"
-          variant="settings"
-          class="flex items-center gap-3 opacity-70"
+      <div
+        v-for="key in hiddenKeys"
+        :key="key"
+        class="flex items-center gap-3 rounded-lg px-3 py-2.5 opacity-70"
+      >
+        <span
+          class="flex size-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 text-[0.65rem] font-medium text-on-surface-variant"
         >
+          {{ shortNameOf(key) }}
+        </span>
+        <div class="flex min-w-0 flex-1 flex-col">
+          <span class="truncate text-sm">{{ byKey.get(key)?.title ?? key }}</span>
           <span
-            class="flex size-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 text-[0.65rem] font-medium text-on-surface-variant"
+            v-if="byKey.get(key)?.pluginName"
+            class="truncate text-xs text-on-surface-variant/60"
           >
-            {{ shortNameOf(key) }}
+            {{ t("settings.platforms.pluginSource", { plugin: byKey.get(key)?.pluginName }) }}
           </span>
-          <div class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm">{{ byKey.get(key)?.title ?? key }}</span>
-            <span
-              v-if="byKey.get(key)?.pluginName"
-              class="truncate text-xs text-on-surface-variant/60"
-            >
-              {{ t("settings.platforms.pluginSource", { plugin: byKey.get(key)?.pluginName }) }}
-            </span>
-          </div>
-          <SButton
-            variant="tertiary"
-            :size="26"
-            :icon-size="14"
-            round
-            :title="t('settings.platforms.add')"
-            @click="showKey(key)"
-          >
-            <template #icon><IconLucidePlus /></template>
-          </SButton>
-        </SCard>
+        </div>
+        <SButton
+          variant="tertiary"
+          :size="26"
+          :icon-size="14"
+          round
+          :title="t('settings.platforms.add')"
+          @click="showKey(key)"
+        >
+          <template #icon><IconLucidePlus /></template>
+        </SButton>
       </div>
-    </template>
+    </div>
 
-    <template #footer="{ close }">
-      <SButton variant="secondary" @click="handleReset">
-        <template #icon><IconLucideRotateCcw /></template>
-        {{ t("settings.platforms.restore") }}
-      </SButton>
-      <SButton variant="secondary" @click="close">{{ t("common.cancel") }}</SButton>
-      <SButton type="primary" @click="handleConfirm">{{ t("common.confirm") }}</SButton>
-    </template>
-  </SDialog>
+    <div class="text-xs leading-relaxed text-on-surface-variant/60">
+      {{ t("settings.platforms.description") }}
+    </div>
+  </div>
 </template>
