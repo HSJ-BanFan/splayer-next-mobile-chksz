@@ -24,6 +24,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -42,6 +43,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -52,6 +54,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
@@ -237,6 +240,9 @@ class SplayerPlaybackService : MediaSessionService() {
     @Volatile
     private var sessionMetadata: MediaMetadata = MediaMetadata.EMPTY
 
+    /** 播放通知的构建入口，留一份最近产物供进不了前台时降级落地 */
+    private var notificationProvider: PlaybackNotificationProvider? = null
+
     /** 系统均衡器，跟随播放会话 id 创建 */
     private var equalizer: Equalizer? = null
 
@@ -303,20 +309,38 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
+    /** 上一次保活检查的时刻，用来发现主线程被整段冻结 */
+    private var lastKeepAliveAt = 0L
+
     /**
      * 通知保活任务
      *
-     * 暂停期间没有播放事件，Media3 的前台超时到点就把服务退出前台，服务一掉前台身份，
-     * 应用被系统缓存后连进程带通知都会被收走。这里按期检查：卡片被划掉就重建一条，
-     * 只是掉了前台身份就把前台占回来
+     * 进程被系统当作缓存应用时主线程会被整段冻结，Media3 这期间的增量推送会整批丢掉，
+     * 卡片就停在冻结前那一帧。这里按期对账：卡片被划掉就重建一条，主线程明显被冻结过就
+     * 整份重发一次会话状态，其余情况只确认前台身份还在
      */
     private val notificationKeepAliveTask = object : Runnable {
         override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            val gap = now - lastKeepAliveAt
+            lastKeepAliveAt = now
             val exo = player
-            if (exo != null && exo.mediaItemCount > 0 && postedPlaybackNotification() == null) {
-                refreshNotification()
-            } else {
-                keepForegroundWhileLoaded()
+            if (exo != null && exo.mediaItemCount > 0) {
+                // 定时任务迟到两轮以上只可能是主线程被冻结，正常调度差不了这么多
+                val frozen = gap > NOTIFICATION_KEEPALIVE_MS * 2
+                if (frozen) {
+                    ProcessGuard.note(
+                        this@SplayerPlaybackService,
+                        "通知保活迟到 ${gap}ms，按冻结处理并整份重发会话状态",
+                    )
+                    // 冻结期间会话推送可能整批丢失，换一个替身让 Media3 把状态与元数据整份重读一遍
+                    pushSessionMetadata(force = true)
+                    refreshNotification()
+                } else if (postedPlaybackNotification() == null) {
+                    refreshNotification()
+                } else {
+                    keepForegroundWhileLoaded()
+                }
             }
             mainHandler.postDelayed(this, NOTIFICATION_KEEPALIVE_MS)
         }
@@ -620,18 +644,20 @@ class SplayerPlaybackService : MediaSessionService() {
         mediaSession.setMediaButtonPreferences(buildMediaButtons(liked = false))
         // 通知卡交给 Media3 默认 provider：Android 13 的系统媒体卡自带原生进度条与拖动，
         // 旧的自绘卡没有进度条、每帧还要做模糊，构建一次要十几秒，前台服务状态被拖到播放开始后 20 秒才建立
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this)
-                .setNotificationId(PLAYBACK_NOTIFICATION_ID)
-                .setChannelId(PLAYBACK_CHANNEL_ID)
-                .setChannelName(R.string.notification_channel_playback)
-                .build()
-                .apply { setSmallIcon(R.drawable.ic_stat_music) },
-        )
+        val defaultProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(PLAYBACK_NOTIFICATION_ID)
+            .setChannelId(PLAYBACK_CHANNEL_ID)
+            .setChannelName(R.string.notification_channel_playback)
+            .build()
+            .apply { setSmallIcon(R.drawable.ic_stat_music) }
+        val recordingProvider = PlaybackNotificationProvider(defaultProvider)
+        notificationProvider = recordingProvider
+        setMediaNotificationProvider(recordingProvider)
         addSession(mediaSession)
         // 默认策略在播放器 IDLE（曲终、报错、被系统打断）时就撤掉卡片，用户看到的是控件自己消失；
         // 改成始终保留，主动 stop 会清空媒体项、时间线为空，那时照样撤，语义不变
         setShowNotificationForIdlePlayer(MediaSessionService.SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
+        lastKeepAliveAt = SystemClock.elapsedRealtime()
         mainHandler.postDelayed(notificationKeepAliveTask, NOTIFICATION_KEEPALIVE_MS)
         // Android 12+ 禁止后台应用重新进入前台服务，Media3 遇到该异常默认静默吞掉；
         // 接一份日志，真机复现时能直接从 logcat 判断后台播放是否被系统拦下
@@ -642,6 +668,8 @@ class SplayerPlaybackService : MediaSessionService() {
                         "SplayerPlaybackService",
                         "系统拒绝重新进入前台服务，后台播放可能随时被回收",
                     )
+                    // 这一次更新已经被 Media3 丢掉了，改用普通 notify 把卡片内容补上
+                    fallbackToNotify()
                 }
             },
         )
@@ -700,25 +728,21 @@ class SplayerPlaybackService : MediaSessionService() {
      * 让 Media3 按当前状态重画一次通知
      *
      * 图标由通知重建时读到的会话状态决定：暂停只改 playWhenReady、真正出声才改 isPlaying，
-     * 中间没有通知重建，图标就停在上一次的样子。重建同时会重新判定要不要留前台，
-     * 暂停态下这次判定会顺手把服务退回后台，所以紧接着再把前台占回来
+     * 中间没有通知重建，图标就停在上一次的样子。重建时要不要留前台由
+     * [onUpdateNotificationAsync] 统一裁决，这里不抢前台身份，免得和 Media3 自己的判定打架
      */
     private fun refreshNotification() {
         if (session == null) return
         mainHandler.post {
-            if (session != null) {
-                triggerNotificationUpdate()
-                keepForegroundWhileLoaded()
-            }
+            if (session != null) triggerNotificationUpdate()
         }
     }
 
     /**
      * 把服务重新顶回前台
      *
-     * Media3 的 setForegroundServiceTimeoutMs 上限被钳死在 10 分钟（DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS），
-     * 暂停满 10 分钟它会自己 stopForeground(DETACH)：通知还在，服务却掉了前台身份，
-     * 应用被缓存后系统连进程带通知一起回收，表现就是暂停一段时间后控件消失
+     * 前台身份正常由通知更新自己维持，这里只兜住 Media3 判定无需前台却仍留着队列的情况：
+     * 服务一掉前台身份，应用被缓存后连进程带通知一起回收，表现就是暂停一段时间后控件失效
      */
     private fun keepForegroundWhileLoaded() {
         val exo = player ?: return
@@ -742,6 +766,43 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun postedPlaybackNotification(): StatusBarNotification? {
         val manager = getSystemService(NotificationManager::class.java) ?: return null
         return manager.activeNotifications.firstOrNull { it.id == PLAYBACK_NOTIFICATION_ID }
+    }
+
+    /**
+     * 裁决通知更新时要不要留在前台
+     *
+     * 默认实现只在播放进行中留前台：暂停满 10 分钟（DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS）就
+     * stopForeground(DETACH)，通知还在、前台身份却没了，应用随后被系统当成缓存进程冻结，
+     * 这期间的会话推送与通知重建全部停摆，卡片就停在冻结前那一帧。队列里还有歌时一律留前台，
+     * 由 Media3 自己维持，状态变化与控件重绘才不会依赖进程是否还在活跃
+     * @param session - 需要更新通知的会话
+     * @param startInForegroundRequired - Media3 建议本次是否进入前台
+     * @returns 通知更新完成的 future
+     */
+    override fun onUpdateNotificationAsync(
+        session: MediaSession,
+        startInForegroundRequired: Boolean,
+    ): ListenableFuture<Void?> {
+        val keepForeground = startInForegroundRequired || (player?.mediaItemCount ?: 0) > 0
+        // 只在「本该退回后台、却仍留着队列」的这一次记一笔，避免每次通知重建都刷日志
+        if (keepForeground && !startInForegroundRequired && !isPlaybackOngoing()) {
+            Log.i(TAG_SERVICE, "暂停中仍留前台：队列里还有歌")
+        }
+        return super.onUpdateNotificationAsync(session, keepForeground)
+    }
+
+    /**
+     * 进不了前台时改用普通通知更新落地
+     *
+     * Media3 发现需要前台却起不来时，整次更新连同卡片内容一起作废（异常只经
+     * MediaSessionService.Listener 露一次面，triggerNotificationUpdate 内部吞掉返回值），
+     * 通知栏就停在旧曲目上。notify() 不要求前台资格，用它把最后构建的内容补上
+     */
+    private fun fallbackToNotify() {
+        val built = notificationProvider?.latest ?: return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        runCatching { manager.notify(built.notificationId, built.notification) }
+            .onFailure { ProcessGuard.note(this, "通知降级落地失败：${it.message}") }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1470,16 +1531,17 @@ class SplayerPlaybackService : MediaSessionService() {
      * Android 11 起系统媒体卡片由 SystemUI 自绘，标题只取自 MediaSession 的元数据，
      * 改通知栏 RemoteViews 不会影响卡片。给会话换一个新的替身会让 Media3 重新读一遍
      * 元数据并推给 SystemUI，而真播放器的媒体项与播放位置都没动，音频不会中断
+     * @param force - 元数据没变也换替身，让会话把整份状态与元数据重发一遍，只在冻结恢复等兜底路径使用
      */
-    private fun pushSessionMetadata() {
+    private fun pushSessionMetadata(force: Boolean = false) {
         val exo = player ?: return
         val desired = withLyricTitle(withDurationFallback(baseMetadata))
         // 同一个替身实例会被 setPlayer 忽略，元数据没变时也不必制造多余回放
-        if (desired == sessionMetadata) return
+        if (!force && desired == sessionMetadata) return
         sessionMetadata = desired
         session?.setPlayer(LyricTitlePlayer(exo, desired, ::dispatchSkip))
-        // 换替身只重发元数据、不等同于通知重建，这里补一次，标题与图标一起刷新
-        refreshNotification()
+        // 换替身只重发元数据、不等同于通知重建；强制重发由调用方紧接着统一重建
+        if (!force) refreshNotification()
     }
 
     /**
@@ -1748,6 +1810,42 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         return output
     }
+}
+
+
+/**
+ * 播放通知构建入口的包装
+ *
+ * 系统拒绝服务进入前台时 Media3 会把整次通知更新连同通知内容一起丢掉，异常只经
+ * [MediaSessionService.Listener] 露一次面，调用方拿不到任何反馈。这里留一份最后构建的产物，
+ * 被拒时改用普通 notify 落地，卡片内容就不再依赖前台资格
+ * @param delegate - 真正的通知构建器，通常是 [DefaultMediaNotificationProvider]
+ */
+private class PlaybackNotificationProvider(
+    private val delegate: MediaNotification.Provider,
+) : MediaNotification.Provider {
+    /** 最近一次构建出的播放通知，含 Media3 分配的通知 id */
+    @Volatile
+    var latest: MediaNotification? = null
+        private set
+
+    override fun createNotification(
+        session: MediaSession,
+        customLayout: ImmutableList<CommandButton>,
+        actionFactory: MediaNotification.ActionFactory,
+        onNotificationChangedCallback: MediaNotification.Provider.Callback,
+    ): MediaNotification = delegate.createNotification(
+        session,
+        customLayout,
+        actionFactory,
+        onNotificationChangedCallback,
+    ).also { latest = it }
+
+    override fun handleCustomCommand(session: MediaSession, action: String, extras: Bundle): Boolean =
+        delegate.handleCustomCommand(session, action, extras)
+
+    override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+        delegate.getNotificationChannelInfo()
 }
 
 
