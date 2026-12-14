@@ -31,7 +31,8 @@
     "releasePage": "发布页",
     "ignore": "忽略此版本",
     "mirrorWarning": "加速下载已开启：安装包经第三方镜像转发，无法校验完整性，建议优先从 GitHub Release 直接下载",
-    "goGitHubRelease": "前往 GitHub Release"
+    "goGitHubRelease": "前往 GitHub Release",
+    "slowHint": "下载过慢？启用加速"
   },
   "agreement": {
     "meta": "版本 1.0 · 生效日期 2026 年 1 月 1 日",
@@ -2164,7 +2165,7 @@
     },
     "updateMirror": {
       "label": "下载加速地址",
-      "description": "默认关闭，开启后检查更新与安装包下载都经第三方镜像转发，存在被篡改风险；建议优先从 GitHub Release 直接下载",
+      "description": "未启用时安装包直连 GitHub 下载；启用后经第三方镜像转发，存在被篡改风险",
       "hint": "按顺序尝试，全部失败后回退到 GitHub 原始地址；检查更新同样会使用这些地址",
       "placeholder": "https://ghfast.top/",
       "add": "添加",
@@ -2172,7 +2173,6 @@
       "restore": "恢复默认",
       "button": "配置加速地址",
       "enableLabel": "启用加速下载",
-      "disabledHint": "未启用时安装包直连 GitHub 下载",
       "riskTitle": "加速下载存在风险",
       "riskContent": "镜像由第三方转发，无法校验安装包是否被替换，可能被植入恶意代码。建议保持关闭，优先从 GitHub Release 直接下载；仅在 GitHub 无法直连时临时开启",
       "riskAccept": "我已知晓"

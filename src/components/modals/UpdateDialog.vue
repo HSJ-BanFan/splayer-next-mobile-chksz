@@ -16,6 +16,9 @@ const mirrorEnabled = computed(() => settings.system.update.useMirror === true);
 /** 有进行中的下载时弹窗切换成进度窗口 */
 const isProgress = computed(() => update.downloadIconVisible);
 
+/** 加速配置弹窗开关，与设置页共用同一个组件 */
+const mirrorOpen = ref(false);
+
 /** 进度窗口标题随阶段变化 */
 const title = computed(() => {
   if (!isProgress.value) return t("update.dialogTitle");
@@ -98,6 +101,16 @@ const handleOpenChange = (open: boolean): void => {
           <span>{{ update.percent }}%</span>
           <span>{{ bytesText }}</span>
         </div>
+        <!-- 下载阶段就地给出加速入口，不再让用户退出弹窗去设置页找 -->
+        <SButton
+          v-if="!mirrorEnabled"
+          variant="text"
+          size="tiny"
+          class="self-start"
+          @click="mirrorOpen = true"
+        >
+          {{ t("update.slowHint") }}
+        </SButton>
       </div>
       <p
         v-if="update.errorSource === 'download' || update.errorSource === 'install'"
@@ -228,4 +241,7 @@ const handleOpenChange = (open: boolean): void => {
       </template>
     </template>
   </SDialog>
+
+  <!-- 放在更新弹窗之外，避免两个模态互相抢焦点，层级由 SDialog 自增 z-index 保证在上层 -->
+  <UpdateMirrorDialog v-model:open="mirrorOpen" />
 </template>

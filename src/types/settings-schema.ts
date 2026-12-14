@@ -73,6 +73,8 @@ export interface SettingItem {
   componentProps?: Record<string, unknown>;
   /** custom：独占整行 */
   fullWidth?: boolean;
+  /** custom：控件列按内容撑开，避免长按钮文案在窄屏固定列里换行 */
+  controlAutoWidth?: boolean;
   /** 搜索用额外关键词（i18n keys） */
   keywords?: string[];
   /** 是否参与设置搜索，默认 true */

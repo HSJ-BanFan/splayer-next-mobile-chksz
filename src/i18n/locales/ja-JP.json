@@ -31,7 +31,8 @@
     "releasePage": "リリースページ",
     "ignore": "このバージョンを無視",
     "mirrorWarning": "高速ダウンロードが有効です。インストーラーは第三者ミラーを経由するため整合性を検証できません。GitHub Release からの直接ダウンロードを推奨します",
-    "goGitHubRelease": "GitHub Release を開く"
+    "goGitHubRelease": "GitHub Release を開く",
+    "slowHint": "ダウンロードが遅い場合は高速化を有効に"
   },
   "agreement": {
     "meta": "バージョン 1.0 · 発効日 2026 年 1 月 1 日",
@@ -2164,7 +2165,7 @@
     },
     "updateMirror": {
       "label": "ダウンロード高速化アドレス",
-      "description": "既定では無効です。有効にすると更新確認とインストーラーのダウンロードが第三者ミラー経由になり、改ざんの恐れがあります。GitHub Release からの直接ダウンロードを推奨します",
+      "description": "無効のときは GitHub から直接ダウンロードし、有効にすると第三者ミラー経由となり改ざんの恐れがあります",
       "hint": "順番に試し、すべて失敗した場合は GitHub の元のアドレスにフォールバックします。更新の確認でも同じアドレスを使用します",
       "placeholder": "https://ghfast.top/",
       "add": "追加",
@@ -2172,7 +2173,6 @@
       "restore": "デフォルトに戻す",
       "button": "高速化アドレスを設定",
       "enableLabel": "高速ダウンロードを有効にする",
-      "disabledHint": "無効のときは GitHub から直接ダウンロードします",
       "riskTitle": "高速ダウンロードにはリスクがあります",
       "riskContent": "ミラーは第三者を経由するため、インストーラーが差し替えられていないかを検証できず、悪意のあるコードが仕込まれる可能性があります。オフのままにして GitHub Release からの直接ダウンロードを推奨します。GitHub に接続できない場合のみ一時的に有効にしてください",
       "riskAccept": "理解しました"

@@ -26,7 +26,10 @@ const mocks = vi.hoisted(() => ({
     openDownloadPage: vi.fn(),
     closeDialog: vi.fn(),
   },
-  settings: { system: { update: { useMirror: false } } },
+  settings: {
+    system: { update: { useMirror: false, mirrors: [] as string[] } },
+    setSystem: vi.fn(),
+  },
 }));
 vi.mock("@/stores/update", () => ({ useUpdateStore: () => mocks.store }));
 vi.mock("@/stores/settings", () => ({ useSettingsStore: () => mocks.settings }));
@@ -40,9 +43,13 @@ const mountDialog = () =>
       plugins: [
         createI18n({ legacy: false, locale: "zh-CN", missingWarn: false, fallbackWarn: false }),
       ],
-      stubs: {
+      components: {
         SDialog: { template: '<div><slot/><slot name="footer" :close="() => {}"/></div>' },
         SButton: { props: ["disabled"], template: '<button :disabled="disabled"><slot/></button>' },
+        UpdateMirrorDialog: {
+          props: ["open"],
+          template: '<div class="mirror-dialog" :data-open="open" />',
+        },
       },
     },
   });
@@ -184,6 +191,27 @@ describe("更新弹窗的阶段动作", () => {
     const wrapper = mountDialog();
 
     expect(wrapper.text()).not.toContain("update.mirrorWarning");
+    wrapper.unmount();
+  });
+
+  it("下载进度页提供加速入口，点击打开共用的配置弹窗", async () => {
+    mocks.store.downloadIconVisible = true;
+    mocks.store.phase = "downloading";
+    const wrapper = mountDialog();
+
+    expect(wrapper.find(".mirror-dialog").attributes("data-open")).toBe("false");
+    await findButton(wrapper, "update.slowHint")!.trigger("click");
+    expect(wrapper.find(".mirror-dialog").attributes("data-open")).toBe("true");
+    wrapper.unmount();
+  });
+
+  it("已启用加速下载时进度页不再提示启用加速", () => {
+    mocks.settings.system.update.useMirror = true;
+    mocks.store.downloadIconVisible = true;
+    mocks.store.phase = "downloading";
+    const wrapper = mountDialog();
+
+    expect(findButton(wrapper, "update.slowHint")).toBeUndefined();
     wrapper.unmount();
   });
 });

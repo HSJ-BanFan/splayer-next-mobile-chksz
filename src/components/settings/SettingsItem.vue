@@ -52,9 +52,12 @@ const descriptionText = computed(() =>
 );
 
 // 颜色控件自带色块 + 十六进制输入，最小宽度约 12.5rem，塞不进窄屏固定的 8rem 控件列，
-// 固定列宽会把整个控件向左顶出列外压住副标题，因此按内容撑开列宽（不超过整行宽度）
+// 固定列宽会把整个控件向左顶出列外压住副标题，因此按内容撑开列宽（不超过整行宽度）；
+// 按钮形态的自定义控件同理，固定列宽会让长文案换行撑破固定高度
 const controlColumnClass = computed(() =>
-  props.item.type === "color" ? "w-auto max-w-full" : "w-50 lt-md:w-32",
+  props.item.type === "color" || props.item.controlAutoWidth === true
+    ? "w-auto max-w-full"
+    : "w-50 lt-md:w-32",
 );
 
 // 纯动作型条目（如「服务协议与隐私政策」）整行即按钮，右侧不再重复放一个同标签按钮

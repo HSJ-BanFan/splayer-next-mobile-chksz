@@ -31,7 +31,8 @@
     "releasePage": "Release Page",
     "ignore": "Ignore This Version",
     "mirrorWarning": "Accelerated download is on: the installer is relayed by third-party mirrors and cannot be verified, prefer the GitHub Release download",
-    "goGitHubRelease": "Open GitHub Release"
+    "goGitHubRelease": "Open GitHub Release",
+    "slowHint": "Download slow? Enable acceleration"
   },
   "agreement": {
     "meta": "Version 1.0 · Effective January 1, 2026",
@@ -2164,7 +2165,7 @@
     },
     "updateMirror": {
       "label": "Download Mirrors",
-      "description": "Off by default. When enabled, both the update check and the installer download go through third-party mirrors and may be tampered with; prefer the GitHub Release download",
+      "description": "Installer downloads directly from GitHub when disabled; when enabled it is relayed by third-party mirrors and may be tampered with",
       "hint": "Tried in order and falls back to the original GitHub URL. Update checks use the same list.",
       "placeholder": "https://ghfast.top/",
       "add": "Add",
@@ -2172,7 +2173,6 @@
       "restore": "Restore Defaults",
       "button": "Configure Mirrors",
       "enableLabel": "Enable accelerated download",
-      "disabledHint": "Installer downloads directly from GitHub when disabled",
       "riskTitle": "Accelerated download carries risk",
       "riskContent": "Mirrors relay the installer through third parties, so its integrity cannot be verified and it may have been replaced or modified. Keep this off and prefer the GitHub Release download; enable it only when GitHub is unreachable",
       "riskAccept": "I understand"

@@ -74,7 +74,7 @@ const otherCategory: SettingCategory = {
           key: "updateMirror",
           type: "custom",
           component: UpdateMirrorConfig,
-          fullWidth: true,
+          controlAutoWidth: true,
           descriptionKey: "settings.updateMirror.description",
           keywords: ["settings.updateMirror.label", "settings.updateMirror.hint"],
         },
