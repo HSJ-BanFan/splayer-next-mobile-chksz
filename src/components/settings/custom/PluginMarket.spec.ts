@@ -123,4 +123,19 @@ describe("插件市场", () => {
     expect(wrapper.findAll(".card")).toHaveLength(1);
     wrapper.unmount();
   });
+
+  it("拉取期间与结束后向页面同步加载态", async () => {
+    let resolveFetch: (value: { ok: boolean }) => void = () => {};
+    holder.fetchMarket.mockReturnValue(new Promise((resolve) => (resolveFetch = resolve)));
+    const wrapper = mountMarket();
+    await flushPromises();
+
+    expect(wrapper.emitted("loading")?.at(-1)).toEqual([true]);
+
+    resolveFetch({ ok: true });
+    await flushPromises();
+
+    expect(wrapper.emitted("loading")?.at(-1)).toEqual([false]);
+    wrapper.unmount();
+  });
 });

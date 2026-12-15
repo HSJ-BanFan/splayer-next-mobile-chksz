@@ -51,7 +51,12 @@ const mountCard = () =>
         }),
       ],
       stubs: {
-        Transition: { template: "<slot />" },
+        SDialog: {
+          props: ["open", "title"],
+          emits: ["update:open"],
+          template:
+            '<div v-if="open" class="dialog"><slot/><slot name="footer" :close="() => $emit(\'update:open\', false)"/></div>',
+        },
         SButton: { template: "<button><slot /></button>" },
         SInput: {
           props: ["modelValue"],
@@ -68,7 +73,6 @@ const mountCard = () =>
         STag: { template: "<span><slot /></span>" },
         IconLucidePlus: true,
         IconLucideTrash2: true,
-        IconLucideArrowLeft: true,
       },
     },
   });
@@ -79,14 +83,23 @@ type Card = ReturnType<typeof mountCard>;
 const findButton = (wrapper: Card, text: string) =>
   wrapper.findAll("button").find((button) => button.text() === text);
 
-/** 点列表视图的「添加」，切到添加视图 */
+/** 点卡片底部的「添加」，打开弹窗 */
 const openAdd = async (wrapper: Card): Promise<void> => {
   await findButton(wrapper, "添加")!.trigger("click");
 };
 
+/** 点弹窗底部主按钮提交 */
+const submitAdd = async (wrapper: Card): Promise<void> => {
+  const button = wrapper
+    .find(".dialog")
+    .findAll("button")
+    .find((item) => item.text() === "添加")!;
+  await button.trigger("click");
+};
+
 /** 填写名称与地址 */
 const fillDraft = async (wrapper: Card, url: string): Promise<void> => {
-  const inputs = wrapper.findAll("input");
+  const inputs = wrapper.findAll(".dialog input");
   await inputs[0].setValue("自建索引");
   await inputs[1].setValue(url);
 };
@@ -98,110 +111,112 @@ beforeEach(() => {
 });
 
 describe("插件市场索引卡片", () => {
-  it("默认展示索引列表，添加入口只有一个", () => {
+  it("默认展示索引列表，只有底部一处添加入口", () => {
     const wrapper = mountCard();
 
     expect(wrapper.text()).toContain("插件索引");
     expect(wrapper.text()).toContain(BUILTIN.name);
-    // 合并去重说明已移除，底部不再有提示行
     expect(wrapper.text()).not.toContain("多个索引会合并展示");
     expect(mocks.settings.addMarketSource).not.toHaveBeenCalled();
-    expect(findButton(wrapper, "添加")).toBeTruthy();
-    expect(wrapper.findAll("button").filter((button) => button.text() === "添加")).toHaveLength(1);
-    // 列表视图没有输入框，说明没有第二处添加入口
+    expect(wrapper.find(".dialog").exists()).toBe(false);
     expect(wrapper.findAll("input")).toHaveLength(0);
+    expect(wrapper.findAll("button").filter((button) => button.text() === "添加")).toHaveLength(1);
     wrapper.unmount();
   });
 
-  it("恢复默认作为小按钮放在插件索引标题右侧", async () => {
+  it("恢复默认在插件索引标题右侧，添加按钮在索引列表下方且占满整行", () => {
     const wrapper = mountCard();
 
-    const titleRow = wrapper.find(".min-w-0 > div");
-    expect(titleRow.text()).toContain("插件索引");
+    const header = wrapper.find(".items-start");
+    expect(header.text()).toContain("插件索引");
+    expect(header.text()).toContain("恢复默认");
+
+    const body = wrapper.find(".flex.flex-col.gap-3");
+    const addButton = findButton(wrapper, "添加")!;
+    expect(addButton.attributes("block")).toBe("");
+    expect(body.element.lastElementChild).toBe(addButton.element);
+    wrapper.unmount();
+  });
+
+  it("点恢复默认只重置索引", async () => {
+    const wrapper = mountCard();
+
     await findButton(wrapper, "恢复默认")!.trigger("click");
 
     expect(mocks.settings.resetMarketSources).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 
-  it("点添加后同一张卡片切到添加视图", async () => {
+  it("点底部添加弹出弹窗，卡片内容保持原位不跳转", async () => {
     const wrapper = mountCard();
 
     await openAdd(wrapper);
 
-    expect(wrapper.text()).toContain("添加索引");
-    expect(wrapper.text()).not.toContain("插件市场的数据来源，可添加自建索引");
-    expect(wrapper.findAll("input")).toHaveLength(2);
-    wrapper.unmount();
-  });
-
-  it("返回键回到索引列表", async () => {
-    const wrapper = mountCard();
-    await openAdd(wrapper);
-
-    await wrapper.find('[aria-label="返回"]').trigger("click");
-
+    expect(wrapper.find(".dialog").exists()).toBe(true);
+    expect(wrapper.findAll(".dialog input")).toHaveLength(2);
+    expect(wrapper.text()).toContain(BUILTIN.name);
     expect(wrapper.text()).toContain("插件市场的数据来源，可添加自建索引");
-    expect(wrapper.text()).not.toContain("添加索引");
     wrapper.unmount();
   });
 
-  it("添加视图只保留返回按钮，不提供关闭按钮", async () => {
-    const wrapper = mountCard();
-    await openAdd(wrapper);
-
-    expect(wrapper.find('[aria-label="关闭"]').exists()).toBe(false);
-    await wrapper.find('[aria-label="返回"]').trigger("click");
-
-    expect(wrapper.text()).toContain("插件市场的数据来源，可添加自建索引");
-    expect(wrapper.text()).not.toContain("添加索引");
-    wrapper.unmount();
-  });
-
-  it("添加成功后自动回到列表并提示", async () => {
+  it("取消关闭弹窗并清空已填内容", async () => {
     const wrapper = mountCard();
     await openAdd(wrapper);
     await fillDraft(wrapper, CUSTOM_URL);
 
-    await findButton(wrapper, "添加")!.trigger("click");
+    await findButton(wrapper, "取消")!.trigger("click");
+
+    expect(wrapper.find(".dialog").exists()).toBe(false);
+    await openAdd(wrapper);
+    const inputs = wrapper.findAll(".dialog input");
+    expect((inputs[0].element as HTMLInputElement).value).toBe("");
+    expect((inputs[1].element as HTMLInputElement).value).toBe("");
+    wrapper.unmount();
+  });
+
+  it("添加成功后关闭弹窗并提示", async () => {
+    const wrapper = mountCard();
+    await openAdd(wrapper);
+    await fillDraft(wrapper, CUSTOM_URL);
+
+    await submitAdd(wrapper);
 
     expect(mocks.settings.addMarketSource).toHaveBeenCalledWith("自建索引", CUSTOM_URL);
     expect(mocks.toast.success).toHaveBeenCalledWith("索引已添加");
-    expect(wrapper.text()).toContain("插件市场的数据来源，可添加自建索引");
-    expect(wrapper.findAll("input")).toHaveLength(0);
+    expect(wrapper.find(".dialog").exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it("添加失败时留在添加视图并给出原因", async () => {
+  it("添加失败时弹窗留在原地并给出原因", async () => {
     mocks.settings.addMarketSource.mockReturnValue(false);
     const wrapper = mountCard();
     await openAdd(wrapper);
     await fillDraft(wrapper, "https://example.org/plugin.js");
 
-    await findButton(wrapper, "添加")!.trigger("click");
+    await submitAdd(wrapper);
 
     expect(mocks.toast.success).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain("添加索引");
-    expect(wrapper.text()).toContain("地址不合法或已存在");
-    expect(wrapper.findAll("input")).toHaveLength(2);
+    expect(wrapper.find(".dialog").exists()).toBe(true);
+    expect(wrapper.find(".dialog").text()).toContain("地址不合法或已存在");
+    expect(wrapper.findAll(".dialog input")).toHaveLength(2);
     wrapper.unmount();
   });
 
-  it("再次进入添加视图不残留上次的输入与报错", async () => {
+  it("再次打开弹窗不残留上次的输入与报错", async () => {
     mocks.settings.addMarketSource.mockReturnValue(false);
     const wrapper = mountCard();
     await openAdd(wrapper);
     await fillDraft(wrapper, "https://example.org/plugin.js");
-    await findButton(wrapper, "添加")!.trigger("click");
+    await submitAdd(wrapper);
 
-    await wrapper.find('[aria-label="返回"]').trigger("click");
+    await findButton(wrapper, "取消")!.trigger("click");
     mocks.settings.addMarketSource.mockReturnValue(true);
     await openAdd(wrapper);
 
-    const inputs = wrapper.findAll("input");
+    const inputs = wrapper.findAll(".dialog input");
     expect((inputs[0].element as HTMLInputElement).value).toBe("");
     expect((inputs[1].element as HTMLInputElement).value).toBe("");
-    expect(wrapper.text()).not.toContain("地址不合法或已存在");
+    expect(wrapper.find(".dialog").text()).not.toContain("地址不合法或已存在");
     wrapper.unmount();
   });
 });

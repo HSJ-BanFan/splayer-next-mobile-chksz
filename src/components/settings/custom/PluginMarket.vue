@@ -10,6 +10,7 @@ const { marketPlugins, marketErrors, list } = storeToRefs(pluginsStore);
 const loading = ref(false);
 const errored = ref(false);
 const installingId = ref<string | null>(null);
+const emit = defineEmits<{ loading: [value: boolean] }>();
 
 /** 拉取失败的索引，只提示域名，长地址放不下 */
 const failedSources = computed(() =>
@@ -91,6 +92,9 @@ const kindLabel = (plugin: MarketPlugin): string => {
 
 onMounted(() => void refresh());
 defineExpose({ refresh });
+
+/** 加载状态向上同步，供页面在拉取期间隐藏底部入口 */
+watch(loading, (value) => emit("loading", value), { immediate: true });
 
 /** 从市场安装 / 更新 */
 const handleInstall = async (plugin: MarketPlugin): Promise<void> => {
