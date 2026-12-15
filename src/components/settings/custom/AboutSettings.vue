@@ -137,7 +137,7 @@ const dependencies: Dependency[] = [
 
 /** 社区与资讯入口 */
 const community = computed(() => [
-  { name: REPO_NAME, url: REPO_URL, icon: IconLucideGithub },
+  { name: "Github", url: REPO_URL, icon: IconLucideGithub },
   { name: t("settings.about.issue"), url: `${REPO_URL}/issues`, icon: IconLucideBug },
   { name: t("settings.about.officialSite"), url: HOMEPAGE_URL, icon: IconLucideRss },
   { name: t("settings.about.qq"), url: "https://qm.qq.com/q/8wdfCAr74Q", icon: IconLucideUsers },
