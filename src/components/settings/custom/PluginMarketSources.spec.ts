@@ -69,7 +69,6 @@ const mountCard = () =>
         IconLucidePlus: true,
         IconLucideTrash2: true,
         IconLucideArrowLeft: true,
-        IconLucideX: true,
       },
     },
   });
@@ -104,11 +103,24 @@ describe("插件市场索引卡片", () => {
 
     expect(wrapper.text()).toContain("插件索引");
     expect(wrapper.text()).toContain(BUILTIN.name);
+    // 合并去重说明已移除，底部不再有提示行
+    expect(wrapper.text()).not.toContain("多个索引会合并展示");
     expect(mocks.settings.addMarketSource).not.toHaveBeenCalled();
     expect(findButton(wrapper, "添加")).toBeTruthy();
     expect(wrapper.findAll("button").filter((button) => button.text() === "添加")).toHaveLength(1);
     // 列表视图没有输入框，说明没有第二处添加入口
     expect(wrapper.findAll("input")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("恢复默认作为小按钮放在插件索引标题右侧", async () => {
+    const wrapper = mountCard();
+
+    const titleRow = wrapper.find(".min-w-0 > div");
+    expect(titleRow.text()).toContain("插件索引");
+    await findButton(wrapper, "恢复默认")!.trigger("click");
+
+    expect(mocks.settings.resetMarketSources).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 
@@ -134,11 +146,12 @@ describe("插件市场索引卡片", () => {
     wrapper.unmount();
   });
 
-  it("关闭按钮同样回到索引列表", async () => {
+  it("添加视图只保留返回按钮，不提供关闭按钮", async () => {
     const wrapper = mountCard();
     await openAdd(wrapper);
 
-    await wrapper.find('[aria-label="关闭"]').trigger("click");
+    expect(wrapper.find('[aria-label="关闭"]').exists()).toBe(false);
+    await wrapper.find('[aria-label="返回"]').trigger("click");
 
     expect(wrapper.text()).toContain("插件市场的数据来源，可添加自建索引");
     expect(wrapper.text()).not.toContain("添加索引");
@@ -181,7 +194,7 @@ describe("插件市场索引卡片", () => {
     await fillDraft(wrapper, "https://example.org/plugin.js");
     await findButton(wrapper, "添加")!.trigger("click");
 
-    await wrapper.find('[aria-label="关闭"]').trigger("click");
+    await wrapper.find('[aria-label="返回"]').trigger("click");
     mocks.settings.addMarketSource.mockReturnValue(true);
     await openAdd(wrapper);
 

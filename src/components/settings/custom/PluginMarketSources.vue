@@ -29,7 +29,7 @@ const openAdd = (): void => {
   view.value = "add";
 };
 
-/** 回到索引列表，返回键与关闭按钮共用这条路径 */
+/** 回到索引列表 */
 const closeAdd = (): void => {
   resetDraft();
   view.value = "list";
@@ -62,16 +62,21 @@ const handleReset = (): void => {
 <template>
   <div
     v-bind="$attrs"
-    class="rounded-xl border border-solid border-outline-variant/15 bg-surface-panel px-4 py-3"
+    class="min-h-[14.5rem] rounded-xl border border-solid border-outline-variant/15 bg-surface-panel px-4 py-3"
   >
     <Transition name="scale-switch" mode="out-in">
       <!-- 索引列表 -->
       <div v-if="view === 'list'" key="list" class="flex flex-col gap-3">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <p class="text-sm font-medium text-on-surface">
-              {{ t("settings.pluginMarket.label") }}
-            </p>
+            <div class="flex items-center gap-1.5">
+              <p class="text-sm font-medium text-on-surface">
+                {{ t("settings.pluginMarket.label") }}
+              </p>
+              <SButton variant="secondary" size="tiny" @click="handleReset">
+                {{ t("settings.pluginMarket.restore") }}
+              </SButton>
+            </div>
             <p class="mt-0.5 text-xs leading-relaxed text-on-surface-variant/60">
               {{ t("settings.pluginMarket.description") }}
             </p>
@@ -110,15 +115,6 @@ const handleReset = (): void => {
             </SButton>
           </div>
         </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p class="min-w-0 flex-1 text-xs leading-relaxed text-on-surface-variant/60">
-            {{ t("settings.pluginMarket.hint") }}
-          </p>
-          <SButton variant="text" size="tiny" @click="handleReset">
-            {{ t("settings.pluginMarket.restore") }}
-          </SButton>
-        </div>
       </div>
 
       <!-- 添加索引 -->
@@ -136,15 +132,6 @@ const handleReset = (): void => {
           <p class="min-w-0 flex-1 truncate text-sm font-medium text-on-surface">
             {{ t("settings.pluginMarket.addTitle") }}
           </p>
-          <SButton
-            variant="tertiary"
-            circle
-            :size="34"
-            :aria-label="t('common.close')"
-            @click="closeAdd"
-          >
-            <template #icon><IconLucideX /></template>
-          </SButton>
         </div>
 
         <SInput v-model="draftName" :placeholder="t('settings.pluginMarket.namePlaceholder')" />

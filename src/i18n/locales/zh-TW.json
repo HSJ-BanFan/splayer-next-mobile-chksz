@@ -2384,7 +2384,6 @@
     "pluginMarket": {
       "label": "外掛索引",
       "description": "外掛市場的資料來源，可新增自建索引",
-      "hint": "多個索引會合併顯示，同一外掛依 id 去重，越前面的索引優先",
       "addTitle": "新增索引",
       "builtin": "內建",
       "namePlaceholder": "索引名稱",

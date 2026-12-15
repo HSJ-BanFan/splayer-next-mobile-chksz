@@ -2384,7 +2384,6 @@
     "pluginMarket": {
       "label": "Plugin sources",
       "description": "Where the plugin market comes from; add your own index",
-      "hint": "Sources are merged; duplicates are removed by plugin id, earlier sources win",
       "addTitle": "Add source",
       "builtin": "Built-in",
       "namePlaceholder": "Source name",
