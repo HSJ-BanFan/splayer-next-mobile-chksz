@@ -6,7 +6,7 @@
 
 <p>A music player for Android built around lyrics.</p>
 
-[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases)
+[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest)
 [![License](https://img.shields.io/github/license/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/blob/main/LICENSE)
 [![Stars](https://img.shields.io/github/stars/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/stargazers)
 
@@ -149,21 +149,21 @@ yet. The full compatibility matrix lives in [docs/android/plugins.md](docs/andro
 
 ## Install
 
-Download the APK matching your device architecture from [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) and install it. Sideloading requires allowing installs from unknown sources.
+Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it (current version: [v1.2.2-community](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.2-community)). Sideloading requires allowing installs from unknown sources.
 
 > **Signing note:** This repository uses its own release signing key, which differs from the upstream SPlayer-Next-Mobile official package. The application ID remains `com.splayer.next`, but an upstream official build already installed on the device cannot be updated in place because of the signature mismatch — uninstall it first (this clears app data).
 
-| Package (`<version>` matches the release tag) | Architecture                         |
-| --------------------------------------------- | ------------------------------------ |
-| `SPlayer-Next-<version>-arm64-v8a.apk`        | 64-bit ARM, most phones since 2017   |
-| `SPlayer-Next-<version>-armeabi-v7a.apk`      | 32-bit ARM, older devices            |
-| `SPlayer-Next-<version>-x86_64.apk`           | x86_64 emulators and tablets         |
-| `SPlayer-Next-<version>-x86.apk`              | x86 emulators and tablets            |
-| `SPlayer-Next-<version>-universal.apk`        | Every architecture, largest download |
+| Package (`<version>` is the app version) | Architecture                         |
+| ---------------------------------------- | ------------------------------------ |
+| `SPlayer-Next-<version>-arm64-v8a.apk`   | 64-bit ARM, most phones since 2017   |
+| `SPlayer-Next-<version>-armeabi-v7a.apk` | 32-bit ARM, older devices            |
+| `SPlayer-Next-<version>-x86_64.apk`      | x86_64 emulators and tablets         |
+| `SPlayer-Next-<version>-x86.apk`         | x86 emulators and tablets            |
+| `SPlayer-Next-<version>-universal.apk`   | Every architecture, largest download |
 
 ### Mainland China mirror (GitHub accelerators)
 
-Prefer direct downloads from [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases). If GitHub is unreachable, prepend a third-party accelerator prefix (for example `https://ghfast.top/`) to the full release asset URL, or use the in-app accelerator mirror option under Settings → Other → accelerator mirrors — it is **off by default** and shows a risk confirmation before enabling. Third-party proxies cannot verify that a package was not replaced or modified; verify checksums after downloading.
+Prefer direct downloads from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest). If GitHub is unreachable, prepend a third-party accelerator prefix (for example `https://ghfast.top/`) to the full release asset URL, or use the in-app accelerator mirror option under Settings → Other → accelerator mirrors — it is **off by default** and shows a risk confirmation before enabling. Third-party proxies cannot verify that a package was not replaced or modified; verify checksums after downloading.
 
 ## Build from source
 

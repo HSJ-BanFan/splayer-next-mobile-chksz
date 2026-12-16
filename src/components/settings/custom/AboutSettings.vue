@@ -18,6 +18,7 @@ import {
 } from "@/utils/config";
 import IconLucideGithub from "~icons/lucide/github";
 import IconLucideBug from "~icons/lucide/bug";
+import IconLucideDownload from "~icons/lucide/download";
 import IconLucidePuzzle from "~icons/lucide/puzzle";
 import IconLucideGitFork from "~icons/lucide/git-fork";
 import IconLucideFileText from "~icons/lucide/file-text";
@@ -139,14 +140,16 @@ const dependencies: Dependency[] = [
   },
 ];
 
-/** 内置插件仓库与上游 Android 仓库 */
+/** 内置插件仓库、上游 Android 仓库与最新发布页 */
 const PLUGIN_REPO_URL = "https://github.com/HSJ-BanFan/splayer-chksz-plugin";
 const UPSTREAM_REPO_URL = "https://github.com/LiuyeStudio/SPlayer-Next-Mobile";
+const RELEASE_URL = `${REPO_URL}/releases/latest`;
 
 /** 社区与资讯入口 */
 const community = computed(() => [
   { name: "GitHub", url: REPO_URL, icon: IconLucideGithub },
   { name: t("settings.about.issue"), url: `${REPO_URL}/issues`, icon: IconLucideBug },
+  { name: t("settings.about.download"), url: RELEASE_URL, icon: IconLucideDownload },
   { name: t("settings.about.pluginSource"), url: PLUGIN_REPO_URL, icon: IconLucidePuzzle },
   { name: t("settings.about.upstreamProject"), url: UPSTREAM_REPO_URL, icon: IconLucideGitFork },
   {

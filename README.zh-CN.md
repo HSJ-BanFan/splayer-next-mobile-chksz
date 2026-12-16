@@ -6,7 +6,7 @@
 
 <p>一个以歌词为核心的安卓音乐播放器</p>
 
-[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases)
+[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest)
 [![License](https://img.shields.io/github/license/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/blob/main/LICENSE)
 [![Stars](https://img.shields.io/github/stars/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/stargazers)
 
@@ -121,21 +121,21 @@
 
 ## 安装
 
-从 [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) 下载与设备架构匹配的 APK 安装。侧载需要允许「安装未知来源应用」。
+从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 下载与设备架构匹配的 APK 安装（当前版本：[v1.2.2-community](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.2-community)）。侧载需要允许「安装未知来源应用」。
 
 > **签名说明**：本仓库使用自有的发布签名密钥，与上游 SPlayer-Next-Mobile 官方安装包签名不同。虽然包名仍为 `com.splayer.next`，但若设备上已安装上游官方包，会因签名不一致无法直接覆盖，请先卸载旧版本（会清除应用数据）再安装。
 
-| 安装包（`<version>` 以 Release 标签为准） | 适用架构                           |
-| ----------------------------------------- | ---------------------------------- |
-| `SPlayer-Next-<version>-arm64-v8a.apk`    | 64 位 ARM，2017 年后的绝大多数手机 |
-| `SPlayer-Next-<version>-armeabi-v7a.apk`  | 32 位 ARM，较老的设备              |
-| `SPlayer-Next-<version>-x86_64.apk`       | x86_64 模拟器与平板                |
-| `SPlayer-Next-<version>-x86.apk`          | x86 模拟器与平板                   |
-| `SPlayer-Next-<version>-universal.apk`    | 全架构通用，体积最大               |
+| 安装包（`<version>` 为应用版本号）       | 适用架构                           |
+| ---------------------------------------- | ---------------------------------- |
+| `SPlayer-Next-<version>-arm64-v8a.apk`   | 64 位 ARM，2017 年后的绝大多数手机 |
+| `SPlayer-Next-<version>-armeabi-v7a.apk` | 32 位 ARM，较老的设备              |
+| `SPlayer-Next-<version>-x86_64.apk`      | x86_64 模拟器与平板                |
+| `SPlayer-Next-<version>-x86.apk`         | x86 模拟器与平板                   |
+| `SPlayer-Next-<version>-universal.apk`   | 全架构通用，体积最大               |
 
 ### 国内下载（加速镜像）
 
-建议优先从 [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) 直链下载。如 GitHub 访问困难，可在完整 Release 资源地址前拼接第三方加速代理前缀（例如 `https://ghfast.top/`），或使用应用内「设置 → 其他设置 → 加速镜像」功能——该功能默认关闭，开启前会提示第三方代理风险。第三方代理无法验证包体是否被替换或篡改，请自行核对校验值。
+建议优先从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 直链下载。如 GitHub 访问困难，可在完整 Release 资源地址前拼接第三方加速代理前缀（例如 `https://ghfast.top/`），或使用应用内「设置 → 其他设置 → 加速镜像」功能——该功能默认关闭，开启前会提示第三方代理风险。第三方代理无法验证包体是否被替换或篡改，请自行核对校验值。
 
 ## 从源码构建
 

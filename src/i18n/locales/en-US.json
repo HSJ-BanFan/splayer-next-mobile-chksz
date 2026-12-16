@@ -1059,6 +1059,7 @@
       "updateFailed": "Failed to check for updates",
       "openRelease": "Download",
       "issue": "Report a bug",
+      "download": "Download Latest",
       "pluginSource": "ChKSz Source Plugin",
       "upstreamProject": "Upstream Android Project",
       "thirdPartyNotices": "Third-Party Notices",
