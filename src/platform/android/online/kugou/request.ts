@@ -29,6 +29,8 @@ export interface KgBody {
 export interface KgGatewayOptions {
   /** 请求方法，网关搜索与 privilege 用 POST */
   method?: "GET" | "POST";
+  /** 网关地址，个别接口走 openapi 域名 */
+  baseURL?: string;
   /** 查询参数，会与设备默认参数合并 */
   params?: Record<string, unknown>;
   /** 请求体，参与签名计算 */
@@ -91,6 +93,7 @@ export const kgGatewayRequest = async <T = KgBody>(
   options: KgGatewayOptions = {},
 ): Promise<T> => {
   const method = options.method ?? "GET";
+  const baseURL = options.baseURL ?? KG_GATEWAY_URL;
   const clienttime = Math.floor(Date.now() / 1000);
   const mid = getDeviceMid();
   const serializedData = options.data ? JSON.stringify(options.data) : "";
@@ -125,7 +128,7 @@ export const kgGatewayRequest = async <T = KgBody>(
   };
 
   const response = await httpPlugin.request({
-    url: `${KG_GATEWAY_URL}${path}?${query.toString()}`,
+    url: `${baseURL}${path}?${query.toString()}`,
     method,
     headers,
     ...(method === "POST" ? { body: serializedData } : {}),

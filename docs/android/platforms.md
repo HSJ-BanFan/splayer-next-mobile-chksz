@@ -26,6 +26,8 @@ src/platform/android/online/kugou/     config / crypto / request / endpoints{sea
 | QQ 音乐 | 可以，匿名可搜索并可取付费曲目以外的免费直链 | 匿名不需要；`qm_keyst`/`qqmusic_key` + `uin` 才可能拿到会员与无损，Android **尚未接入** | `POST musics.fcg?sign=`（`DoSearchForQQMusicLite`），四分类                                                                        | `POST musicu.fcg` 的 `music.vkey.GetVkey` / `UrlGetVkey` | `AI00.flac` hi-res、`F000.flac` lossless、`M800.mp3` hq、`M500.mp3` sq、`C400.m4a` lq |
 | 酷狗    | 可以，匿名可搜索并可取免费曲目               | 匿名不需要；会员曲需要 `token` + `userid`（概念版参数），Android **尚未接入**           | `mobilecdn .../v3/search/song`，失败兜底 `songsearch .../song_search_v2`；专辑/歌手/歌单走网关 `/v1/search/{album,author,special}` | 网关 `/v5/url`（需 `key` 签名）                          | `128`、`320`、`flac`、`high`（hi-res）                                                |
 
+歌手页的 `artist` 接口也由本地官方实现提供：QQ 音乐走 `GetSingerSongList` 与 `get_singer_album`，酷狗先按数字 ID 或歌手名解析 `author_id`，再拉取 `/kmr/v3/author`、`/kmr/v1/audio_group/author` 与 `/kmr/v1/author/albums`
+
 ## QQ 音乐
 
 搜索必须发到 `https://u.y.qq.com/cgi-bin/musics.fcg?sign=...`，签名算法与桌面版一致：

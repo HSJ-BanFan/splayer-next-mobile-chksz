@@ -6,6 +6,7 @@
  */
 
 import type { PlatformModule, PlatformResponse } from "../http";
+import { qqArtist } from "./endpoints/artist";
 import { qqSearch } from "./endpoints/search";
 import { qqSongUrl } from "./endpoints/songUrl";
 
@@ -13,6 +14,7 @@ import { qqSongUrl } from "./endpoints/songUrl";
 const modules: Record<string, PlatformModule> = {
   search: qqSearch,
   song_url: qqSongUrl,
+  artist: qqArtist,
 };
 
 /**

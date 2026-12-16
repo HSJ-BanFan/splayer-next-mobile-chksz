@@ -1,5 +1,5 @@
 /**
- * QQ 音乐搜索与取址的单元测试
+ * QQ 音乐搜索、取址与歌手的单元测试
  *
  * 响应样本取自真实接口结构（已删掉与映射无关的字段），
  * 原生 HTTP 插件被打桩，因此断言的是参数拼装、签名与字段映射本身
@@ -11,6 +11,8 @@ const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 
 vi.mock("../../plugins/http", () => ({ httpPlugin: { request: requestMock } }));
 
+import { callQQMusic } from "./api";
+import { qqArtist } from "./endpoints/artist";
 import { qqSearch } from "./endpoints/search";
 import { qqSongUrl } from "./endpoints/songUrl";
 
@@ -153,6 +155,147 @@ describe("QQ 音乐取址", () => {
 
   it("缺少 mid 直接返回 400", async () => {
     const result = await qqSongUrl({ mid: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+});
+
+/** 歌手接口的响应样本，按 module 分发 */
+const ARTIST_RESPONSES: Record<string, unknown> = {
+  "musichall.song_list_server": {
+    singerMid: "artistmid",
+    totalNum: 120,
+    songList: [
+      {
+        songInfo: {
+          id: 1,
+          mid: "songmid",
+          title: "晴天",
+          interval: 269,
+          singer: [{ mid: "artistmid", name: "周杰伦" }],
+          album: { mid: "albummid", name: "叶惠美" },
+          file: { media_mid: "media" },
+        },
+      },
+    ],
+  },
+  "music.web_singer_info_svr": {
+    total: 1,
+    list: [
+      {
+        album_mid: "albummid",
+        album_name: "叶惠美",
+        singer_name: "周杰伦",
+        pub_time: "2003-07-31",
+        latest_song: { song_count: 11 },
+      },
+    ],
+  },
+};
+
+/**
+ * 让 fcg 请求按业务 module 返回歌手接口样本
+ */
+const respondArtist = (): void => {
+  requestMock.mockImplementation(async (call: { body: string }) => {
+    const payload = JSON.parse(call.body) as {
+      request?: { module?: string; method?: string; param?: Record<string, unknown> };
+    };
+    const data = ARTIST_RESPONSES[payload.request?.module ?? ""];
+    return {
+      status: 200,
+      body: JSON.stringify({
+        code: 0,
+        request: { code: data ? 0 : -1, data },
+      }),
+    };
+  });
+};
+
+/** 取全部已发出的请求体 */
+const sentRequests = (): Array<{ url: string; body: Record<string, unknown> }> =>
+  requestMock.mock.calls.map(([call]) => {
+    const request = call as { url: string; body: string };
+    return { url: request.url, body: JSON.parse(request.body) as Record<string, unknown> };
+  });
+
+describe("QQ 音乐歌手", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("拉取歌手歌曲分页并映射资料与专辑", async () => {
+    respondArtist();
+    const result = await qqArtist({ mid: "artistmid", offset: 50, limit: 20 });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      artist: { mid: "artistmid", name: "周杰伦", songCount: 120, albumCount: 1 },
+      songs: [
+        expect.objectContaining({
+          id: "1",
+          mid: "songmid",
+          name: "晴天",
+          artist: "周杰伦",
+          album: "叶惠美",
+          albumMid: "albummid",
+          mediaMid: "media",
+          duration: 269000,
+        }),
+      ],
+      albums: [
+        expect.objectContaining({
+          id: "albummid",
+          name: "叶惠美",
+          artist: "周杰伦",
+          trackCount: 11,
+          publishTime: "2003-07-31",
+        }),
+      ],
+    });
+
+    const requests = sentRequests();
+    expect(requests).toHaveLength(2);
+    for (const request of requests)
+      expect(new URL(request.url).pathname).toBe("/cgi-bin/musicu.fcg");
+    const songsRequest = requests.find(
+      (request) =>
+        (request.body.request as { module?: string }).module === "musichall.song_list_server",
+    );
+    expect(songsRequest?.body.request).toMatchObject({
+      method: "GetSingerSongList",
+      param: { singerMid: "artistmid", order: 1, begin: 50, num: 20 },
+    });
+    const albumsRequest = requests.find(
+      (request) =>
+        (request.body.request as { module?: string }).module === "music.web_singer_info_svr",
+    );
+    expect(albumsRequest?.body.request).toMatchObject({
+      method: "get_singer_album",
+      param: { singermid: "artistmid", order: "time", begin: 0, num: 200, exstatus: 1 },
+    });
+  });
+
+  it("includeAlbums 为 false 时只拉歌曲", async () => {
+    respondArtist();
+    const result = await qqArtist({
+      mid: "artistmid",
+      offset: 50,
+      limit: 20,
+      includeAlbums: false,
+    });
+
+    expect(result.body).toMatchObject({
+      code: 200,
+      artist: { mid: "artistmid", name: "周杰伦", songCount: 120, albumCount: 0 },
+      albums: [],
+    });
+    expect(sentRequests()).toHaveLength(1);
+  });
+
+  it("缺少 mid 直接返回 400", async () => {
+    const result = await callQQMusic("artist", { mid: "" });
     expect(result.body).toMatchObject({ code: 400 });
     expect(requestMock).not.toHaveBeenCalled();
   });

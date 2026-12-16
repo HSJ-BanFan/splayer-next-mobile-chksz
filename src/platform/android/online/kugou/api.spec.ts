@@ -1,5 +1,5 @@
 /**
- * 酷狗搜索与取址的单元测试
+ * 酷狗搜索、取址与歌手的单元测试
  *
  * 响应样本取自真实接口结构（已删掉与映射无关的字段），
  * 原生 HTTP 插件被打桩，断言签名参数、路由头与字段映射本身
@@ -11,6 +11,9 @@ const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 
 vi.mock("../../plugins/http", () => ({ httpPlugin: { request: requestMock } }));
 
+import { callKugou } from "./api";
+import { signParamsKey } from "./crypto";
+import { kgArtist } from "./endpoints/artist";
 import { kgSearch } from "./endpoints/search";
 import { kgSongUrl } from "./endpoints/songUrl";
 
@@ -292,5 +295,202 @@ describe("酷狗取址", () => {
     const result = await kgSongUrl({ hash: "" });
     expect(result.body).toMatchObject({ code: 400 });
     expect(requestMock).not.toHaveBeenCalled();
+  });
+});
+
+/** 歌手接口的响应样本，按路径分发 */
+const ARTIST_RESPONSES: Record<string, unknown> = {
+  "/v1/search/author": { status: 1, error_code: 0, data: { lists: [{ AuthorId: 12345 }] } },
+  "/kmr/v3/author": {
+    data: {
+      author_id: 12345,
+      author_name: "周杰伦",
+      sizable_avatar: "http://avatar/{size}.jpg",
+      fansnums: 1000,
+      intro: "华语流行歌手",
+    },
+  },
+  "/kmr/v1/audio_group/author": {
+    total: 1,
+    data: [
+      {
+        audio_id: 101,
+        album_audio_id: 202,
+        audio_name: "晴天",
+        album_id: 303,
+        album_name: "叶惠美",
+        author_name: "周杰伦",
+        authors: [{ author_id: 88, author_name: "周杰伦" }],
+        hash: "hash128",
+        filesize: 4300000,
+        timelength: 269000,
+        hash_320: "hash320",
+        filesize_320: 10000000,
+        trans_param: { union_cover: "http://imge/{size}.jpg" },
+        pay_type: 3,
+      },
+    ],
+  },
+  "/kmr/v1/author/albums": {
+    total: 1,
+    data: [
+      {
+        album_id: 303,
+        album_name: "叶惠美",
+        sizable_cover: "http://img/{size}.jpg",
+        author_name: "周杰伦",
+        song_count: 11,
+        publish_date: "2003-07-31",
+      },
+    ],
+  },
+};
+
+/**
+ * 让网关请求按路径返回歌手接口样本
+ */
+const respondArtist = (): void => {
+  requestMock.mockImplementation(async (call: { url: string }) => {
+    const path = new URL(call.url).pathname;
+    return { status: 200, body: JSON.stringify(ARTIST_RESPONSES[path] ?? {}) };
+  });
+};
+
+/** 按路径取已发出的请求 */
+const requestsByPath = (path: string) =>
+  requestMock.mock.calls
+    .map(([call]) => {
+      const request = call as { url: string; headers: Record<string, string>; body?: string };
+      return {
+        url: new URL(request.url),
+        headers: request.headers,
+        body: request.body ? (JSON.parse(request.body) as Record<string, unknown>) : undefined,
+      };
+    })
+    .filter((request) => request.url.pathname === path);
+
+describe("酷狗歌手", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("歌手名解析为 ID 并映射资料、歌曲与专辑", async () => {
+    respondArtist();
+    const result = await kgArtist({ id: "周杰伦" });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      artist: {
+        id: "12345",
+        name: "周杰伦",
+        cover: "https://avatar/300.jpg",
+        avatar: "https://avatar/300.jpg",
+        songCount: 1,
+        albumCount: 1,
+        fansCount: 1000,
+        intro: "华语流行歌手",
+      },
+      songs: [
+        expect.objectContaining({
+          id: "101",
+          audioId: 101,
+          albumAudioId: 202,
+          hash: "hash128",
+          name: "晴天",
+          artist: "周杰伦",
+          album: "叶惠美",
+          albumId: "303",
+          duration: 269000,
+          interval: 269,
+          qualities: ["128k", "320k"],
+          hashes: { "128k": "hash128", "320k": "hash320" },
+          sizes: { "128k": 4300000, "320k": 10000000 },
+          cover: "https://imge/300.jpg",
+          pay: expect.objectContaining({ payplay: 3 }),
+        }),
+      ],
+      albums: [
+        expect.objectContaining({
+          id: "303",
+          name: "叶惠美",
+          cover: "https://img/300.jpg",
+          artist: "周杰伦",
+          artistId: "12345",
+          trackCount: 11,
+          publishTime: "2003-07-31",
+        }),
+      ],
+    });
+
+    const [search] = requestsByPath("/v1/search/author");
+    expect(search.url.searchParams.get("keyword")).toBe("周杰伦");
+    expect(search.url.searchParams.get("pagesize")).toBe("1");
+
+    const [detail] = requestsByPath("/kmr/v3/author");
+    expect(detail.url.host).toBe("gateway.kugou.com");
+    expect(detail.url.searchParams.get("appid")).toBe("1005");
+    expect(detail.url.searchParams.get("signature")).toMatch(/^[0-9a-f]{32}$/);
+    expect(detail.headers["x-router"]).toBe("openapi.kugou.com");
+    expect(detail.headers["kg-tid"]).toBe("36");
+    expect(detail.body).toEqual({ author_id: "12345" });
+  });
+
+  it("歌手歌曲走 openapi 域名并携带参数密钥", async () => {
+    respondArtist();
+    await kgArtist({ id: "周杰伦" });
+
+    const [songs] = requestsByPath("/kmr/v1/audio_group/author");
+    expect(songs.url.host).toBe("openapi.kugou.com");
+    expect(songs.headers["x-router"]).toBe("openapi.kugou.com");
+    expect(songs.headers["kg-tid"]).toBe("220");
+    expect(songs.body).toMatchObject({
+      author_id: "12345",
+      pagesize: 300,
+      page: 1,
+      sort: 1,
+      area_code: "all",
+    });
+    expect(typeof songs.body?.clienttime).toBe("number");
+    expect(songs.body?.key).toBe(signParamsKey(songs.body?.clienttime as number));
+
+    const [albums] = requestsByPath("/kmr/v1/author/albums");
+    expect(albums.url.host).toBe("gateway.kugou.com");
+    expect(albums.headers["kg-tid"]).toBe("36");
+    expect(albums.body).toEqual({
+      author_id: "12345",
+      pagesize: 300,
+      page: 1,
+      sort: 3,
+      category: 1,
+      area_code: "all",
+    });
+  });
+
+  it("数字 ID 直接使用，不再搜索歌手", async () => {
+    respondArtist();
+    const result = await kgArtist({ id: "12345" });
+
+    expect(result.body).toMatchObject({ code: 200 });
+    expect(requestsByPath("/v1/search/author")).toHaveLength(0);
+    expect(requestsByPath("/kmr/v3/author")).toHaveLength(1);
+  });
+
+  it("参数密钥签名与桌面版公式一致", () => {
+    expect(signParamsKey(1797437001)).toBe("9766593078f71b9150d0bd3ffad8c899");
+  });
+
+  it("缺少 id 直接返回 400", async () => {
+    const result = await callKugou("artist", { id: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+
+  it("歌手名不存在时报错", async () => {
+    requestMock.mockResolvedValue({
+      status: 200,
+      body: JSON.stringify({ status: 1, error_code: 0, data: { lists: [] } }),
+    });
+    await expect(kgArtist({ id: "不存在的歌手" })).rejects.toThrow(/不存在/);
   });
 });

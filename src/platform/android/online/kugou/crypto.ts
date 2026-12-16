@@ -6,7 +6,7 @@
  */
 
 import { md5Hex } from "../crypto/md5";
-import { KG_APPID, KG_DEVICE_GUID } from "./config";
+import { KG_APPID, KG_CLIENTVER, KG_DEVICE_GUID } from "./config";
 
 /** 标准版 Android 接口签名盐值 */
 const ANDROID_SIGN_SALT = "OIlwieks28dk2k092lksi2UIkp";
@@ -52,6 +52,20 @@ export const signatureAndroidParams = (params: Record<string, unknown>, data = "
     .join("");
   return md5Hex(`${ANDROID_SIGN_SALT}${serialized}${data}${ANDROID_SIGN_SALT}`);
 };
+
+/**
+ * 计算参数密钥签名
+ * 算法为 `md5(appid + salt + clientver + data)`
+ * @param data - 签名数据，如时间戳或 hash
+ * @param appid - 客户端标识
+ * @param clientver - 客户端版本号
+ * @returns 32 位小写十六进制签名
+ */
+export const signParamsKey = (
+  data: string | number,
+  appid = KG_APPID,
+  clientver = KG_CLIENTVER,
+): string => md5Hex(`${appid}${ANDROID_SIGN_SALT}${clientver}${data}`);
 
 /**
  * 计算取址接口的 key 参数

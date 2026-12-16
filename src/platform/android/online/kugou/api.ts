@@ -5,6 +5,7 @@
  * 与酷我、网易云的 api.ts 保持同一种失败语义
  */
 
+import { kgArtist } from "./endpoints/artist";
 import { kgSearch } from "./endpoints/search";
 import { kgSongUrl } from "./endpoints/songUrl";
 import type { PlatformModule, PlatformResponse } from "../http";
@@ -13,6 +14,7 @@ import type { PlatformModule, PlatformResponse } from "../http";
 const modules: Record<string, PlatformModule> = {
   search: kgSearch,
   song_url: kgSongUrl,
+  artist: kgArtist,
 };
 
 /**
