@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm android:sync
-          (cd android && ./gradlew :app:assembleRelease --console=plain)
+          (cd android && bash gradlew :app:assembleRelease --console=plain)
 
       - name: Package release assets
         run: |
