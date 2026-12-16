@@ -19,6 +19,34 @@
 - [ ] 后续发版递增 `android/app/build.gradle` 的 `versionCode` 与 `versionName`，保持签名与 `applicationId` 一致以支持本仓库版本覆盖安装。
 - [ ] 发布 APK 时同时提供对应源码（本仓库的 tag/commit）与 `THIRD_PARTY_NOTICES.md`。
 
+## 自动发布（GitHub Actions）
+
+`.github/workflows/android-release.yml` 在推送 `v*` 标签时自动构建签名 release APK，并把 APK、`SHA256SUMS.txt`、`THIRD_PARTY_NOTICES.md`、`LICENSE` 与插件许可上传到同名 GitHub Release（Release 已存在则覆盖附件）。在 Actions 页手动触发时只构建并上传 artifact，不发布 Release。
+
+首次启用前需在仓库 Settings → Secrets and variables → Actions 配置以下 Secrets（**不要**提交到仓库）：
+
+| Secret                      | 内容                                                       |
+| --------------------------- | ---------------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | `android/app/splayer-release.keystore` 的 Base64（单行）   |
+| `ANDROID_KEYSTORE_PASSWORD` | `android/keystore.properties` 中的 `storePassword`         |
+| `ANDROID_KEY_ALIAS`         | `android/keystore.properties` 中的 `keyAlias`（`splayer`） |
+| `ANDROID_KEY_PASSWORD`      | `android/keystore.properties` 中的 `keyPassword`           |
+
+可在 Git Bash 中从本机文件直接写入仓库 Secrets，避免口令出现在命令行历史上：
+
+```bash
+gh secret set ANDROID_KEYSTORE_BASE64 -R HSJ-BanFan/splayer-next-mobile-chksz \
+  < <(base64 -w0 android/app/splayer-release.keystore)
+grep '^storePassword=' android/keystore.properties | cut -d= -f2- \
+  | gh secret set ANDROID_KEYSTORE_PASSWORD -R HSJ-BanFan/splayer-next-mobile-chksz
+grep '^keyAlias=' android/keystore.properties | cut -d= -f2- \
+  | gh secret set ANDROID_KEY_ALIAS -R HSJ-BanFan/splayer-next-mobile-chksz
+grep '^keyPassword=' android/keystore.properties | cut -d= -f2- \
+  | gh secret set ANDROID_KEY_PASSWORD -R HSJ-BanFan/splayer-next-mobile-chksz
+```
+
+推送标签后工作流会以 `package.json` 的版本号为 APK 命名（`SPlayer-Next-<version>-<abi>.apk`），并校验签名与对齐。
+
 ## 许可与合规
 
 - [ ] `THIRD_PARTY_NOTICES.md`、`licenses/chksz.splayer-source.LICENSE` 随仓库与发布说明一起提供
@@ -39,6 +67,7 @@
 ## 待完成
 
 - [x] 在 GitHub 创建仓库 `HSJ-BanFan/splayer-next-mobile-chksz` 并推送 `main` 分支（本地 `origin` 指向新仓库，上游保留为 `upstream`）
-- [ ] 创建首个 GitHub Release 并上传各 ABI APK 与校验值；之后 README 与关于页里的 Releases、Issue、commit 链接才会指向可用内容
+- [x] 创建首个 GitHub Release `v1.2.2-community` 并上传各 ABI APK 与校验值
+- [ ] 配置 `android-release.yml` 所需的 4 个签名 Secrets 并验证自动发布流程
 - [x] 在 Android SDK platform 37 环境完成 Gradle 编译与签名包构建（`assembleRelease` 成功，已通过 `apksigner` / `zipalign` 校验）
 - [ ] 真机安装与功能验收（安装、搜索、官方优先/插件回退、插件设置与冷启动 Key 保留、心动模式进入/续推/退出恢复、后台播放）
