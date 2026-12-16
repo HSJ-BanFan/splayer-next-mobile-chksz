@@ -1,7 +1,7 @@
 import type { SettingSection } from "@/types/settings-schema";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import { IS_APPX } from "@/utils/config";
-import { can } from "@/platform/capabilities";
+import { can, platform } from "@/platform/capabilities";
 import { useUpdateStore } from "@/stores/update";
 
 export const updateSection: SettingSection = {
@@ -12,6 +12,8 @@ export const updateSection: SettingSection = {
     {
       key: "updateChannel",
       type: "select",
+      // Android 目前只跟进 GitHub 正式 Release，不提供桌面端的多通道切换
+      visible: () => platform !== "android",
       disabled: () => useUpdateStore().phase === "installing",
       binding: { store: "settings", path: "system.update.channel" },
       options: UPDATE_CHANNELS.map((channel) => ({

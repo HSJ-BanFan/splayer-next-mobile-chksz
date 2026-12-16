@@ -8,6 +8,9 @@ const { t } = i18n.global;
 /** 需要进度窗口承载的阶段，下载失败也留在窗口里就地重试 */
 const PROGRESS_PHASES: UpdateState["phase"][] = ["downloading", "downloaded", "installing"];
 
+/** 应用回到前台时静默检查更新的最小间隔，避免频繁请求 */
+const RESUME_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
 export const useUpdateStore = defineStore("update", () => {
   const settings = useSettingsStore();
   const snapshot = shallowRef<UpdateState | null>(null);
@@ -35,6 +38,8 @@ export const useUpdateStore = defineStore("update", () => {
   /** 用户点过「忽略」的版本，仅静默检查跳过，手动检查照常提示 */
   const ignoredVersion = computed(() => settings.system.update.ignoredVersion);
   let lastNotification = -1;
+  let lastCheckAt = Date.now();
+  let checking = false;
 
   /**
    * 忽略迟到的拉取结果，原生快照是唯一状态来源
@@ -73,6 +78,25 @@ export const useUpdateStore = defineStore("update", () => {
     if (event.notification === "error" && event.manual) toast.error(t("update.failed"));
   };
 
+  /**
+   * 静默检查更新
+   *
+   * 仅在开启自动检查、没有检查/下载任务时执行；失败不打扰用户。
+   */
+  const silentCheck = async (): Promise<void> => {
+    if (checking || !settings.system.update.autoCheck) return;
+    if (mode.value === "store" || downloadIconVisible.value || phase.value === "checking") return;
+    checking = true;
+    lastCheckAt = Date.now();
+    try {
+      applyState(await window.api.update.check(false));
+    } catch (error) {
+      console.warn("[update] 自动检查更新失败", error);
+    } finally {
+      checking = false;
+    }
+  };
+
   const unsubscribe = window.api.update.onEvent(handleEvent);
   onScopeDispose(unsubscribe);
   void window.api.update
@@ -84,12 +108,18 @@ export const useUpdateStore = defineStore("update", () => {
         progressOpen.value = true;
         return;
       }
-      // 忽略记录存在后端配置里，静默检查前先确保配置已加载
+      // 忽略记录与自动检查开关存在后端配置里，静默检查前先确保配置已加载
       await settings.ensureSystemLoaded();
-      if (phase.value === "idle" && mode.value !== "store")
-        applyState(await window.api.update.check(false));
+      if (phase.value === "idle" && mode.value !== "store") await silentCheck();
     })
     .catch(console.warn);
+
+  /** 应用回到前台时节流地静默检查一次，避免长时间驻留后台错过新版本 */
+  const checkOnResume = (): void => {
+    if (document.visibilityState !== "visible") return;
+    if (Date.now() - lastCheckAt < RESUME_CHECK_INTERVAL_MS) return;
+    void silentCheck();
+  };
 
   /** 打开进度窗口，下载中与待安装时复用同一个窗口 */
   const openProgress = (): void => {
@@ -113,6 +143,7 @@ export const useUpdateStore = defineStore("update", () => {
     } else if (hasUpdate.value && errorSource.value !== "download") {
       dialogOpen.value = true;
     } else {
+      lastCheckAt = Date.now();
       void window.api.update
         .check(true)
         .then(applyState)
@@ -171,6 +202,7 @@ export const useUpdateStore = defineStore("update", () => {
     downloadIconVisible,
     hasUpdate,
     checkManually,
+    checkOnResume,
     startDownload,
     install,
     openDownloadPage,

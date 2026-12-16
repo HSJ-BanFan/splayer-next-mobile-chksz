@@ -8,7 +8,7 @@ vi.mock("@/composables/useToast", () => ({ toast: mocks }));
 vi.mock("@/i18n", () => ({ default: { global: { t: (key: string) => key } } }));
 
 const settings = vi.hoisted(() => ({
-  system: { update: { ignoredVersion: "" } },
+  system: { update: { ignoredVersion: "", autoCheck: true } },
   setSystem: vi.fn(),
   ensureSystemLoaded: vi.fn().mockResolvedValue(undefined),
 }));
@@ -45,6 +45,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   settings.system.update.ignoredVersion = "";
+  settings.system.update.autoCheck = true;
   setActivePinia(createPinia());
   api = {
     getState: vi.fn().mockResolvedValue(initial),
@@ -288,5 +289,40 @@ describe("更新快照与用户入口", () => {
       notification: "available",
     });
     expect(store.dialogOpen).toBe(true);
+  });
+
+  it("关闭自动检查后启动不检查，手动检查仍然可用", async () => {
+    settings.system.update.autoCheck = false;
+    api.check.mockResolvedValue({ ...initial, revision: 2, phase: "upToDate" });
+    const { useUpdateStore } = await import("./update");
+    const store = useUpdateStore();
+    await flushPromises();
+
+    expect(api.check).not.toHaveBeenCalled();
+    store.checkManually();
+    expect(api.check).toHaveBeenCalledWith(true);
+    await flushPromises();
+    expect(store.phase).toBe("upToDate");
+  });
+
+  it("回到前台且超过节流间隔时重新静默检查", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    api.check.mockResolvedValue({ ...initial, revision: 2, phase: "upToDate" });
+    const { useUpdateStore } = await import("./update");
+    const store = useUpdateStore();
+    await flushPromises();
+    expect(api.check).toHaveBeenCalledTimes(1);
+    api.check.mockClear();
+
+    now.mockReturnValue(1_000_000 + 60_000);
+    store.checkOnResume();
+    await flushPromises();
+    expect(api.check).not.toHaveBeenCalled();
+
+    now.mockReturnValue(1_000_000 + 11 * 60 * 1000);
+    store.checkOnResume();
+    await flushPromises();
+    expect(api.check).toHaveBeenCalledWith(false);
+    now.mockRestore();
   });
 });

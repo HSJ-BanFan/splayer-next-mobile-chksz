@@ -4,6 +4,7 @@ import type { NativeUpdateSnapshot } from "./update-native";
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(),
+  atomRequest: vi.fn(),
   openExternal: vi.fn(),
   config: vi.fn(),
   getAbi: vi.fn(),
@@ -15,7 +16,11 @@ const mocks = vi.hoisted(() => ({
   openProgress: vi.fn(),
 }));
 
-vi.mock("@/apis/github", () => ({ getLatestReleaseDetail: mocks.detail }));
+vi.mock("@/apis/github", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/apis/github")>();
+  return { ...actual, getLatestReleaseDetail: mocks.detail };
+});
+vi.mock("../plugins/http", () => ({ httpPlugin: { request: mocks.atomRequest } }));
 vi.mock("@/utils/url", () => ({ openExternal: mocks.openExternal }));
 vi.mock("./settings-store", () => ({ getConfigValue: mocks.config }));
 vi.mock("./update-native", () => ({
@@ -76,6 +81,13 @@ beforeEach(() => {
     return undefined;
   });
   mocks.getAbi.mockResolvedValue({ abi: "arm64-v8a" });
+  mocks.atomRequest.mockResolvedValue({
+    status: 404,
+    headers: {},
+    body: "",
+    savedPath: null,
+    finalUrl: "",
+  });
   mocks.getState.mockResolvedValue(snapshot());
   mocks.consumeOpenRequest.mockResolvedValue({ open: false });
   mocks.startDownload.mockResolvedValue(undefined);
@@ -92,6 +104,45 @@ const setup = async () => {
 };
 
 describe("Android 更新检查", () => {
+  it("Atom 源可用时绕过 GitHub API 限流并合成附件地址", async () => {
+    mocks.atomRequest.mockResolvedValue({
+      status: 200,
+      headers: {},
+      body: `<feed><entry><updated>2026-12-12T07:10:18Z</updated><link rel="alternate" type="text/html" href="${RELEASE_URL}"/><content type="html">&lt;h2&gt;中文&lt;/h2&gt;</content></entry></feed>`,
+      savedPath: null,
+      finalUrl: "",
+    });
+    const { api, events } = await setup();
+    const state = await api.check(false);
+
+    expect(mocks.detail).not.toHaveBeenCalled();
+    expect(mocks.atomRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ url: `${REPO_URL}/releases.atom` }),
+    );
+    expect(state.phase).toBe("available");
+    expect(state.meta).toMatchObject({
+      version: NEWER_VERSION,
+      releaseNotes: "<h2>中文</h2>",
+      releaseDate: "2026-12-12T07:10:18Z",
+      size: 0,
+    });
+    expect(events.at(-1)?.notification).toBe("available");
+  });
+
+  it("Atom 源失败时回退 GitHub API", async () => {
+    mocks.atomRequest.mockRejectedValue(new Error("network"));
+    mocks.detail.mockResolvedValue(
+      release([
+        { name: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`, url: ASSET_URL, size: ASSET_SIZE },
+      ]),
+    );
+    const { api } = await setup();
+    const state = await api.check(false);
+
+    expect(state.phase).toBe("available");
+    expect(mocks.detail).toHaveBeenCalledOnce();
+  });
+
   it("有新版时推送 available，带上说明、发布页与所选安装包大小", async () => {
     mocks.detail.mockResolvedValue(
       release([

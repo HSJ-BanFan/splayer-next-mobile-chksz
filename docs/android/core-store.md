@@ -202,13 +202,17 @@ Android 没有全局快捷键，因此：
 
 ## 更新（update）
 
-Android 版本由应用商店/分发渠道更新，适配器只保证契约成立：
+Android 端通过 GitHub Releases 检查并分发应用内更新，渲染层实现见
+`src/platform/android/core/update-api.ts`：
 
-- 初始状态 `{ phase: "idle", mode: "store", channel: <配置读取> }`
-- `check()` 直接进入 `phase: "upToDate"`
-- `download()` / `install()` 进入 `phase: "error"`，`error.source` 分别为
-  `download` / `install`，提示由应用商店负责
-- 每次状态变化递增 `revision`，`onEvent` 返回空退订
+- 检查：优先以原生 HTTP 请求 Releases Atom 源（`releases.atom`，不占用 GitHub REST API
+  匿名配额）解析版本、更新说明与发布时间；失败时回退 GitHub REST API，两条链路均支持已开启的加速镜像。
+  Atom 源不提供附件列表，附件地址按发布脚本的 `SPlayer-Next-<version>-<abi>.apk` 命名约定合成。
+- 比对：`compareVersion` 将发布版本与构建期注入的 `__APP_VERSION__` 对比，更高版本进入
+  `phase: "available"`，由更新弹窗展示说明并触发下载。
+- 下载与安装：`SplayerUpdate` 原生插件前台服务下载安装包（多个候选地址依次重试），下载完成后拉起系统安装器覆盖安装。
+- 触发时机：冷启动且开启「自动检查更新」时静默检查一次；应用回到前台或重新获得焦点时按 10 分钟节流重新检查；
+  手动入口在「设置 → 关于 → 检查更新」。Android 仅跟进 GitHub 正式 Release，不提供桌面端的多通道切换。
 
 ## AI 模型（aiModel）
 

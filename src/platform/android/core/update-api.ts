@@ -1,9 +1,10 @@
 import type { UpdateApi, UpdateEvent, UpdateMeta, UpdateState } from "@shared/types/update";
 import type { LatestReleaseDetail } from "@/apis/github";
-import { getLatestReleaseDetail } from "@/apis/github";
+import { getLatestReleaseDetail, parseLatestReleaseAtom } from "@/apis/github";
 import { openExternal } from "@/utils/url";
 import { buildMirrorUrls } from "@/utils/update-mirror";
 import { compareVersion } from "@/utils/version";
+import { httpPlugin } from "../plugins/http";
 import { pickApkIndex } from "./apk-select";
 import type { NativeUpdateSnapshot } from "./update-native";
 import { onUpdateOpenProgress, onUpdateProgress, updatePlugin } from "./update-native";
@@ -125,6 +126,46 @@ const readMirrors = (): string[] => {
     : [];
 };
 
+/**
+ * 通过原生 HTTP 拉取 GitHub Releases Atom 源
+ *
+ * Atom 源没有匿名 API 的每小时请求次数限制，也不会被 WebView 跨域拦截，
+ * 更适合移动网络下检查更新。
+ * @returns 最新发布信息，全部候选地址失败时为 null
+ */
+const fetchReleaseAtom = async (): Promise<LatestReleaseDetail | null> => {
+  const atomUrl = `${__APP_REPO_URL__.replace(/\/+$/, "")}/releases.atom`;
+  for (const url of buildMirrorUrls(atomUrl, readMirrors(), true)) {
+    try {
+      const response = await httpPlugin.request({
+        url,
+        method: "GET",
+        headers: { Accept: "application/atom+xml" },
+        timeoutMs: 8000,
+      });
+      if (response.status < 200 || response.status >= 300) continue;
+      const detail = parseLatestReleaseAtom(response.body ?? "", __APP_REPO_URL__);
+      if (detail) return detail;
+    } catch {
+      // 当前候选地址失败，继续尝试下一个或回退 API
+    }
+  }
+  return null;
+};
+
+/**
+ * 获取最新发布信息
+ *
+ * 优先走不限流的 Atom 源，失败时回退 GitHub REST API；
+ * 两条链路都支持已开启的加速镜像。
+ * @returns 最新发布信息，全部失败时为 null
+ */
+const fetchLatestRelease = async (): Promise<LatestReleaseDetail | null> => {
+  const atom = await fetchReleaseAtom();
+  if (atom) return atom;
+  return getLatestReleaseDetail(__APP_REPO_URL__, readMirrors());
+};
+
 /** 一次下载所需的全部参数 */
 interface DownloadTarget {
   /** 已排好序的候选下载地址，加速地址在前、原始地址兜底 */
@@ -232,7 +273,7 @@ export const createUpdateApi = (): UpdateApi => {
     check: async (manual: boolean) => {
       next({ phase: "checking", percent: 0, bytes: 0, total: 0, error: null });
       emit(undefined, manual);
-      const detail = await getLatestReleaseDetail(__APP_REPO_URL__, readMirrors());
+      const detail = await fetchLatestRelease();
       if (!detail) {
         next({
           phase: "error",
@@ -266,7 +307,7 @@ export const createUpdateApi = (): UpdateApi => {
       return state;
     },
     download: async (): Promise<UpdateState> => {
-      const detail = release ?? (await getLatestReleaseDetail(__APP_REPO_URL__, readMirrors()));
+      const detail = release ?? (await fetchLatestRelease());
       if (!detail) {
         next({
           phase: "error",

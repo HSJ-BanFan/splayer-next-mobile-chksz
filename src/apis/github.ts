@@ -71,6 +71,106 @@ interface ReleasePayload {
   assets?: { name?: string; browser_download_url?: string; size?: number }[];
 }
 
+/** 发布脚本固定产出的安装包 ABI 列表 */
+const RELEASE_ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal"];
+
+/**
+ * 解码 XML 文本节点中的实体
+ * @param value - XML 原文
+ * @returns 解码后的文本
+ */
+const decodeXmlEntities = (value: string): string =>
+  value.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(lt|gt|amp|quot|apos));/gi, (match, dec, hex, named) => {
+    try {
+      if (dec) return String.fromCodePoint(Number(dec));
+      if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
+    } catch {
+      return match;
+    }
+    switch (String(named).toLowerCase()) {
+      case "lt":
+        return "<";
+      case "gt":
+        return ">";
+      case "amp":
+        return "&";
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      default:
+        return match;
+    }
+  });
+
+/**
+ * 安全解码 URL 路径片段
+ * @param value - 原始文本
+ * @returns 解码结果，格式非法时保留原文
+ */
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * 按发布脚本的命名约定合成安装包附件列表
+ *
+ * Atom 源不提供附件列表，安装包地址与文件名由 tag 与版本号确定；
+ * size 未知按 0 处理，原生下载阶段会用响应头里的 Content-Length 补齐进度。
+ * @param repoUrl - 仓库地址
+ * @param tag - 发布标签，如 v1.3.0
+ * @param version - 去掉 v 前缀的版本号
+ * @returns 安装包附件列表
+ */
+const atomReleaseAssets = (repoUrl: string, tag: string, version: string): ReleaseAsset[] => {
+  const base = `${repoUrl.replace(/\/+$/, "")}/releases/download/${encodeURIComponent(tag)}`;
+  return RELEASE_ABIS.map((abi) => {
+    const name = `SPlayer-Next-${version}-${abi}.apk`;
+    return { name, url: `${base}/${name}`, size: 0 };
+  });
+};
+
+/**
+ * 解析 GitHub Releases Atom 源
+ *
+ * Atom 源不占用 GitHub API 的匿名请求配额，避开共享出口 IP 上的 403 限流。
+ * @param xml - Atom 源 XML 文本
+ * @param repoUrl - 仓库地址，用于补全发布页与附件地址
+ * @returns 版本号最高的发布信息，没有有效条目时为 null
+ */
+export const parseLatestReleaseAtom = (
+  xml: string,
+  repoUrl: string,
+): LatestReleaseDetail | null => {
+  const repo = repoUrl.replace(/\/+$/, "");
+  let best: LatestReleaseDetail | null = null;
+  for (const match of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const entry = match[1];
+    const hrefMatch = /<link\b[^>]*href="([^"]+)"/i.exec(entry);
+    const href = hrefMatch ? decodeXmlEntities(hrefMatch[1]) : "";
+    const tagMatch = /\/releases\/tag\/([^/?#"]+)/i.exec(href);
+    if (!tagMatch) continue;
+    const tag = safeDecode(tagMatch[1]);
+    const version = tag.replace(/^v/i, "");
+    if (!version) continue;
+    const content = /<content\b[^>]*>([\s\S]*?)<\/content>/i.exec(entry)?.[1] ?? "";
+    const updated = /<updated>([\s\S]*?)<\/updated>/i.exec(entry)?.[1] ?? "";
+    const detail: LatestReleaseDetail = {
+      version,
+      url: href || `${repo}/releases/tag/${encodeURIComponent(tag)}`,
+      notes: decodeXmlEntities(content).trim(),
+      publishedAt: decodeXmlEntities(updated).trim(),
+      assets: atomReleaseAssets(repo, tag, version),
+    };
+    if (!best || compareVersion(detail.version, best.version) > 0) best = detail;
+  }
+  return best;
+};
+
 /**
  * 过滤出带文件名的有效附件
  * @param payload - 发布响应

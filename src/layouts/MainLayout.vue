@@ -2,6 +2,7 @@
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
+import { useUpdateStore } from "@/stores/update";
 import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
@@ -16,6 +17,7 @@ const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
 const settings = useSettingsStore();
+const update = useUpdateStore();
 const { sidebarCollapsed, isCompact } = useResponsiveLayout();
 
 /** 窄屏抽屉侧栏开关 */
@@ -32,6 +34,9 @@ watch(
 // 接入 orpheus 协议唤起与外部音频文件播放
 useOrpheusProtocol();
 useExternalFileHandler();
+// 应用回到前台或窗口重新获得焦点时按节流间隔静默检查更新
+useEventListener(document, "visibilitychange", () => update.checkOnResume());
+useEventListener(window, "focus", () => update.checkOnResume());
 
 /** 有歌曲信息时显示播放条 */
 const showPlayerBar = computed(() => !!useMediaStore().track);

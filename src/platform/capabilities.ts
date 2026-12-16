@@ -86,7 +86,7 @@ const ANDROID_CAPABILITIES: Record<Capability, boolean> = {
   plugins: true,
   mcp: false,
   externalApi: false,
-  autoUpdate: false,
+  autoUpdate: true,
   automix: false,
   audioCapture: true,
   tagEditor: false,

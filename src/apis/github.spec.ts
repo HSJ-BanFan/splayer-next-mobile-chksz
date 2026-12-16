@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getContributors, getLatestRelease, getLatestReleaseDetail } from "./github";
+import {
+  getContributors,
+  getLatestRelease,
+  getLatestReleaseDetail,
+  parseLatestReleaseAtom,
+} from "./github";
 
 const REPO = "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz";
 
@@ -121,6 +126,41 @@ describe("getLatestReleaseDetail", () => {
       }),
     );
     await expect(getLatestReleaseDetail(REPO)).resolves.toBeNull();
+  });
+});
+
+describe("parseLatestReleaseAtom", () => {
+  const entry = (tag: string, notes: string) => `
+    <entry>
+      <updated>2026-12-12T07:10:18Z</updated>
+      <link rel="alternate" type="text/html" href="${REPO}/releases/tag/${tag}"/>
+      <content type="html">${notes}</content>
+    </entry>`;
+
+  it("解析 Atom 源并合成各架构安装包地址", () => {
+    const xml = `<feed>${entry("v1.3.0", "&lt;h2&gt;更新 &amp; 修复&lt;/h2&gt;")}</feed>`;
+    const detail = parseLatestReleaseAtom(xml, `${REPO}/`);
+
+    expect(detail).toEqual({
+      version: "1.3.0",
+      url: `${REPO}/releases/tag/v1.3.0`,
+      notes: "<h2>更新 & 修复</h2>",
+      publishedAt: "2026-12-12T07:10:18Z",
+      assets: ["arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal"].map((abi) => ({
+        name: `SPlayer-Next-1.3.0-${abi}.apk`,
+        url: `${REPO}/releases/download/v1.3.0/SPlayer-Next-1.3.0-${abi}.apk`,
+        size: 0,
+      })),
+    });
+  });
+
+  it("多个条目按版本号取最高而不是按顺序", () => {
+    const xml = `<feed>${entry("v1.2.10", "旧")}${entry("v1.3.0", "新")}</feed>`;
+    expect(parseLatestReleaseAtom(xml, REPO)?.version).toBe("1.3.0");
+  });
+
+  it("没有有效条目返回 null", () => {
+    expect(parseLatestReleaseAtom("<feed></feed>", REPO)).toBeNull();
   });
 });
 
