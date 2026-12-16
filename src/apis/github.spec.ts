@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getLatestRelease, getLatestReleaseDetail } from "./github";
+import { getContributors, getLatestRelease, getLatestReleaseDetail } from "./github";
 
-const REPO = "https://github.com/LiuyeStudio/SPlayer-Next-Mobile";
+const REPO = "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz";
 
 const reply = (status: number, body: unknown): Response =>
   ({
@@ -23,7 +23,7 @@ describe("getLatestRelease", () => {
     await expect(getLatestRelease(REPO)).resolves.toEqual({ version: "1.3.0", url: "u" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toBe(
-      "https://api.github.com/repos/LiuyeStudio/SPlayer-Next-Mobile/releases/latest",
+      "https://api.github.com/repos/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest",
     );
   });
 
@@ -109,7 +109,7 @@ describe("getLatestReleaseDetail", () => {
       version: "1.3.0",
     });
     expect(String(fetchMock.mock.calls[1][0])).toBe(
-      "https://ghfast.top/https://api.github.com/repos/LiuyeStudio/SPlayer-Next-Mobile/releases/latest",
+      "https://ghfast.top/https://api.github.com/repos/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest",
     );
   });
 
@@ -121,5 +121,16 @@ describe("getLatestReleaseDetail", () => {
       }),
     );
     await expect(getLatestReleaseDetail(REPO)).resolves.toBeNull();
+  });
+});
+
+describe("getContributors", () => {
+  it("贡献者取自当前构建注入的发布仓库", async () => {
+    const fetchMock = vi.fn(async (_url: string) => reply(200, []));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getContributors()).resolves.toEqual([]);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "https://api.github.com/repos/HSJ-BanFan/splayer-next-mobile-chksz/contributors?per_page=100&anon=true",
+    );
   });
 });

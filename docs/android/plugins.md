@@ -6,24 +6,24 @@ Android 版本没有 Node 主进程，插件脚本改在**渲染层的 Web Worke
 
 ## 目录与职责
 
-| 文件                | 职责                                                                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest.ts`       | 移植 `electron/main/plugins/loader.ts`：`gz_` + base64 + deflate 解压、头部 JSDoc 元数据解析、id 派生、授权推导、sha1 摘要、版本比较                     |
-| `storage.ts`        | 插件数据存储，按桌面端配额（单插件 4 MB、键长 ≤ 64）落到 `data/plugins/data/<id>/`                                                                       |
-| `net.ts`            | 脚本下载、市场索引拉取、`splayer.request` 的网络转发（复用 OkHttp Cookie）                                                                               |
-| `sandbox.worker.ts` | Worker 内的沙箱：注入 `splayer` / `Buffer` / `lx` / `console`，执行脚本，处理动作调用与宿主回包                                                          |
-| `lx-shim.ts`        | LX 兼容层：`EVENT_NAMES` / `on` / `send` / `request` / `utils`，把 `inited` 的音源声明归一化后上报宿主，并挂载 `musicUrl` 分派器                         |
-| `buffer.ts`         | `Buffer` 垫片：`PluginBuffer`（`Uint8Array` 子类）与 `from` / `alloc` / `allocUnsafe` / `isBuffer` / `concat`，编码含 utf8、hex、base64、latin1、utf16le |
-| `crypto.ts`         | 纯 JS 的 `md5` / `sha1` / `sha256` / `hmac` / `randomBytes` / AES-CBC/ECB / RSA-PKCS#1 v1.5，不依赖 Node `crypto`                                        |
-| `zlib.ts`           | 纯 JS 的 `inflate` / `gunzip`（完整 DEFLATE 解码）与 `deflate` / `gzip`（存储块编码），不依赖 Node `zlib`                                                |
-| `sandbox.ts`        | 主线程侧的 Worker 管理：加载/调用超时、心跳探活、崩溃恢复、消息路由                                                                                      |
-| `dispatch.ts`       | 宿主调用分发与权限校验，转成播放核心 / 曲库 / 网络 / 提示调用                                                                                            |
-| `player.ts`         | 播放控制桥，动态 import `@/core/player`、`@/stores/queue`、`@/stores/status` 避免循环依赖                                                                |
-| `runtime.ts`        | 插件运行时模型、设置值规整、动作调用入口                                                                                                                 |
-| `search.ts`         | 音源搜索，把脚本候选规整为可播放 `Track`                                                                                                                 |
-| `metadata.ts`       | 歌词 / 封面匹配，先定位 `musicInfo` 再调 `musicLyric` / `musicPic`                                                                                       |
-| `registry.ts`       | 安装、卸载、启停、权限、设置、更新检查、市场、状态广播                                                                                                   |
-| `index.ts`          | 组装 `PluginsApi`，含文件选择安装与 `list()` 兜底                                                                                                        |
+| 文件                | 职责                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `manifest.ts`       | 移植 `electron/main/plugins/loader.ts`：`gz_` + base64 + deflate 解压、头部 JSDoc 元数据解析、id 派生、授权推导、sha1 摘要、版本比较                               |
+| `storage.ts`        | 插件数据存储，按桌面端配额（单插件 4 MB、键长 ≤ 64）落到 `data/plugins/data/<id>/`                                                                                 |
+| `net.ts`            | 脚本下载、市场索引拉取、`splayer.request` 的网络转发（复用 OkHttp Cookie）；`arraybuffer` 经原生 base64 回传真实字节，Range 探测最多读 4 KiB，普通二进制最多 8 MiB |
+| `sandbox.worker.ts` | Worker 内的沙箱：注入 `splayer` / `Buffer` / `lx` / `console`，执行脚本，处理动作调用与宿主回包                                                                    |
+| `lx-shim.ts`        | LX 兼容层：`EVENT_NAMES` / `on` / `send` / `request` / `utils`，把 `inited` 的音源声明归一化后上报宿主，并挂载 `musicUrl` 分派器                                   |
+| `buffer.ts`         | `Buffer` 垫片：`PluginBuffer`（`Uint8Array` 子类）与 `from` / `alloc` / `allocUnsafe` / `isBuffer` / `concat`，编码含 utf8、hex、base64、latin1、utf16le           |
+| `crypto.ts`         | 纯 JS 的 `md5` / `sha1` / `sha256` / `hmac` / `randomBytes` / AES-CBC/ECB / RSA-PKCS#1 v1.5，不依赖 Node `crypto`                                                  |
+| `zlib.ts`           | 纯 JS 的 `inflate` / `gunzip`（完整 DEFLATE 解码）与 `deflate` / `gzip`（存储块编码），不依赖 Node `zlib`                                                          |
+| `sandbox.ts`        | 主线程侧的 Worker 管理：加载/调用超时、心跳探活、崩溃恢复、消息路由                                                                                                |
+| `dispatch.ts`       | 宿主调用分发与权限校验，转成播放核心 / 曲库 / 网络 / 提示调用                                                                                                      |
+| `player.ts`         | 播放控制桥，动态 import `@/core/player`、`@/stores/queue`、`@/stores/status` 避免循环依赖                                                                          |
+| `runtime.ts`        | 插件运行时模型、设置值规整、动作调用入口                                                                                                                           |
+| `search.ts`         | 音源搜索，把脚本候选规整为可播放 `Track`                                                                                                                           |
+| `metadata.ts`       | 歌词 / 封面匹配，先定位 `musicInfo` 再调 `musicLyric` / `musicPic`                                                                                                 |
+| `registry.ts`       | 安装、卸载、启停、权限、设置、更新检查、市场、状态广播、内置插件注入与保护                                                                                         |
+| `index.ts`          | 组装 `PluginsApi`，含文件选择安装与 `list()` 兜底                                                                                                                  |
 
 ## 执行链路
 
@@ -42,8 +42,8 @@ Android 版本没有 Node 主进程，插件脚本改在**渲染层的 Web Worke
 
 时序要点：
 
-1. `plugins.list()` 首次调用触发 `initPluginRegistry()`：建目录、读偏好、读 `registry.json`、重读脚本源码，然后对启用的插件逐个 `start()`。
-2. `start()` 通过 `sandbox.loadPlugin()` 下发 `{kind:"loadPlugin"}`，10 秒内未收到 `{kind:"ready"}` 判定 `PLUGIN_LOAD_TIMEOUT`。
+1. `plugins.list()` 首次调用触发 `initPluginRegistry()`：建目录、读偏好、读 `registry.json`、重读脚本源码，再注入随应用内置的插件脚本，然后对启用的插件逐个 `start()`。
+2. `start()` 通过 `sandbox.loadPlugin()` 下发 `{kind:"loadPlugin"}`（同时下发已持久化的 `userSettings`，冷启动不会把已保存的 Key / 开关覆盖成默认值），10 秒内未收到 `{kind:"ready"}` 判定 `PLUGIN_LOAD_TIMEOUT`。
 3. 脚本同步执行完即回 `ready`（携带此刻已知的音源能力）；脚本里延迟调用的 `lx.send("inited")` 与 `splayer.register({ sources })` 都会立刻补发 `sourcesUpdate`，宿主按合并方式并入运行时状态，不依赖两条路径的先后顺序。`splayer.register({ events, controls, settings, menus })` 另回 `registered`。
 4. 动作调用（`musicUrl` / `musicSearch` / `musicLyric` / `musicPic` / `menuClick`）单次超时 20 秒，超时会向 worker 下发 `cancel`。
 5. worker 每 10 秒收一次心跳，连续 3 次无响应视为崩溃：终止 worker、全部调用以 `PLUGIN_WORKER_CRASHED` 失败，并按 2s / 8s / 30s 退避重启，超过 3 次后相关插件置为错误态。
@@ -99,10 +99,12 @@ splayer.register({
 
 ```
 {data}/plugins/
-├── registry.json          # { version: 1, plugins: Record<id, PluginManifest> }
+├── registry.json          # { version: 1, plugins: Record<id, PluginManifest> }，不含内置插件
 ├── scripts/<id>.js        # 解压后的明文脚本，越界脚本缺文件时会在下次启动清理对应条目
 └── data/<id>/<key>.json   # splayer.storage 数据，单插件合计上限 4 MB
 ```
+
+内置插件来自 `src/platform/android/builtin-plugins/`，经 Vite `?raw` 打进前端产物，只在内存中注入运行时，不写入 `registry.json` 与 `scripts/`；启用状态、权限、设置和 `data/<id>/` 存储与其他插件共用同一套持久化，应用升级内置版本时保留这些数据。内置插件可在插件列表中禁用，但不可卸载或在线更新（提示随应用更新）；用户安装同 id 插件时以用户版本为准，且可正常卸载/更新。
 
 偏好（`storePlugin` 的 key-value）：
 
@@ -129,7 +131,7 @@ splayer.register({
 插件按注册的能力分两类，由 `plugin-host/registry.ts` 的 `derivePluginKind()` 推导，渲染层只读结果、不硬编码：
 
 - **音源插件**：注册了 `sources`，或脚本里出现 LX 标记（`lx.`、`globalThis.lx`、`EVENT_NAMES`、`musicUrl` / `musicSearch` / `musicLyric` / `musicPic` / `musicComment` / `sources:`），或名称含「音源 / 音乐源 / 乐源」
-- **控制类插件**：注册了 `events` / `controls` / `settings` / `menus`，且没有音源痕迹
+- **控制类插件**：注册了 `events` / `controls` / `menus`，或源码带控制痕迹，且没有音源痕迹；只有 `settings` 不算控制类插件
 - 两类同时命中时 `kind` 取「音源」，`kinds` 保留两个标签；都判不出时 `kind` 为 `unknown`，不做归类
 
 设置页的「插件管理」按「全部 / 音源插件 / 控制类」切换已安装列表，列表下方是一条通栏入口卡片，点进去是独立的市场页面（路由 `/plugins/market`，`src/pages/PluginMarketPage.vue`），返回条回到插件管理。类别标签只出现在市场卡片上，详情弹窗仍显示类型标签，并在「能力」里列出已注册的音源 key。
@@ -144,6 +146,16 @@ splayer.register({
 | 系统打开方式 | `consumePendingPlugin()`                   | 原生读文本后同样进 `installFromSource()`，见下节                                |
 
 `installFromSource()` 写入解压后的明文脚本、更新 `registry.json`、写 `plugins.<id>.enabled = "1"`，随后 `start()`；同 ID 安装视作覆盖，旧脚本文件会被删除。脚本解析或首次加载失败时返回 `{ ok: true, id, warning }`，UI 提示「插件已安装，但加载失败：…」，卡片同时展示错误详情，不再把失败静默成「装好了却用不了」。
+
+## 内置插件与元数据兜底
+
+Android 分发版本内置开源音源插件 `chksz.splayer-source`（v0.10.0，MIT 许可，脚本来源与校验值见 `src/platform/android/builtin-plugins/README.md` 和 `THIRD_PARTY_NOTICES.md`）。它声明 `wy` / `tx` / `kg` 三个音源及其搜索、取址、歌词、封面动作，安装后默认启用；用户可在设置 → 插件中停用，禁用状态跨重启保留。
+
+元数据匹配（`plugin-host/metadata.ts`）与桌面端 `electron/main/plugins/metadata.ts` 对齐：
+
+- 平台曲目（网易云 / QQ / 酷狗）直接构造 `musicInfo`；其他平台或跨源匹配先调用 `musicSearch`，按名称全等或相似度、歌手命中、20 秒时长硬门槛和置信度打分挑选最佳候选
+- `musicLyric` / `musicPic` 统一以 `{ source, musicInfo }` 包装调用；歌词接受 `lyric` 或仅有 `awlyric` 的结果
+- 插件取词失败、未声明动作或无结果时回退到宿主在线歌词匹配（`lyrics/online-fallback`），不会让整条歌词链路失败
 
 ## 插件市场索引
 
@@ -268,7 +280,7 @@ adb shell settings put system user_rotation 1
 | --------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `splayer.music.searchOnline`                              | 抛 `PLUGIN_UNKNOWN`                               | Android 无内置在线平台服务，脚本应改用 `request` 自行请求                                  |
 | `splayer.api.call`                                        | 抛 `PLUGIN_UNKNOWN`                               | 平台 API 由桌面主进程提供                                                                  |
-| `request` 的 `responseType: "arraybuffer"`                | 只拿到 UTF-8 文本的字节                           | 原生桥 `SplayerHttp` 始终按 UTF-8 解码响应体，二进制负载会丢字节                           |
+| `request` 的 `responseType: "arraybuffer"`                | 返回真实字节（原生以 base64 回传）                | 原生侧按 `maxBodyBytes` 限长读取，带 Range 的探测最多 4 KiB、普通请求最多 8 MiB            |
 | AES 模式                                                  | 仅 `aes-128/192/256-(cbc\|ecb)`                   | 其余模式（gcm / ctr / cfb）未实现，调用即抛错                                              |
 | RSA                                                       | 仅 PKCS#1 v1.5 公钥加密，含 LX 的 NO_PADDING 变体 | 不支持私钥解密与签名                                                                       |
 | `zlib.deflate` / `gzip`                                   | 输出存储块（不压缩）                              | 只实现解码，编码侧保证互操作而非体积                                                       |

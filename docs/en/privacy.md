@@ -1,8 +1,8 @@
 # SPlayer Next Privacy Policy
 
-**Version: v1.2**  
+**Version: v1.3**  
 **Effective: August 5, 2026**  
-**Last updated: August 12, 2026**
+**Last updated: December 16, 2026**
 
 This English translation is provided for convenience. If it differs from the [Chinese policy](/privacy), the Chinese text prevails.
 
@@ -35,6 +35,7 @@ The software processes this information to play and organize media, restore your
 1. **Self-hosted media servers:** Traffic is sent directly from your client to the configured server. You and the server operator are responsible for its security and privacy.
 2. **Plugins and source extensions:** The optional plugin market performs automated checks and maintainer review, but this is not a complete security audit or endorsement. Community plugins can make their own network requests and process data. Review their source, permissions, and origin before use.
 3. **Discord, Last.fm, and similar integrations:** When enabled, the app communicates with the relevant local IPC endpoint or official API. Their own terms and privacy policies apply.
+4. **Bundled open-source audio source plugin (ChKSz / Bodian):** The community mobile distribution bundles `chksz.splayer-source`, which can be disabled at any time under Settings → Plugins. While enabled, to resolve playback URLs, search, lyrics and artwork, the plugin sends the requested track title, artist, album, duration, platform track ID, requested quality level and your network IP address to the ChKSz service (api.chksz.com); its default Bodian free fallback also sends search keywords or track identifiers to Kuwo-related endpoints. If you enter a ChKSz API Key, it is stored only in the app's private local storage and sent with plugin requests to the ChKSz service as a query parameter for authentication; the developer does not collect or upload it.
 
 ## 5. Storage, retention, and protection
 
@@ -56,5 +57,5 @@ Updates are published on the official documentation site and may also be mention
 
 ## 9. Contact
 
-- [GitHub Issues](https://github.com/SPlayer-Dev/SPlayer-Next/issues)
+- [GitHub Issues](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/issues)
 - The contact email published in the official GitHub repository and developer profile

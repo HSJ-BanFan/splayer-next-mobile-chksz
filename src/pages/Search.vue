@@ -2,17 +2,15 @@
 defineOptions({ name: "SearchPage" });
 
 import type { PlaybackContext, Track } from "@shared/types/player";
-import type { PluginSearchResult } from "@shared/types/plugin";
+import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import {
-  planPluginSearch,
+  PLUGIN_TAB_KEY,
   resolveSelectionKey,
-  type PluginSearchTarget,
   type PluginSourceEntry,
 } from "@/pages/search/platform-tabs";
 import type { CoverItem } from "@/types/artist";
 import { searchSongs, searchAlbums, searchArtists, searchPlaylists } from "@/apis/search";
 import { useStatusStore } from "@/stores/status";
-import { searchablePlatforms } from "@/platform/capabilities";
 import { useKeyboardInset } from "@/composables/useKeyboardInset";
 import { useSearchPlatforms } from "@/composables/useSearchPlatforms";
 import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
@@ -41,28 +39,25 @@ const tabs = computed(() => [
   { key: "playlists", label: t("search.tabs.playlists") },
 ]);
 
-/** 路由里记录的插件音源选择，旧链接只靠 source 也能命中同一平台 */
+/** 路由里记录的插件音源选择 */
 const pluginSelection = computed(() =>
   typeof route.query.plugin === "string" && typeof route.query.source === "string"
     ? { pluginId: route.query.plugin, source: route.query.source }
     : null,
 );
 
-/** 平台切换条：内置平台在前、插件平台在后，顺序按设置里的排序偏好，被移出的平台不出现 */
-const {
-  onlineAvailable,
-  pluginsAvailable,
-  tabs: platformTabs,
-} = useSearchPlatforms(() => pluginSelection.value);
+/** 平台切换条：内置平台全部保留，插件搜索入口独立追加，顺序按设置里的排序偏好 */
+const { onlineAvailable, pluginsAvailable, tabs: platformTabs } = useSearchPlatforms();
 
 /** 是否存在可用的搜索来源，两者都缺失时整页提示不可用 */
 const searchAvailable = onlineAvailable || pluginsAvailable;
 
-/** 当前选中的平台 key：插件平台用聚合 key，内置平台用 Platform 字面量 */
+/** 当前选中的平台 key：内置平台字面量或插件入口 key */
 const selectedPlatform = computed(() =>
   resolveSelectionKey(platformTabs.value, {
     pluginId: pluginSelection.value?.pluginId,
     source: pluginSelection.value?.source,
+    pluginSelected: route.query.platform === PLUGIN_TAB_KEY,
     platform: status.searchPlatform,
   }),
 );
@@ -72,18 +67,99 @@ const selectedPlatformTab = computed(
   () => platformTabs.value.find((tab) => tab.key === selectedPlatform.value) ?? null,
 );
 
-/** 当前是否选中插件平台 */
-const isPluginTab = computed(() => (selectedPlatformTab.value?.entries?.length ?? 0) > 0);
+/** 当前是否选中独立插件搜索入口 */
+const isPluginTab = computed(() => selectedPlatformTab.value?.key === PLUGIN_TAB_KEY);
 
-/** 选中的插件平台当前是否可用于搜索 */
-const pluginAvailable = computed(
-  () => !isPluginTab.value || selectedPlatformTab.value?.usable === true,
+/** 插件搜索入口 tab */
+const pluginTab = computed(
+  () => platformTabs.value.find((tab) => tab.key === PLUGIN_TAB_KEY) ?? null,
 );
+
+/** 插件搜索入口下的全部可搜索音源 */
+const pluginEntries = computed<PluginSourceEntry[]>(() => pluginTab.value?.entries ?? []);
+
+/** 已就绪、可供选择搜索的音源 */
+const pluginSources = computed(() =>
+  pluginEntries.value.filter((entry) => entry.state === "ready" && entry.searchable),
+);
+
+/**
+ * 生成音源选择框的唯一值
+ * @param entry - 插件音源条目
+ * @returns 插件 id 与音源 key 的稳定组合
+ */
+const sourceValueOf = (entry: { pluginId: string; source: string }): string =>
+  JSON.stringify([entry.pluginId, entry.source]);
+
+/** 路由里选中的插件音源值 */
+const selectedSource = computed(() =>
+  pluginSelection.value ? sourceValueOf(pluginSelection.value) : "",
+);
+
+/** 当前选中的音源条目，指向已卸载或未声明的音源时为 null */
+const selectedPluginEntry = computed<PluginSourceEntry | null>(() => {
+  const selection = pluginSelection.value;
+  if (!selection) return null;
+  return (
+    pluginEntries.value.find(
+      (entry) => entry.pluginId === selection.pluginId && entry.source === selection.source,
+    ) ?? null
+  );
+});
+
+/** 音源下拉选项，同名音源用插件名和标识区分 */
+const pluginSourceOptions = computed<SSelectOption[]>(() => {
+  const entries = pluginSources.value;
+  const baseLabels = entries.map((entry) =>
+    entry.name === entry.pluginName ? entry.name : `${entry.name} · ${entry.pluginName}`,
+  );
+  const counts = new Map<string, number>();
+  for (const label of baseLabels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const options: SSelectOption[] = entries.map((entry, index) => {
+    const base = baseLabels[index];
+    return {
+      value: sourceValueOf(entry),
+      label: (counts.get(base) ?? 0) > 1 ? `${base} (${entry.pluginId}/${entry.source})` : base,
+    };
+  });
+  if (
+    pluginSelection.value &&
+    selectedSource.value &&
+    !options.some((option) => option.value === selectedSource.value)
+  ) {
+    // 旧链接指向的音源已不可用时保留占位项，配合下方提示说明现状
+    options.push({ value: selectedSource.value, label: pluginSelection.value.source });
+  }
+  return options;
+});
+
+/** 当前搜索来源标识，用于判断是否需要重新搜索 */
+const searchSource = computed(() =>
+  isPluginTab.value ? selectedSource.value || PLUGIN_TAB_KEY : status.searchPlatform,
+);
+
+/** 选中的插件音源当前是否可用于搜索 */
+const pluginAvailable = computed(() => {
+  if (!isPluginTab.value) return true;
+  if (!pluginSelection.value) return pluginSources.value.length > 0;
+  const entry = selectedPluginEntry.value;
+  return entry?.state === "ready" && entry.searchable === true;
+});
 
 /** 选中平台不可用时的原因文案：保留可选项，同时说明为什么搜不到结果 */
 const selectedPlatformHint = computed(() => {
   const tab = selectedPlatformTab.value;
-  if (!tab || tab.usable || !tab.reason) return "";
+  if (!tab) return "";
+  if (isPluginTab.value) {
+    if (pluginSelection.value && !pluginAvailable.value) {
+      const reason =
+        selectedPluginEntry.value?.reason ?? (selectedPluginEntry.value ? "unsupported" : null);
+      return reason ? t(`search.platformState.${reason}`) : t("errors.NO_PLUGIN_AVAILABLE");
+    }
+    if (!tab.usable && tab.reason) return t(`search.platformState.${tab.reason}`);
+    return "";
+  }
+  if (tab.usable || !tab.reason) return "";
   return t(`search.platformState.${tab.reason}`);
 });
 
@@ -132,60 +208,6 @@ const fetchers = {
   playlists: searchPlaylists,
 } as const;
 
-/** 上次命中结果的搜索目标，翻页时优先复用，避免同一列表里跳插件 */
-const lastHitEntry = ref<PluginSearchTarget | null>(null);
-
-/**
- * 在聚合平台的音源之间搜索，插件音源都不可用时退回官方同名平台
- * @param entries - 聚合 tab 内的音源条目，按插件安装顺序
- * @param page - 页码，从 1 开始
- * @param limit - 每页数量
- * @param append - 是否追加下一页，追加时优先复用上次命中的音源
- * @returns 首个有结果的搜索结果，全部为空时返回空结果
- */
-const searchAcrossPlugins = async (
-  entries: readonly PluginSourceEntry[],
-  page: number,
-  limit: number,
-  append: boolean,
-): Promise<PluginSearchResult> => {
-  const plan = planPluginSearch(entries, { onlineAvailable, usablePlatforms: searchablePlatforms });
-  if (plan.targets.length === 0) {
-    if (!plan.platform) return { items: [], total: 0, hasMore: false };
-    // 只实现了取址的音源没有搜索接口，退回官方同名平台，避免整页空结果
-    return searchSongs(plan.platform, keyword.value, (page - 1) * limit, limit);
-  }
-  const hit = append ? lastHitEntry.value : null;
-  const preferred = hit
-    ? plan.targets.filter(
-        (target) => target.pluginId === hit.pluginId && target.source === hit.source,
-      )
-    : [];
-  // 命中来源已不在当前 tab 时退回全量扇出
-  const targets = preferred.length > 0 ? preferred : plan.targets;
-  let lastError: unknown = null;
-  for (const target of targets) {
-    try {
-      const result = await window.api.plugins.search({
-        pluginId: target.pluginId,
-        source: target.source,
-        keyword: keyword.value,
-        page,
-        limit,
-      });
-      if (result.items.length > 0) {
-        lastHitEntry.value = target;
-        return result;
-      }
-    } catch (err) {
-      // 单个插件失败不阻断其他插件，最终仍无结果时抛出最后一个错误
-      lastError = err;
-    }
-  }
-  if (lastError) throw lastError;
-  return { items: [], total: 0, hasMore: false };
-};
-
 /**
  * 读取指定搜索分类并忽略已过期的请求结果
  * @param tab - 搜索分类
@@ -194,7 +216,11 @@ const searchAcrossPlugins = async (
 const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   if (!keyword.value) return;
   const state = states[tab];
-  if (isPluginTab.value && tab !== "songs") {
+  if (isPluginTab.value && (!pluginSelection.value || tab !== "songs")) {
+    if (!pluginAvailable.value) {
+      error.value = selectedPlatformHint.value || t("errors.NO_PLUGIN_AVAILABLE");
+      return;
+    }
     state.loaded = true;
     error.value = "";
     return;
@@ -216,16 +242,20 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   try {
     const offset = append ? state.items.length : 0;
     const page = append ? state.page + 1 : 1;
-    const entries = isPluginTab.value ? (selectedPlatformTab.value?.entries ?? []) : null;
-    const result =
-      entries !== null
-        ? await searchAcrossPlugins(entries, page, PAGE_SIZE, append)
-        : await (fetchers[tab] as typeof searchSongs)(
-            status.searchPlatform,
-            keyword.value,
-            offset,
-            PAGE_SIZE,
-          );
+    const selection = isPluginTab.value ? pluginSelection.value : null;
+    const result = selection
+      ? await window.api.plugins.search({
+          ...selection,
+          keyword: keyword.value,
+          page,
+          limit: PAGE_SIZE,
+        })
+      : await (fetchers[tab] as typeof searchSongs)(
+          status.searchPlatform,
+          keyword.value,
+          offset,
+          PAGE_SIZE,
+        );
     if (generation !== searchGeneration) return;
     const items = result.items.map((item) => markRaw(item));
     state.items = append ? ([...state.items, ...items] as Track[]) : (items as Track[]);
@@ -260,7 +290,6 @@ const resetStates = (): void => {
     states[tab].loading = false;
     states[tab].loadingMore = false;
   });
-  lastHitEntry.value = null;
   error.value = "";
 };
 
@@ -283,11 +312,11 @@ const syncFromRoute = (): void => {
 
   const keywordChanged = q !== lastLoadedKeyword;
   const sourceChanged =
-    selectedPlatform.value !== lastLoadedSource || pluginAvailable.value !== lastAvailable;
+    searchSource.value !== lastLoadedSource || pluginAvailable.value !== lastAvailable;
 
   if (keywordChanged || sourceChanged) {
     lastLoadedKeyword = q;
-    lastLoadedSource = selectedPlatform.value;
+    lastLoadedSource = searchSource.value;
     lastAvailable = pluginAvailable.value;
     resetStates();
     if (q) fetchTab(tab, false);
@@ -297,7 +326,7 @@ const syncFromRoute = (): void => {
 };
 
 watch(
-  () => [route.name, route.query.q, route.query.tab, selectedPlatform.value, pluginAvailable.value],
+  () => [route.name, route.query.q, route.query.tab, searchSource.value, pluginAvailable.value],
   syncFromRoute,
   {
     immediate: true,
@@ -309,22 +338,50 @@ const onTabSwitch = (key: string): void => {
 };
 
 /**
- * 切换内置平台或插件平台，并同步到路由
- * @param key - 平台字面量或 platform:/plugin: 前缀的聚合标识
+ * 切换内置平台或插件搜索入口
+ * @param key - 平台字面量或插件入口 key
  */
 const onPlatformSwitch = (key: string): void => {
+  if (key === PLUGIN_TAB_KEY) {
+    const entries = pluginSources.value;
+    const source =
+      entries.find((entry) => sourceValueOf(entry) === selectedSource.value) ?? entries[0];
+    router.replace({
+      query: {
+        ...route.query,
+        platform: PLUGIN_TAB_KEY,
+        plugin: source?.pluginId,
+        source: source?.source,
+      },
+    });
+    return;
+  }
   const tab = platformTabs.value.find((item) => item.key === key);
-  if (!tab) return;
-  if (tab.platform) status.searchPlatform = tab.platform;
-  // 聚合平台写入一个可搜索的音源，旧链接仍可凭 source 定位同一个 tab
-  const primary =
-    tab.entries?.find((entry) => entry.state === "ready" && entry.searchable) ?? tab.entries?.[0];
+  if (!tab?.platform) return;
+  status.searchPlatform = tab.platform;
   router.replace({
     query: {
       ...route.query,
       platform: undefined,
-      plugin: primary?.pluginId,
-      source: primary?.source,
+      plugin: undefined,
+      source: undefined,
+    },
+  });
+};
+
+/**
+ * 切换插件搜索入口下的音源
+ * @param key - 来源选项的唯一标识
+ */
+const onPluginSourceSwitch = (key: string | number | boolean): void => {
+  const entry = pluginSources.value.find((item) => sourceValueOf(item) === key);
+  if (!entry) return;
+  router.replace({
+    query: {
+      ...route.query,
+      platform: PLUGIN_TAB_KEY,
+      plugin: entry.pluginId,
+      source: entry.source,
     },
   });
 };
@@ -355,7 +412,7 @@ const isEmptyResult = computed(() => {
 /** 搜索页播放来源上下文 */
 const playbackContext = computed<PlaybackContext>(() => ({
   provider: isPluginTab.value ? "plugin" : status.searchPlatform,
-  originId: `search:${selectedPlatform.value}:${keyword.value}`,
+  originId: `search:${searchSource.value}:${keyword.value}`,
   originType: "page",
   originName: keyword.value ? `${t("search.title")}: ${keyword.value}` : t("search.title"),
 }));
@@ -385,7 +442,7 @@ const { inset: keyboardInset } = useKeyboardInset();
             {{ t("search.titleSuffix") }}
           </span>
         </h1>
-        <!-- 平台切换：内置平台与插件音源平铺，别名显示、完整名称悬浮可查 -->
+        <!-- 平台切换：内置平台平铺，插件音源收在独立入口的源选择下拉里 -->
         <div
           v-if="searchAvailable && platformTabs.length > 1"
           class="platform-tabs flex min-w-0 shrink-0 items-center lt-compact:w-full"
@@ -403,6 +460,17 @@ const { inset: keyboardInset } = useKeyboardInset();
             />
           </div>
         </div>
+      </div>
+      <!-- 插件入口：选择具体音源，与桌面端交互一致 -->
+      <div v-if="searchAvailable && isPluginTab" class="mb-3 w-56 max-w-full">
+        <SSelect
+          :model-value="selectedSource"
+          :options="pluginSourceOptions"
+          :placeholder="t('search.pluginSource')"
+          :disabled="!pluginSources.length"
+          round
+          @update:model-value="onPluginSourceSwitch"
+        />
       </div>
       <!-- 选中音源暂时不可用时说明原因，平台选项本身仍然保留 -->
       <p v-if="selectedPlatformHint" class="mb-2 text-xs text-on-surface-variant/70">
@@ -527,5 +595,6 @@ const { inset: keyboardInset } = useKeyboardInset();
 .platform-tabs :deep([role="tab"]) {
   flex: 1 0 auto;
   min-width: 3rem;
+  white-space: nowrap;
 }
 </style>

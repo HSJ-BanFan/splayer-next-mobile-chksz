@@ -6,15 +6,21 @@
 
 <p>一个以歌词为核心的安卓音乐播放器</p>
 
-[![Release](https://img.shields.io/github/v/release/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases)
-[![License](https://img.shields.io/github/license/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/blob/main/LICENSE)
-[![Stars](https://img.shields.io/github/stars/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/stargazers)
+[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases)
+[![License](https://img.shields.io/github/license/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/blob/main/LICENSE)
+[![Stars](https://img.shields.io/github/stars/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/stargazers)
 
 [English](./README.md) | **简体中文**
 
 </div>
 
 ---
+
+> **社区分发说明**：本仓库是基于 SPlayer-Next-Mobile 的社区构建版本，随安装包内置开源
+> **ChKSz 音源插件**（`chksz.splayer-source`，MIT 许可，默认启用，可在「设置 → 插件」中停用），
+> 并移植了网易云**心动模式**。本构建不是 SPlayer-Next / SPlayer-Next-Mobile 的官方发布版本，
+> 与 SPlayer-Dev、LiuyeStudio 无隶属或背书关系。第三方许可与网络服务说明见
+> [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 > 本项目的原始发布地址只有 GitHub，其他渠道均为第三方转载发布，与本项目无关！
 
@@ -50,6 +56,8 @@
 
 - 网易云音乐、QQ 音乐、酷狗、酷我、咪咕，经插件平台层接入
 - 扫码/手机号/导入 Cookie 登录，搜索、专辑/艺术家/歌单浏览、每日推荐
+- 内置开源 **ChKSz 音源插件**（默认启用，可在「设置 → 插件」停用）：优先走官方接口，官方不可用时由插件补齐取址、搜索、歌词与封面
+- **心动模式**（网易云原生）：种子歌曲置顶、AI 推荐、列表内自动续推「更多推荐」并以分隔条区分，退出时恢复原队列
 - 安卓端各平台能力有差异，见 [docs/android/platforms.md](docs/android/platforms.md)
 
 ### 听歌识曲
@@ -60,8 +68,8 @@
 ### 其他
 
 - 声明式设置架构，Material 3 配色的浅色/深色主题
-- 在线音源与脚本插件机制
-- 搜索页的平台切换条可在设置里排序、隐藏与恢复默认，插件提供的平台一并参与
+- 在线音源与脚本插件机制，随安装包内置 ChKSz 音源插件
+- 搜索页保留内置平台 tab，并单独提供带音源下拉的插件入口，与桌面端交互一致；平台顺序与显隐可在设置中调整
 - 更新检查、外链跳转、可选音质的下载
 - 四种界面语言（简体中文 / 繁體中文 / English / 日本語），首次启动跟随系统语言，插件可继续扩展；
   加速镜像下载默认关闭，需在设置里确认风险后才启用
@@ -92,14 +100,14 @@
 
 桌面端由主进程完成的能力在安卓上存在差异：
 
-| 能力                                             | 安卓端                          |
-| ------------------------------------------------ | ------------------------------- |
-| `require()` / Node 内置模块（`fs`、`process`）   | 不可用                          |
-| `splayer.music.searchOnline`、`splayer.api.call` | 不支持，需脚本自行发请求        |
-| `arraybuffer` 响应                               | 降级为 UTF-8 文本字节           |
-| AES 模式                                         | 仅 CBC / ECB（128 / 192 / 256） |
-| RSA                                              | 仅 PKCS#1 v1.5 公钥加密         |
-| `splayer.notify`                                 | 降级为应用内 toast              |
+| 能力                                             | 安卓端                           |
+| ------------------------------------------------ | -------------------------------- |
+| `require()` / Node 内置模块（`fs`、`process`）   | 不可用                           |
+| `splayer.music.searchOnline`、`splayer.api.call` | 不支持，需脚本自行发请求         |
+| `arraybuffer` 响应                               | 支持真实字节（原生 base64 回传） |
+| AES 模式                                         | 仅 CBC / ECB（128 / 192 / 256）  |
+| RSA                                              | 仅 PKCS#1 v1.5 公钥加密          |
+| `splayer.notify`                                 | 降级为应用内 toast               |
 
 播放事件（`trackChange` / `lineChange` / `positionSync`）目前只登记、不下发。完整的兼容性对照
 见 [docs/android/plugins.md](docs/android/plugins.md)。
@@ -113,33 +121,21 @@
 
 ## 安装
 
-从 [Releases](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases) 下载与设备架构匹配的 APK 安装。APK 使用项目发布密钥签名，侧载需要允许「安装未知来源应用」。
+从 [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) 下载与设备架构匹配的 APK 安装。侧载需要允许「安装未知来源应用」。
 
-| 安装包                               | 适用架构                           |
-| ------------------------------------ | ---------------------------------- |
-| `SPlayer-Next-1.2.2-arm64-v8a.apk`   | 64 位 ARM，2017 年后的绝大多数手机 |
-| `SPlayer-Next-1.2.2-armeabi-v7a.apk` | 32 位 ARM，较老的设备              |
-| `SPlayer-Next-1.2.2-x86_64.apk`      | x86_64 模拟器与平板                |
-| `SPlayer-Next-1.2.2-x86.apk`         | x86 模拟器与平板                   |
-| `SPlayer-Next-1.2.2-universal.apk`   | 全架构通用，体积最大               |
+> **签名说明**：本仓库使用自有的发布签名密钥，与上游 SPlayer-Next-Mobile 官方安装包签名不同。虽然包名仍为 `com.splayer.next`，但若设备上已安装上游官方包，会因签名不一致无法直接覆盖，请先卸载旧版本（会清除应用数据）再安装。
+
+| 安装包（`<version>` 以 Release 标签为准） | 适用架构                           |
+| ----------------------------------------- | ---------------------------------- |
+| `SPlayer-Next-<version>-arm64-v8a.apk`    | 64 位 ARM，2017 年后的绝大多数手机 |
+| `SPlayer-Next-<version>-armeabi-v7a.apk`  | 32 位 ARM，较老的设备              |
+| `SPlayer-Next-<version>-x86_64.apk`       | x86_64 模拟器与平板                |
+| `SPlayer-Next-<version>-x86.apk`          | x86 模拟器与平板                   |
+| `SPlayer-Next-<version>-universal.apk`    | 全架构通用，体积最大               |
 
 ### 国内下载（加速镜像）
 
-> **风险提示**：下面链接由第三方 GitHub 加速代理转发，下载到的安装包无法与 GitHub 资产比对校验，
-> 存在被替换或篡改的风险。建议优先使用 [Releases](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases)
-> 直链；仅在 GitHub 无法直连时使用镜像。
-
-下面链接由 GitHub 加速代理转发，包体与 Releases 完全一致；某个前缀不可用时换另一个，或直接下载上方
-GitHub 资产。应用内的加速下载默认关闭，开启前会弹窗提示第三方镜像风险，确认后才会按「设置 → 其他设置
-→ 加速镜像」里的列表依次尝试。
-
-| 安装包                               | ghfast.top                                                                                                                          | gh-proxy.com                                                                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPlayer-Next-1.2.2-arm64-v8a.apk`   | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-arm64-v8a.apk>   | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-arm64-v8a.apk>   |
-| `SPlayer-Next-1.2.2-armeabi-v7a.apk` | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-armeabi-v7a.apk> | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-armeabi-v7a.apk> |
-| `SPlayer-Next-1.2.2-x86_64.apk`      | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86_64.apk>      | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86_64.apk>      |
-| `SPlayer-Next-1.2.2-x86.apk`         | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86.apk>         | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86.apk>         |
-| `SPlayer-Next-1.2.2-universal.apk`   | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-universal.apk>   | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-universal.apk>   |
+建议优先从 [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) 直链下载。如 GitHub 访问困难，可在完整 Release 资源地址前拼接第三方加速代理前缀（例如 `https://ghfast.top/`），或使用应用内「设置 → 其他设置 → 加速镜像」功能——该功能默认关闭，开启前会提示第三方代理风险。第三方代理无法验证包体是否被替换或篡改，请自行核对校验值。
 
 ## 从源码构建
 

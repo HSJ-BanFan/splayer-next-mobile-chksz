@@ -6,14 +6,23 @@
  */
 
 import type { PluginQuality } from "@shared/types/plugin";
+import { isQualityLevel } from "@/utils/quality";
 import { recallCandidate } from "./search";
 import { PLUGIN_SOURCE_KEYS, type PluginPlatform } from "./types";
 
 /** LX 音源脚本按 info.type 识别音质，320k 是通用档位 */
 const PREFERRED_QUALITY = "320k";
 
-/** 通用插件按 lq/hq 等档位声明能力，320k 不被识别时退回该档 */
-const FALLBACK_QUALITY = "hq";
+/** 未指定或无法识别音质档位时的兜底，与桌面插件取址默认 hq 一致 */
+const FALLBACK_QUALITY: PluginQuality = "hq";
+
+/**
+ * 把渲染层传入的 level 转成插件音质档位
+ * @param params - 渲染层传入的 song_url 参数
+ * @returns 宿主音质档位，缺失或非法时为 hq
+ */
+export const resolvePluginQuality = (params: Record<string, unknown>): PluginQuality =>
+  isQualityLevel(params.level) ? params.level : FALLBACK_QUALITY;
 
 /**
  * 读取请求里的歌曲标识
@@ -93,6 +102,7 @@ export const resolvePluginMusicUrl = async (
 ): Promise<string | null> => {
   const musicInfo = buildMusicInfo(platform, params);
   if (!musicInfo.songmid) return null;
+  const quality = resolvePluginQuality(params);
   try {
     const { listPlugins, resolvePluginUrl } = await import("../../plugin-host/registry");
     for (const plugin of listPlugins()) {
@@ -101,21 +111,19 @@ export const resolvePluginMusicUrl = async (
       for (const source of PLUGIN_SOURCE_KEYS[platform]) {
         const capability = plugin.status.sources[source];
         if (!capability) continue;
-        for (const quality of [PREFERRED_QUALITY, FALLBACK_QUALITY]) {
-          try {
-            const result = await resolvePluginUrl({
-              pluginId,
-              source,
-              quality: quality as unknown as PluginQuality,
-              musicInfo,
-            });
-            if (result?.url) return result.url;
-          } catch (error) {
-            console.warn(
-              `[plugin-platform] 插件 ${pluginId}/${source} 取址失败（${quality}）`,
-              error,
-            );
-          }
+        try {
+          const result = await resolvePluginUrl({
+            pluginId,
+            source,
+            quality,
+            musicInfo,
+          });
+          if (result?.url) return result.url;
+        } catch (error) {
+          console.warn(
+            `[plugin-platform] 插件 ${pluginId}/${source} 取址失败（${quality}）`,
+            error,
+          );
         }
       }
     }

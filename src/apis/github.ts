@@ -15,8 +15,16 @@ export interface Contributor {
   avatar: string;
 }
 
-/* 仓库标识：贡献者取自当前发布的 Android 仓库 */
-const repoSlug = "LiuyeStudio/SPlayer-Next-Mobile";
+/**
+ * 从仓库地址解析 GitHub 的 owner/name 标识
+ * @param repoUrl - 仓库地址
+ * @returns API 路径使用的标识，无法解析时为空串
+ */
+const toRepoSlug = (repoUrl: string): string =>
+  /github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(repoUrl)?.slice(1).join("/") ?? "";
+
+/** 仓库标识：贡献者取自当前构建注入的发布仓库，解析失败时回落到本仓库 */
+const repoSlug = toRepoSlug(__APP_REPO_URL__) || "HSJ-BanFan/splayer-next-mobile-chksz";
 
 /** 检查更新的超时时间，移动网络下 GitHub 可能长时间不响应 */
 const CONNECT_TIMEOUT_MS = 8000;
@@ -48,14 +56,6 @@ export interface LatestReleaseDetail extends LatestRelease {
   /** 发布附件列表，按接口返回顺序 */
   assets: ReleaseAsset[];
 }
-
-/**
- * 从仓库地址解析 GitHub 的 owner/name 标识
- * @param repoUrl - 仓库地址
- * @returns API 路径使用的标识，无法解析时为空串
- */
-const toRepoSlug = (repoUrl: string): string =>
-  /github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(repoUrl)?.slice(1).join("/") ?? "";
 
 /** 发布响应中会用到的字段 */
 interface ReleasePayload {

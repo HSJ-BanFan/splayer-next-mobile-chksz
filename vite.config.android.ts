@@ -14,10 +14,11 @@ import pkg from "./package.json" with { type: "json" };
 /** Capacitor 以本地静态服务加载，资源用相对路径 */
 const BASE = "./";
 
-/** Android 版本的源仓库，桌面版仍指向上游桌面仓库 */
-const ANDROID_REPO_URL = "https://github.com/LiuyeStudio/SPlayer-Next-Mobile";
-/** Android 版本的仓库展示名 */
-const ANDROID_REPO_NAME = "SPlayer-Next-Mobile";
+/** Android 版本的发布仓库；社区分发可在构建时用环境变量覆盖 */
+const ANDROID_REPO_URL =
+  process.env.ANDROID_REPO_URL || "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz";
+/** Android 版本的应用展示名（保持产品名不变，不随仓库名改动）；可用环境变量覆盖 */
+const ANDROID_REPO_NAME = process.env.ANDROID_REPO_NAME || "SPlayer-Next-Mobile";
 
 /**
  * 执行 git 命令读取构建信息

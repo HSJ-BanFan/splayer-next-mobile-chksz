@@ -19,6 +19,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
+/** 是否随应用内置信源插件 */
+const isBuiltin = computed(() => props.info.manifest.origin === "builtin");
+
 type TagType = "default" | "success" | "info" | "warning" | "error";
 
 /** 当前状态：徽章颜色 + 文案 key */
@@ -51,21 +54,24 @@ const settings = computed(() =>
   props.info.status.state === "ready" ? (props.info.status.settings ?? []) : [],
 );
 
-const menuItems = computed<DropdownMenuItem[]>(() => [
-  {
-    key: "check",
-    label: t("settings.plugins.checkUpdate"),
-    icon: markRaw(IconRefreshCw),
-    show: !!props.info.manifest.updateUrl,
-    disabled: props.checking,
-  },
-  {
-    key: "uninstall",
-    label: t("settings.plugins.uninstall"),
-    icon: markRaw(IconTrash2),
-    separator: !!props.info.manifest.updateUrl,
-  },
-]);
+const menuItems = computed<DropdownMenuItem[]>(() => {
+  if (isBuiltin.value) return [];
+  return [
+    {
+      key: "check",
+      label: t("settings.plugins.checkUpdate"),
+      icon: markRaw(IconRefreshCw),
+      show: !!props.info.manifest.updateUrl,
+      disabled: props.checking,
+    },
+    {
+      key: "uninstall",
+      label: t("settings.plugins.uninstall"),
+      icon: markRaw(IconTrash2),
+      separator: !!props.info.manifest.updateUrl,
+    },
+  ];
+});
 
 const onMenuSelect = (key: string): void => {
   const id = props.info.manifest.id;
@@ -86,6 +92,9 @@ const onMenuSelect = (key: string): void => {
     <template #name-suffix>
       <STag size="tiny" round variant="soft" :type="kindTag.type" class="shrink-0">
         {{ t(`settings.plugins.kindTag.${kindTag.key}`) }}
+      </STag>
+      <STag v-if="isBuiltin" size="tiny" round variant="soft" type="primary" class="shrink-0">
+        {{ t("settings.plugins.builtin") }}
       </STag>
       <SButton
         v-if="info.updateInfo"
@@ -152,7 +161,7 @@ const onMenuSelect = (key: string): void => {
             {{ t("common.configure") }}
           </SButton>
         </div>
-        <div class="shrink-0">
+        <div v-if="menuItems.length > 0" class="shrink-0">
           <SDropdownMenu :items="menuItems" align="end" @select="onMenuSelect">
             <template #trigger>
               <SButton variant="secondary" size="small">

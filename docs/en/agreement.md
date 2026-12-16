@@ -1,4 +1,4 @@
-<!-- agreement-version: 3 -->
+<!-- agreement-version: 4 -->
 
 # SPlayer Next User Agreement and Disclaimer
 
@@ -25,7 +25,7 @@ The software is a client-side tool for decoding, playing, organizing, and managi
 
 It is free software provided without a promise of commercial service, continued maintenance, or support for a particular purpose. Rights to use, copy, modify, and redistribute it are governed by AGPL-3.0.
 
-The software itself does not provide, host, or distribute audio content and does not include online accounts, third-party sources, or copyrighted catalogs. Content and metadata come from your local files, configured services, or plugins, and no warranty is made about them.
+The software itself does not provide, host, or distribute audio content and does not include online accounts or copyrighted catalogs. This community mobile distribution bundles the open-source audio source plugin `chksz.splayer-source` (ChKSz source, MIT license), enabled by default after installation and disableable under Settings → Plugins; it remains a third-party source and does not mean the developer provides, licenses, or endorses any content. Content and metadata come from your local files, configured services, or plugins, and no warranty is made about them.
 
 ## 3. AGPL-3.0 license
 
@@ -33,7 +33,7 @@ SPlayer Next is licensed under the GNU Affero General Public License v3.0. The c
 
 When copying, modifying, or redistributing the software, comply with AGPL-3.0, including preserving notices, providing corresponding source where required, identifying modifications, and not imposing incompatible additional restrictions. If a modified version is offered for remote network interaction, AGPL-3.0 section 13 may require offering its complete corresponding source to those users.
 
-The official source repository is <https://github.com/SPlayer-Dev/SPlayer-Next>. This agreement explains functionality, third-party risks, trademarks, and applicable law; it does not reduce rights granted by AGPL-3.0. If a conflict exists, AGPL-3.0 prevails.
+The source repository for this community mobile distribution is <https://github.com/HSJ-BanFan/splayer-next-mobile-chksz>; the upstream SPlayer-Next project lives at <https://github.com/SPlayer-Dev/SPlayer-Next>. This agreement explains functionality, third-party risks, trademarks, and applicable law; it does not reduce rights granted by AGPL-3.0. If a conflict exists, AGPL-3.0 prevails.
 
 ## 4. Scope and acceptable use
 
@@ -85,7 +85,7 @@ The software does not include developer-controlled telemetry or usage analytics 
 
 ## 10. Distribution channels and security
 
-Official version information and original packages are published through <https://github.com/SPlayer-Dev/SPlayer-Next>; <https://splayer-next.imsyy.top> provides documentation and download entry points.
+Version information and packages for this community mobile distribution are published in the Releases of <https://github.com/HSJ-BanFan/splayer-next-mobile-chksz>. The upstream SPlayer-Next desktop project publishes its official builds, documentation and download entry points through <https://github.com/SPlayer-Dev/SPlayer-Next> and <https://splayer-next.imsyy.top>, operated independently of this community build.
 
 The website may offer third-party acceleration routes that proxy official GitHub assets, so requests pass through those services. Other mirrors, app stores, repackaged builds, and redistributions are not controlled or verified by the developers and are not official releases. They may be modified, outdated, bundled, or malicious.
 
@@ -125,7 +125,6 @@ If a provision is invalid or unenforceable, the remaining provisions continue to
 
 ## 19. Contact
 
-- [GitHub repository](https://github.com/SPlayer-Dev/SPlayer-Next)
-- [Issue tracker](https://github.com/SPlayer-Dev/SPlayer-Next/issues)
-- [Official website](https://splayer-next.imsyy.top)
-- Email: imsyy1024@gmail.com
+- [GitHub repository](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz)
+- [Issue tracker](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/issues)
+- [Upstream project](https://github.com/SPlayer-Dev/SPlayer-Next)

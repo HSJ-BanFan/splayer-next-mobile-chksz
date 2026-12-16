@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformTab } from "@/pages/search/platform-tabs";
-import { collectPlatformOptions, orderPlatformTabs } from "@/pages/search/platform-tabs";
+import {
+  collectPlatformOptions,
+  orderPlatformTabs,
+  PLUGIN_TAB_KEY,
+} from "@/pages/search/platform-tabs";
 import type { PlatformPrefs } from "@/types/settings";
 
 const EMPTY: PlatformPrefs = { order: [], hidden: [] };
@@ -22,9 +26,9 @@ const kugouTab: PlatformTab = {
 };
 
 const pluginTab: PlatformTab = {
-  key: "plugin:nianxin",
-  label: "NX",
-  title: "念心音源 · 示例音源",
+  key: PLUGIN_TAB_KEY,
+  label: "插件",
+  title: "插件",
   usable: true,
   entries: [
     {
@@ -48,26 +52,26 @@ describe("collectPlatformOptions", () => {
     ]);
   });
 
-  it("插件平台取音源名并带上插件名", () => {
+  it("插件入口使用入口标签而不是首个音源名", () => {
     expect(collectPlatformOptions([pluginTab])).toEqual([
-      { key: "plugin:nianxin", label: "NX", title: "示例音源", pluginName: "念心音源" },
+      { key: PLUGIN_TAB_KEY, label: "插件", title: "插件" },
     ]);
   });
 });
 
 describe("orderPlatformTabs", () => {
-  it("未配置时内置平台在前、插件平台在后", () => {
+  it("未配置时内置平台在前、插件入口在后", () => {
     expect(orderPlatformTabs(TABS, EMPTY).map((tab) => tab.key)).toEqual([
       "netease",
       "kugou",
-      "plugin:nianxin",
+      PLUGIN_TAB_KEY,
     ]);
   });
 
-  it("按用户顺序混排内置与插件平台", () => {
-    const prefs: PlatformPrefs = { order: ["plugin:nianxin", "kugou"], hidden: [] };
+  it("按用户顺序混排内置平台与插件入口", () => {
+    const prefs: PlatformPrefs = { order: [PLUGIN_TAB_KEY, "kugou"], hidden: [] };
     expect(orderPlatformTabs(TABS, prefs).map((tab) => tab.key)).toEqual([
-      "plugin:nianxin",
+      PLUGIN_TAB_KEY,
       "kugou",
       "netease",
     ]);
@@ -77,16 +81,16 @@ describe("orderPlatformTabs", () => {
     const prefs: PlatformPrefs = { order: [], hidden: ["kugou"] };
     expect(orderPlatformTabs(TABS, prefs).map((tab) => tab.key)).toEqual([
       "netease",
-      "plugin:nianxin",
+      PLUGIN_TAB_KEY,
     ]);
   });
 
-  it("已经消失的插件平台不占位", () => {
-    const prefs: PlatformPrefs = { order: ["plugin:gone", "kugou"], hidden: [] };
+  it("旧设置里已经消失的插件平台 key 不占位", () => {
+    const prefs: PlatformPrefs = { order: ["plugin:gone", "plugin:kw", "kugou"], hidden: [] };
     expect(orderPlatformTabs(TABS, prefs).map((tab) => tab.key)).toEqual([
       "kugou",
       "netease",
-      "plugin:nianxin",
+      PLUGIN_TAB_KEY,
     ]);
   });
 });

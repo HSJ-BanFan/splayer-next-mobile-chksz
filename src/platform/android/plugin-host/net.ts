@@ -17,7 +17,7 @@ import type {
   PluginMarketSourceError,
 } from "@shared/types/plugin";
 import { loadMarketIndexes, parseMarketIndex } from "@shared/utils/market";
-import { httpPlugin } from "../plugins/http";
+import { httpPlugin, type HttpResponse } from "../plugins/http";
 import { pluginError } from "./errors";
 
 /** 网络请求默认超时 */
@@ -25,6 +25,26 @@ const REQUEST_DEFAULT_TIMEOUT = 15_000;
 
 /** 网络请求最大超时 */
 const REQUEST_MAX_TIMEOUT = 60_000;
+
+/** 插件二进制响应最多读取的字节数，与原生内联响应上限一致 */
+const MAX_BINARY_BYTES = 8 * 1024 * 1024;
+
+/** 带 Range 的探测请求只需少量字节，防止服务端忽略 Range 时把整首音频拉进内存 */
+const RANGE_PROBE_MAX_BYTES = 4096;
+
+/**
+ * 解码原生返回的 base64 字节
+ * @param payload - base64 文本
+ * @returns 原始字节
+ */
+const decodeBase64Bytes = (payload: string): Uint8Array => {
+  const binary = atob(payload.replace(/\s+/g, ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+};
 
 /**
  * 判断地址是否允许访问，仅允许 https 与本地 http
@@ -75,7 +95,7 @@ const assertRequestUrl = (raw: string): URL => {
  */
 export const fetchScript = async (url: string): Promise<string> => {
   const target = assertAllowedUrl(url);
-  let response;
+  let response: HttpResponse;
   try {
     response = await httpPlugin.request({
       url: target.toString(),
@@ -146,7 +166,12 @@ export const hostRequest = async (
     body = new TextDecoder("utf-8").decode(options.body);
   }
 
-  let response;
+  const binary = options.responseType === "arraybuffer";
+  const hasRange = Object.entries(options.headers ?? {}).some(
+    ([key, value]) => key.toLowerCase() === "range" && typeof value === "string" && value.trim(),
+  );
+
+  let response: HttpResponse;
   try {
     response = await httpPlugin.request({
       url: target.toString(),
@@ -155,6 +180,12 @@ export const hostRequest = async (
       body,
       timeoutMs,
       useCookies: true,
+      ...(binary
+        ? {
+            responseBodyEncoding: "base64" as const,
+            maxBodyBytes: hasRange ? RANGE_PROBE_MAX_BYTES : MAX_BINARY_BYTES,
+          }
+        : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -177,8 +208,8 @@ export const hostRequest = async (
       result.body = response.body;
     }
   } else if (options.responseType === "arraybuffer") {
-    // 原生桥只回传已按 UTF-8 解码的文本，这里再编码回字节；非文本负载会丢字节，脚本应优先用文本接口
-    result.body = new TextEncoder().encode(response.body) as unknown;
+    // 原生侧以 base64 回传真实字节，避免按 UTF-8 解码文本再编码造成二进制损坏
+    result.body = decodeBase64Bytes(response.body) as unknown;
   }
   return result;
 };

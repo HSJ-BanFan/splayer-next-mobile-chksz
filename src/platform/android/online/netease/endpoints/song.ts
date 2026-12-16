@@ -130,7 +130,7 @@ const scrobble: NeteaseModule = async (query, request) => {
 
 /**
  * 心动模式 / 智能播放列表
- * @param query - id / pid / sid / count
+ * @param query - id / type / pid / sid / count
  * @param request - 请求函数
  * @returns 推荐歌曲列表
  */
@@ -139,10 +139,27 @@ const playmodeIntelligence: NeteaseModule = (query, request) =>
     "/api/playmode/intelligence/list",
     {
       songId: query.id,
-      type: "fromPlayOne",
+      type: query.type ?? "fromPlayOne",
       playlistId: query.pid,
       startMusicId: query.sid ?? query.id,
       count: numberParam(query.count, 1),
+    },
+    { crypto: "weapi" },
+  );
+
+/**
+ * 心动模式「更多推荐」
+ * @param query - songIds / currentPlaySongId / source
+ * @param request - 请求函数
+ * @returns 续推歌曲列表与算法映射
+ */
+const homepageMoreRcmdSong: NeteaseModule = (query, request) =>
+  request(
+    "/api/homepage/more/rcmd/song",
+    {
+      songIds: query.songIds,
+      currentPlaySongId: query.currentPlaySongId,
+      source: query.source ?? "curlist_more_rcmd",
     },
     { crypto: "weapi" },
   );
@@ -157,4 +174,5 @@ export const songModules: Record<string, NeteaseModule> = {
   lyric_new: lyricNew,
   scrobble,
   playmode_intelligence: playmodeIntelligence,
+  homepage_more_rcmd_song: homepageMoreRcmdSong,
 };

@@ -11,24 +11,13 @@ import { can, searchablePlatforms } from "@/platform/capabilities";
 import { usePluginsStore } from "@/stores/plugins";
 import { useSettingsStore } from "@/stores/settings";
 
-/** 路由里记录的插件音源选择 */
-export interface SearchPlatformSelection {
-  /** 插件标识 */
-  pluginId: string;
-  /** 插件内音源 key */
-  source: string;
-}
-
 /**
- * 组装平台切换条：内置平台在前、插件平台在后，最终顺序按用户排序偏好排列
+ * 组装平台切换条：内置平台在前、独立插件入口在后，最终顺序按用户排序偏好排列
  *
  * 设置页与搜索页共用同一份派生结果，避免两处对顺序的理解不一致
- * @param selection - 读取路由里插件音源选择的取值函数
  * @returns 排好序的平台 tab、设置页可调整的平台项与能力开关
  */
-export const useSearchPlatforms = (
-  selection: () => SearchPlatformSelection | null = () => null,
-) => {
+export const useSearchPlatforms = () => {
   const { t } = useI18n();
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
@@ -51,19 +40,17 @@ export const useSearchPlatforms = (
   });
 
   /**
-   * 默认顺序的平台 tab：内置平台与插件音源平铺在同一层
+   * 默认顺序的平台 tab：内置平台始终保留，插件入口独立追加
    *
-   * 只有脚本自己声明了搜索的音源才生成插件 tab；插件未就绪时由 store 的
-   * knownSources 快照兜底，选择器不会整块消失
+   * 只有脚本自己声明了搜索的音源才生成插件入口；插件未就绪时由 store 的
+   * knownSources 快照兜底，入口不会整块消失
    */
   const defaultTabs = computed<PlatformTab[]>(() =>
     buildPlatformTabs({
       builtin: builtinTabs.value,
       plugins: pluginsAvailable ? plugins.list : [],
       knownSources: plugins.knownSources,
-      selection: selection(),
-      onlineAvailable,
-      usablePlatforms: searchablePlatforms,
+      pluginLabel: t("search.plugins"),
     }),
   );
 

@@ -73,8 +73,23 @@ vi.mock("@/stores/history", () => ({ useHistoryStore: () => ({ record: vi.fn() }
 vi.mock("@/stores/library", () => ({ useLibraryStore: vi.fn() }));
 vi.mock("@/stores/queue", () => ({
   queue: { value: [{ ...mocks.track, id: "old" }, mocks.track] },
+  queueEntries: { value: [] },
   queueLength: { value: 2 },
+  queueGeneration: { value: 0 },
+  allPlayedOnce: { value: false },
   setQueue: vi.fn(),
+  clearPreviousQueue: vi.fn(),
+  savePreviousQueue: vi.fn(),
+  restorePreviousQueue: vi.fn().mockResolvedValue(null),
+  insertToQueue: vi.fn(),
+  markPlayedOnce: vi.fn(),
+  removeMoreRcmdTracks: vi.fn(() => ({ index: 0, currentRemoved: false, removed: 0 })),
+  removeFromQueue: vi.fn(),
+  findTrackIndex: vi.fn(() => -1),
+  getTrack: vi.fn(),
+  getQueueItem: vi.fn(),
+  shuffleQueue: vi.fn(),
+  unshuffleQueue: vi.fn(() => 0),
   updateQueueTracks: vi.fn(),
 }));
 vi.mock("@/services/playback", () => ({
@@ -793,7 +808,7 @@ describe("特殊模式下的播放模式同步", () => {
     expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "off");
   });
 
-  it("心动模式下开启随机被拒绝，并回推关闭随机", async () => {
+  it("心动模式下开启随机时退出心动并恢复随机播放", async () => {
     const { useStatusStore } = await import("@/stores/status");
     const { setShuffleMode } = await import("./index");
     const status = useStatusStore();
@@ -801,10 +816,12 @@ describe("特殊模式下的播放模式同步", () => {
     status.shuffleMode = "off";
     status.repeatMode = "one";
 
-    setShuffleMode("on");
+    await setShuffleMode("on");
 
-    expect(status.shuffleMode).toBe("off");
-    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("one", "off");
+    expect(status.heartMode).toBe(false);
+    expect(status.shuffleMode).toBe("on");
+    expect(status.repeatMode).toBe("list");
+    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "on");
   });
 
   it("退出私人 FM 后，同步的模式恢复为用户的真实设置", async () => {

@@ -1,4 +1,4 @@
-<!-- agreement-version: 3 -->
+<!-- agreement-version: 4 -->
 
 # SPlayer Next 用户协议与免责声明
 
@@ -31,9 +31,9 @@
 
 2.2 本软件作为自由软件免费提供。开发者不因软件的免费提供而承诺任何商业服务、持续维护或特定用途支持；您对软件的使用、复制、修改与再分发权利以 AGPL-3.0 为准。
 
-2.3 本软件**自身不提供、不存储、不缓存（除必要的本地播放缓存外）、不分发任何音频内容资源**，亦**不内置、不预置任何在线平台账号、第三方音源或受版权保护的内容**。本软件不是内容提供者、不是信息发布平台、不是网络存储服务提供者。
+2.3 本软件**自身不提供、不存储、不缓存（除必要的本地播放缓存外）、不分发任何音频内容资源**，亦**不内置、不预置任何在线平台账号或受版权保护的内容**。本移动端社区分发版本随安装包内置开源音源插件 `chksz.splayer-source`（ChKSz 音源，MIT 许可），该插件在安装后默认启用，可在设置 → 插件中停用；其仍属第三方音源，不构成本软件开发者对任何内容的提供、授权或担保。本软件不是内容提供者、不是信息发布平台、不是网络存储服务提供者。
 
-2.4 本软件中一切音频、封面、歌词等内容均来源于：（a）您的本地内容；（b）您主动连接的在线平台或自建媒体服务器；（c）您主动导入的第三方插件所返回的数据。开发者对上述内容的合法性、准确性、完整性、可用性及时效性均不作任何担保，亦不承担任何责任。
+2.4 本软件中一切音频、封面、歌词等内容均来源于：（a）您的本地内容；（b）您主动连接的在线平台或自建媒体服务器；（c）您主动导入的第三方插件（含本移动端分发版本内置的开源插件）所返回的数据。开发者对上述内容的合法性、准确性、完整性、可用性及时效性均不作任何担保，亦不承担任何责任。
 
 ---
 
@@ -50,7 +50,7 @@
 
   3.3 **网络远程交互条款（AGPL 核心）**：若您修改本软件，并通过计算机网络向第三方提供与之交互的服务（包括但不限于 Web、API 或远程访问），您必须依据 AGPL-3.0 第 13 条向该等用户提供您所运行版本的完整对应源代码。
 
-  3.4 本软件官方源代码托管地址为：<https://github.com/SPlayer-Dev/SPlayer-Next>。
+  3.4 本社区移动端分发版本的源代码托管地址为：<https://github.com/HSJ-BanFan/splayer-next-mobile-chksz>；上游 SPlayer-Next 项目的源代码托管地址为：<https://github.com/SPlayer-Dev/SPlayer-Next>。
 
   3.5 本协议用于说明软件功能、第三方服务风险、商标与适用法律等事项，不限制 AGPL-3.0 已授予的权利。当本协议与 AGPL-3.0 存在冲突时，**以 AGPL-3.0 为准**。
 
@@ -156,7 +156,7 @@
 
 ## 十、官方分发渠道与安全风险
 
-10.1 **官方渠道**：本软件的官方版本信息与原始安装包发布于 GitHub 仓库 <https://github.com/SPlayer-Dev/SPlayer-Next>，官方网站 <https://splayer-next.imsyy.top> 提供文档与下载入口。
+10.1 **发布渠道**：本社区移动端分发版本的版本信息与安装包发布于 GitHub 仓库 <https://github.com/HSJ-BanFan/splayer-next-mobile-chksz> 的 Releases；上游 SPlayer-Next 桌面项目的官方版本、文档与下载入口位于 <https://github.com/SPlayer-Dev/SPlayer-Next> 与 <https://splayer-next.imsyy.top>，由上游团队独立运营，与本社区构建相互独立。
 
 10.2 **第三方线路与再分发**：官方网站可能提供第三方下载加速线路，它们仅代理 GitHub 上的官方资源，请求会经过相应第三方服务。除此之外，第三方网站、网盘、应用商店、论坛或个人提供的转载、重新打包或再分发均不受开发者控制，**不构成官方发布行为**。
 
@@ -242,10 +242,9 @@
 
 如对本协议有任何疑问、意见或需要反馈问题，您可通过以下方式联系：
 
-- **GitHub 仓库**：<https://github.com/SPlayer-Dev/SPlayer-Next>
-- **问题反馈**：<https://github.com/SPlayer-Dev/SPlayer-Next/issues>
-- **官方网站**：<https://splayer-next.imsyy.top>
-- **电子邮箱**：imsyy1024@gmail.com
+- **GitHub 仓库**：<https://github.com/HSJ-BanFan/splayer-next-mobile-chksz>
+- **问题反馈**：<https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/issues>
+- **上游项目**：<https://github.com/SPlayer-Dev/SPlayer-Next>
 
 ---
 

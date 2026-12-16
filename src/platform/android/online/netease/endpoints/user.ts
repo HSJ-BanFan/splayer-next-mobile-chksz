@@ -83,7 +83,7 @@ const likelist: NeteaseModule = (query, request) =>
 
 /**
  * 喜欢/取消喜欢歌曲
- * @param query - id / uid / like
+ * @param query - id / uid / like / alg
  * @param request - 请求函数
  * @returns 收藏结果
  */
@@ -94,6 +94,7 @@ const songLike: NeteaseModule = (query, request) =>
       trackId: stringParam(query.id),
       userid: stringParam(query.uid),
       like: String(booleanParam(query.like, true)),
+      ...(query.alg ? { alg: query.alg } : {}),
     },
     { crypto: "weapi" },
   );

@@ -56,11 +56,12 @@ useSortable(
 );
 
 /**
- * 平台短名，缺失时退回 key
+ * 平台短名，优先取平台项标签，缺失时退回平台简写或 key
  * @param key - 平台 key
  * @returns 平台短名
  */
-const shortNameOf = (key: string): string => PLATFORM_SHORT_NAME[key] ?? key;
+const shortNameOf = (key: string): string =>
+  byKey.value.get(key)?.label ?? PLATFORM_SHORT_NAME[key] ?? key;
 
 /**
  * 把平台移出切换条，已下载与收藏数据不受影响
@@ -117,18 +118,12 @@ const restoreDefaults = (): void => {
           {{ idx + 1 }}
         </span>
         <span
-          class="flex size-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 text-[0.65rem] font-medium text-on-surface-variant"
+          class="flex min-w-7 h-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 px-1.5 text-[0.65rem] font-medium text-on-surface-variant"
         >
           {{ shortNameOf(key) }}
         </span>
         <div class="flex min-w-0 flex-1 flex-col">
           <span class="truncate text-sm">{{ byKey.get(key)?.title ?? key }}</span>
-          <span
-            v-if="byKey.get(key)?.pluginName"
-            class="truncate text-xs text-on-surface-variant/60"
-          >
-            {{ t("settings.platforms.pluginSource", { plugin: byKey.get(key)?.pluginName }) }}
-          </span>
         </div>
         <SButton
           variant="tertiary"
@@ -164,18 +159,12 @@ const restoreDefaults = (): void => {
         class="flex items-center gap-3 rounded-lg px-3 py-2.5 opacity-70"
       >
         <span
-          class="flex size-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 text-[0.65rem] font-medium text-on-surface-variant"
+          class="flex min-w-7 h-7 shrink-0 items-center justify-center rounded-md bg-on-surface/6 px-1.5 text-[0.65rem] font-medium text-on-surface-variant"
         >
           {{ shortNameOf(key) }}
         </span>
         <div class="flex min-w-0 flex-1 flex-col">
           <span class="truncate text-sm">{{ byKey.get(key)?.title ?? key }}</span>
-          <span
-            v-if="byKey.get(key)?.pluginName"
-            class="truncate text-xs text-on-surface-variant/60"
-          >
-            {{ t("settings.platforms.pluginSource", { plugin: byKey.get(key)?.pluginName }) }}
-          </span>
         </div>
         <SButton
           variant="tertiary"

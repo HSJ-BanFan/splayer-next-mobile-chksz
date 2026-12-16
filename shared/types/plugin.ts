@@ -174,6 +174,8 @@ export interface PluginManifest {
   updateUrl?: string;
   /** 更新说明（来自 @changelog）；检查到新版时取远端这一份展示在卡片上 */
   changelog?: string;
+  /** 插件来源：随应用内置分发或用户自行安装，缺省视为用户安装 */
+  origin?: "builtin" | "user";
   /** 安装时间戳（ms） */
   installedAt: number;
   /** 末次原地更新时间戳（ms），未更新过则缺省 */

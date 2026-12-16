@@ -2,7 +2,7 @@ import type { Track } from "@shared/types/player";
 import { watch } from "vue";
 import { getNextTrackCandidate } from "@/core/player/candidate";
 import { resolveTrackSource } from "@/services/audioSource";
-import { queue } from "@/stores/queue";
+import { queue, queueEntries } from "@/stores/queue";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { playerPlugin, type NativeNextItemOptions } from "../plugins/player";
@@ -106,6 +106,9 @@ const collectWindow = (): { items: Track[]; loop: boolean } => {
   const context = {
     queue: list,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
+    heartModeWantMore: status.heartModeWantMore,
+    playedOnce: status.heartMode ? queueEntries.value.map((item) => Boolean(item.playedOnce)) : [],
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -233,10 +236,13 @@ export const installNativeNextItemWatchers = (): void => {
         status.repeatMode,
         status.shuffleMode,
         status.fmMode,
+        status.heartMode,
+        status.heartModeWantMore,
         status.state,
         status.trackLoading,
         status.currentTrack?.id,
         queue.value,
+        queueEntries.value,
         settings.preset.skipKeywordsSongs,
         settings.preset.skipTrackKeywords.join(","),
       ] as const,

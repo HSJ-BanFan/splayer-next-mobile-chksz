@@ -69,7 +69,8 @@
           "body": [
             "You must ensure that audio files, artwork and lyrics you import come from lawful sources and that you hold the necessary rights to use them.",
             "You must not use the App to infringe copyright, distribute unlawful content, or circumvent paid or geo-restricted access on third-party platforms.",
-            "Third-party audio sources and plugins are enabled at your own choice, and their consequences are yours to bear."
+            "Third-party audio sources and plugins are enabled at your own choice, and their consequences are yours to bear.",
+            "The App bundles the open-source audio source plugin chksz.splayer-source (ChKSz source), which is enabled by default and can be disabled under Settings → Plugins. The plugin is a third-party audio source: enabling it means you accept the consequences of using that source, and it is not affiliated with or endorsed by the developer of the App."
           ]
         },
         {
@@ -148,6 +149,8 @@
         {
           "heading": "6. Third-party plugins and audio sources",
           "body": [
+            "The App bundles the open-source audio source plugin chksz.splayer-source (ChKSz source), which you can disable at any time under Settings → Plugins. While enabled, to resolve playback URLs, search, lyrics and artwork, the plugin sends the requested track title, artist, album, duration, platform track ID, requested quality level and your network IP address to the ChKSz service (api.chksz.com); its default Bodian free fallback also sends search keywords or track identifiers to Kuwo-related endpoints.",
+            "If you enter a ChKSz API Key in the plugin settings, it is stored only in the App's private local storage and sent with plugin requests to the ChKSz service as a query parameter for authentication; the developer does not collect or upload it. The plugin also keeps a small amount of circuit-breaker and cache state on your device.",
             "Plugin scripts you import yourself may access the network or read local data. Their behavior is decided by their authors, so enable only plugins from sources you trust."
           ]
         },
@@ -619,6 +622,11 @@
       "entered": "Heart Mode started",
       "already": "Already in Heart Mode",
       "failed": "Failed to start Heart Mode, please try again later",
+      "failedFallback": "Failed to start Heart Mode, switched to list loop",
+      "moreRcmd": "More picks",
+      "aiRcmd": "AI pick",
+      "wantMore": "Auto more recommendations",
+      "wantMoreHint": "Stop appending More recommendations automatically",
       "exit": "Exit Heart Mode"
     },
     "fm": {
@@ -1050,10 +1058,10 @@
       "updateLatest": "You are on the latest version",
       "updateFailed": "Failed to check for updates",
       "openRelease": "Download",
-      "officialSite": "Official Site",
       "issue": "Report a bug",
-      "qq": "QQ Group",
-      "studio": "Liuye Studio",
+      "pluginSource": "ChKSz Source Plugin",
+      "upstreamProject": "Upstream Android Project",
+      "thirdPartyNotices": "Third-Party Notices",
       "showMore": "More Contributors",
       "collapse": "Collapse",
       "commit": "Commit",
@@ -1064,7 +1072,8 @@
       "windowsDeveloperRole": "Creator of the upstream Windows desktop app",
       "dependencies": {
         "lyrics": "Apple Music-style lyrics display library",
-        "neteaseApi": "NCM API backup and enhancements"
+        "neteaseApi": "NCM API backup and enhancements",
+        "chkszSource": "Open-source audio source plugin (ChKSz + Bodian fallback)"
       }
     },
     "storeVersion": "Store",
@@ -2435,6 +2444,7 @@
         "control": "Control",
         "unknown": "Other"
       },
+      "builtin": "Built-in",
       "emptySource": "No source plugins",
       "emptySourceHint": "Source plugins hook up third-party providers such as NetEase, QQ Music or Kugou; pick the platform on the search page after installing",
       "emptyControl": "No control plugins",

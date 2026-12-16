@@ -6,15 +6,23 @@
 
 <p>A music player for Android built around lyrics.</p>
 
-[![Release](https://img.shields.io/github/v/release/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases)
-[![License](https://img.shields.io/github/license/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/blob/main/LICENSE)
-[![Stars](https://img.shields.io/github/stars/LiuyeStudio/SPlayer-Next-Mobile)](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/stargazers)
+[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases)
+[![License](https://img.shields.io/github/license/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/blob/main/LICENSE)
+[![Stars](https://img.shields.io/github/stars/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/stargazers)
 
 **English** | [简体中文](./README.zh-CN.md)
 
 </div>
 
 ---
+
+> **Community distribution notice.** This repository is a community build based on
+> SPlayer-Next-Mobile. It bundles the open-source **ChKSz audio source plugin**
+> (`chksz.splayer-source`, MIT, enabled by default and can be disabled in Settings → Plugins)
+> and NetEase **Heart Mode**. It is not an official SPlayer-Next / SPlayer-Mobile release and is
+> not affiliated with or endorsed by SPlayer-Dev or LiuyeStudio. See
+> [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and network-service
+> details.
 
 > The only official release channel for this project is GitHub. Packages found on any other
 > channel are third-party reposts and have nothing to do with this project.
@@ -51,6 +59,8 @@
 
 - NetEase Cloud Music, QQ Music, Kugou, Kuwo and Migu through the plugin platform layer
 - Login (QR / phone / cookie import), search, album/artist/playlist browsing, daily recommendations
+- Built-in open-source **ChKSz audio source plugin** (enabled by default, disable in Settings → Plugins): official endpoints are tried first and the plugin fills in playback URLs, search, lyrics and artwork when the official path is unavailable
+- **Heart Mode** (NetEase native): seed track pinned at the top, AI recommendations, automatic “more picks” appended below a separator, and previous-queue restoration on exit
 - Platform capabilities differ on Android — see [docs/android/platforms.md](docs/android/platforms.md)
 
 ### Recognition
@@ -61,8 +71,8 @@
 ### Other
 
 - Declarative settings schema, light/dark themes with Material 3 color roles
-- Plugin system for online sources and scripts
-- The search platform switcher can be reordered, hidden or reset in Settings; plugin-provided platforms take part too
+- Plugin system for online sources and scripts, including the bundled ChKSz source plugin
+- Search keeps the built-in platform tabs and adds an independent plugin entry with a source picker, matching the desktop flow; order and visibility can be changed in Settings
 - Toast/update-check, external links, downloads with quality selection
 
 ### Languages
@@ -122,7 +132,7 @@ Android differs from the desktop build where the desktop main process was doing 
 | ------------------------------------------------ | -------------------------------------- |
 | `require()` / Node built-ins (`fs`, `process`)   | Not available                          |
 | `splayer.music.searchOnline`, `splayer.api.call` | Unsupported — request the API yourself |
-| `arraybuffer` responses                          | Degraded to UTF-8 text bytes           |
+| `arraybuffer` responses                          | Real bytes (base64 from native)        |
 | AES modes                                        | CBC / ECB only (128 / 192 / 256)       |
 | RSA                                              | PKCS#1 v1.5 public-key encryption only |
 | `splayer.notify`                                 | Falls back to an in-app toast          |
@@ -139,29 +149,21 @@ yet. The full compatibility matrix lives in [docs/android/plugins.md](docs/andro
 
 ## Install
 
-Download the APK matching your device architecture from [Releases](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases) and install it. Packages are signed with the project release key; sideloading requires allowing installs from unknown sources.
+Download the APK matching your device architecture from [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases) and install it. Sideloading requires allowing installs from unknown sources.
 
-| Package                              | Architecture                         |
-| ------------------------------------ | ------------------------------------ |
-| `SPlayer-Next-1.2.2-arm64-v8a.apk`   | 64-bit ARM, most phones since 2017   |
-| `SPlayer-Next-1.2.2-armeabi-v7a.apk` | 32-bit ARM, older devices            |
-| `SPlayer-Next-1.2.2-x86_64.apk`      | x86_64 emulators and tablets         |
-| `SPlayer-Next-1.2.2-x86.apk`         | x86 emulators and tablets            |
-| `SPlayer-Next-1.2.2-universal.apk`   | Every architecture, largest download |
+> **Signing note:** This repository uses its own release signing key, which differs from the upstream SPlayer-Next-Mobile official package. The application ID remains `com.splayer.next`, but an upstream official build already installed on the device cannot be updated in place because of the signature mismatch — uninstall it first (this clears app data).
+
+| Package (`<version>` matches the release tag) | Architecture                         |
+| --------------------------------------------- | ------------------------------------ |
+| `SPlayer-Next-<version>-arm64-v8a.apk`        | 64-bit ARM, most phones since 2017   |
+| `SPlayer-Next-<version>-armeabi-v7a.apk`      | 32-bit ARM, older devices            |
+| `SPlayer-Next-<version>-x86_64.apk`           | x86_64 emulators and tablets         |
+| `SPlayer-Next-<version>-x86.apk`              | x86 emulators and tablets            |
+| `SPlayer-Next-<version>-universal.apk`        | Every architecture, largest download |
 
 ### Mainland China mirror (GitHub accelerators)
 
-> **Use with caution.** Accelerator links are relayed by third-party proxies, so the downloaded package cannot be verified against the GitHub asset and may have been replaced or modified. Prefer downloading from [Releases](https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases) directly; use a mirror only when GitHub is unreachable.
-
-The links below are forwarded by GitHub accelerator proxies; packages are identical to the Releases assets. If one prefix is unavailable, try the other or download the GitHub asset directly. In-app accelerated download is **off by default**: enabling it in Settings → Other → accelerator mirrors shows a risk confirmation, and the updater then walks the configured list in order.
-
-| Package                              | ghfast.top                                                                                                                          | gh-proxy.com                                                                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPlayer-Next-1.2.2-arm64-v8a.apk`   | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-arm64-v8a.apk>   | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-arm64-v8a.apk>   |
-| `SPlayer-Next-1.2.2-armeabi-v7a.apk` | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-armeabi-v7a.apk> | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-armeabi-v7a.apk> |
-| `SPlayer-Next-1.2.2-x86_64.apk`      | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86_64.apk>      | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86_64.apk>      |
-| `SPlayer-Next-1.2.2-x86.apk`         | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86.apk>         | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-x86.apk>         |
-| `SPlayer-Next-1.2.2-universal.apk`   | <https://ghfast.top/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-universal.apk>   | <https://gh-proxy.com/https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/SPlayer-Next-1.2.2-universal.apk>   |
+Prefer direct downloads from [Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases). If GitHub is unreachable, prepend a third-party accelerator prefix (for example `https://ghfast.top/`) to the full release asset URL, or use the in-app accelerator mirror option under Settings → Other → accelerator mirrors — it is **off by default** and shows a risk confirmation before enabling. Third-party proxies cannot verify that a package was not replaced or modified; verify checksums after downloading.
 
 ## Build from source
 

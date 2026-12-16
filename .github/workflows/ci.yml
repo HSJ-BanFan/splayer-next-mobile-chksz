@@ -34,3 +34,6 @@ jobs:
         run: pnpm typecheck
         env:
           SKIP_NATIVE_BUILD: true
+
+      - name: Android web build
+        run: pnpm android:build

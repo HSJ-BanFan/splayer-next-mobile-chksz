@@ -69,7 +69,8 @@
           "body": [
             "你應確保匯入本應用程式的音訊、封面、歌詞等素材來源合法，並具備相應的使用權利。",
             "你不得利用本應用程式從事侵害著作權、散布違法資訊、繞過第三方平台付費或地區限制等行為。",
-            "第三方音源與外掛由你自行選擇啟用，其啟用的後果由你自行承擔。"
+            "第三方音源與外掛由你自行選擇啟用，其啟用的後果由你自行承擔。",
+            "本應用程式隨安裝包內建開源音源外掛 chksz.splayer-source（ChKSz 音源），預設啟用，可在「設定 → 外掛」中停用。該外掛屬於第三方音源，啟用後由你自行承擔第三方音源的使用後果；它不隸屬或代表本應用程式開發者。"
           ]
         },
         {
@@ -148,6 +149,8 @@
         {
           "heading": "六、第三方外掛與音源",
           "body": [
+            "本應用程式隨安裝包內建開源音源外掛 chksz.splayer-source（ChKSz 音源），可在「設定 → 外掛」中隨時停用。啟用時，為解析播放位址、搜尋、歌詞與封面，外掛會將你請求的歌曲名稱、歌手、專輯、時長、平台曲目標識、所請求的音質檔位以及你的網路 IP 傳送給 ChKSz 服務（api.chksz.com）；其預設開啟的波點免費備援還會向酷我（Kuwo）相關介面傳送搜尋關鍵字或曲目標識。",
+            "若你在外掛設定中填寫 ChKSz API Key，該 Key 僅保存在本機應用程式私有儲存中，並隨外掛請求以查詢參數傳送給 ChKSz 服務用於驗證；本應用程式開發者不會蒐集或上傳該 Key。外掛還會在本機保存少量熔斷與快取狀態。",
             "你自行匯入的外掛指令碼可能存取網路或讀取本機資料，其行為由外掛作者決定，請只啟用可信來源的外掛。"
           ]
         },
@@ -619,6 +622,11 @@
       "entered": "已開啟心動模式",
       "already": "已處於心動模式",
       "failed": "心動模式開啟失敗，請稍後重試",
+      "failedFallback": "心動模式開啟失敗，已切換至列表循環",
+      "moreRcmd": "更多推薦",
+      "aiRcmd": "AI 推薦",
+      "wantMore": "自動推薦更多",
+      "wantMoreHint": "關閉後不再自動追加「更多推薦」",
       "exit": "退出心動模式"
     },
     "fm": {
@@ -1050,10 +1058,10 @@
       "updateLatest": "已是最新版本",
       "updateFailed": "檢查更新失敗",
       "openRelease": "前往下載",
-      "officialSite": "官方網站",
       "issue": "問題回報",
-      "qq": "QQ 群組",
-      "studio": "流葉科技工作室",
+      "pluginSource": "ChKSz 音源外掛",
+      "upstreamProject": "上游 Android 專案",
+      "thirdPartyNotices": "第三方聲明",
       "showMore": "更多貢獻者",
       "collapse": "收合",
       "commit": "提交",
@@ -1064,7 +1072,8 @@
       "windowsDeveloperRole": "上游 Windows 桌面版創作者",
       "dependencies": {
         "lyrics": "類 Apple Music 歌詞顯示元件庫",
-        "neteaseApi": "NCM API 備份 + 增強"
+        "neteaseApi": "NCM API 備份 + 增強",
+        "chkszSource": "開源音源外掛（ChKSz + 波點免費備援）"
       }
     },
     "storeVersion": "Store",
@@ -2435,6 +2444,7 @@
         "control": "控制",
         "unknown": "其他"
       },
+      "builtin": "內建",
       "emptySource": "暫無音源外掛",
       "emptySourceHint": "音源外掛串接網易雲音樂、QQ 音樂、酷狗音樂等第三方介面，安裝後在搜尋頁選擇對應平台即可使用",
       "emptyControl": "暫無控制類外掛",

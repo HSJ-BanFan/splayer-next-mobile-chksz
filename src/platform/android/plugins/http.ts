@@ -16,6 +16,10 @@ export interface HttpRequestOptions {
   useCookies?: boolean;
   /** 响应体以文件形式落盘，避免大响应占用内存 */
   saveTo?: { filename: string; suffix?: string } | null;
+  /** 响应体编码：text 默认按 UTF-8 返回文本；base64 返回原始字节的 base64，避免二进制损坏 */
+  responseBodyEncoding?: "text" | "base64";
+  /** base64 模式下最多读取的响应字节数，缺省 8MB，原生侧会截断并提前关闭响应流 */
+  maxBodyBytes?: number;
 }
 
 /** 跨域请求结果 */

@@ -62,9 +62,15 @@ sign   = ("zzc" + prefix + middle + suffix).toLowerCase()
 
 `online/index.ts` 的顺序是**官方优先、插件兜底**：官方拿到 200 就直接返回；官方报错或未实现时才调 `callPluginPlatform`，两边都失败时返回「官方原因；插件：原因」。因此装了音源插件的用户仍能靠插件补齐会员曲目，而没装插件的用户至少能搜到并播放免费曲。
 
+Android 分发版本随安装包内置开源插件 `chksz.splayer-source`（见 `src/platform/android/builtin-plugins/`），安装后默认启用，可在设置 → 插件中停用；它的 `musicUrl`/`musicSearch`/`musicLyric`/`musicPic` 与 LX 脚本共用同一套插件宿主能力。
+
 ## 搜索页平台 tab
 
-`src/platform/capabilities.ts` 的 `searchablePlatforms` 在 Android 上已包含 `qqmusic` 与 `kugou`，搜索页因此多出两个内置 tab，简称取 `src/pages/search/aliases.ts` 的 `PLATFORM_SHORT_NAME`：`QM`、`KG`（与 `WY / KW / MG` 不冲突，别名表里 `tx → QM`、`kg → KG` 也已经指向它们，无需额外去重规则）。若插件可用且覆盖同一平台，聚合 tab 会顶替同名内置 tab，这是既有行为。
+`src/platform/capabilities.ts` 的 `searchablePlatforms` 在 Android 上已包含 `qqmusic` 与 `kugou`，搜索页因此多出两个内置 tab，简称取 `src/pages/search/aliases.ts` 的 `PLATFORM_SHORT_NAME`：`QM`、`KG`（与 `WY / KW / MG` 不冲突，别名表里 `tx → QM`、`kg → KG` 也已经指向它们，无需额外去重规则）。
+
+与桌面端一致，内置平台 tab 始终保留，插件不再顶替同名内置平台：只要有插件声明了 `musicSearch`，切换条末尾就追加一个独立的插件入口，选中后通过下方下拉框选择具体插件音源再搜索。搜索页排序/隐藏偏好同样覆盖这个插件入口。
+
+插件取址按请求的 `level` 音质档位（`lq` / `sq` / `hq` / `lossless` / `hi-res`）调用 `musicUrl`，未指定时默认 `hq`；官方平台请求和插件音源各自按自己的降级链处理不可用音质。
 
 ## 测试
 

@@ -12,13 +12,13 @@
     "email": "imsyy1024@gmail.com",
     "url": "https://imsyy.top"
   },
-  "homepage": "https://splayer-next.imsyy.top",
+  "homepage": "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz",
   "repository": {
     "type": "git",
-    "url": "https://github.com/SPlayer-Dev/SPlayer-Next"
+    "url": "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz"
   },
   "bugs": {
-    "url": "https://github.com/SPlayer-Dev/SPlayer-Next/issues"
+    "url": "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/issues"
   },
   "license": "AGPL-3.0",
   "license-file": "LICENSE",

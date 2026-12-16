@@ -11,7 +11,6 @@ import {
   APP_VERSION,
   REPO_URL,
   REPO_NAME,
-  HOMEPAGE_URL,
   COPYRIGHT_HOLDER,
   IS_APPX,
   COMMIT_HASH,
@@ -19,9 +18,9 @@ import {
 } from "@/utils/config";
 import IconLucideGithub from "~icons/lucide/github";
 import IconLucideBug from "~icons/lucide/bug";
-import IconLucideRss from "~icons/lucide/rss";
-import IconLucideUsers from "~icons/lucide/users";
-import IconLucideBuilding2 from "~icons/lucide/building-2";
+import IconLucidePuzzle from "~icons/lucide/puzzle";
+import IconLucideGitFork from "~icons/lucide/git-fork";
+import IconLucideFileText from "~icons/lucide/file-text";
 import IconLucideArrowUpRight from "~icons/lucide/arrow-up-right";
 import IconLucideChevronDown from "~icons/lucide/chevron-down";
 
@@ -133,15 +132,28 @@ const dependencies: Dependency[] = [
     descriptionKey: "settings.about.windowsDeveloperRole",
     url: "https://github.com/SPlayer-Dev/SPlayer-Next",
   },
+  {
+    name: "chksz.splayer-source",
+    descriptionKey: "settings.about.dependencies.chkszSource",
+    url: "https://github.com/HSJ-BanFan/splayer-chksz-plugin",
+  },
 ];
+
+/** 内置插件仓库与上游 Android 仓库 */
+const PLUGIN_REPO_URL = "https://github.com/HSJ-BanFan/splayer-chksz-plugin";
+const UPSTREAM_REPO_URL = "https://github.com/LiuyeStudio/SPlayer-Next-Mobile";
 
 /** 社区与资讯入口 */
 const community = computed(() => [
-  { name: "Github", url: REPO_URL, icon: IconLucideGithub },
+  { name: "GitHub", url: REPO_URL, icon: IconLucideGithub },
   { name: t("settings.about.issue"), url: `${REPO_URL}/issues`, icon: IconLucideBug },
-  { name: t("settings.about.officialSite"), url: HOMEPAGE_URL, icon: IconLucideRss },
-  { name: t("settings.about.qq"), url: "https://qm.qq.com/q/8wdfCAr74Q", icon: IconLucideUsers },
-  { name: t("settings.about.studio"), url: "https://liuyes.top", icon: IconLucideBuilding2 },
+  { name: t("settings.about.pluginSource"), url: PLUGIN_REPO_URL, icon: IconLucidePuzzle },
+  { name: t("settings.about.upstreamProject"), url: UPSTREAM_REPO_URL, icon: IconLucideGitFork },
+  {
+    name: t("settings.about.thirdPartyNotices"),
+    url: `${REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`,
+    icon: IconLucideFileText,
+  },
 ]);
 
 /** 贡献者列表，取自当前发布仓库 */

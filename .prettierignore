@@ -8,3 +8,6 @@ auto-eslint.mjs
 auto-imports.d.ts
 components.d.ts
 native/*/index.d.ts
+
+# 内置插件为原样打包的第三方脚本，不参与格式化
+src/platform/android/builtin-plugins/*.js

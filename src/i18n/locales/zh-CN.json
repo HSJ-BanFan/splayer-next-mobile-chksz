@@ -69,7 +69,8 @@
           "body": [
             "你应确保导入本应用的音频、封面、歌词等素材来源合法，并具备相应的使用权利。",
             "你不得利用本应用实施侵犯著作权、传播违法信息、绕过第三方平台付费或地域限制等行为。",
-            "第三方音源与插件由你自行选择启用，其启用的后果由你自行承担。"
+            "第三方音源与插件由你自行选择启用，其启用的后果由你自行承担。",
+            "本应用随安装包内置开源音源插件 chksz.splayer-source（ChKSz 音源），默认启用，可在「设置 → 插件」中停用。该插件属于第三方音源，启用后由你自行承担第三方音源的使用后果；它不隶属或代表本应用开发者。"
           ]
         },
         {
@@ -148,6 +149,8 @@
         {
           "heading": "六、第三方插件与音源",
           "body": [
+            "本应用随安装包内置开源音源插件 chksz.splayer-source（ChKSz 音源），可在「设置 → 插件」中随时停用。启用时，为解析播放地址、搜索、歌词与封面，插件会把你请求的歌曲名称、歌手、专辑、时长、平台曲目标识、所请求的音质档位以及你的网络 IP 发送给 ChKSz 服务（api.chksz.com）；其默认开启的波点免费兜底还会向酷我（Kuwo）相关接口发送搜索关键词或曲目标识。",
+            "若你在插件设置中填写 ChKSz API Key，该 Key 仅保存在本机应用私有存储中，并随插件请求以查询参数发送给 ChKSz 服务用于鉴权；本应用开发者不会收集或上传该 Key。插件还会在本机保存少量熔断与缓存状态。",
             "你自行导入的插件脚本可能访问网络或读取本机数据，其行为由插件作者决定，请只启用可信来源的插件。"
           ]
         },
@@ -619,6 +622,11 @@
       "entered": "已开启心动模式",
       "already": "已处于心动模式",
       "failed": "心动模式开启失败，请稍后重试",
+      "failedFallback": "心动模式开启失败，已切换至列表循环",
+      "moreRcmd": "更多推荐",
+      "aiRcmd": "AI 推荐",
+      "wantMore": "自动推荐更多",
+      "wantMoreHint": "关闭后不再自动追加「更多推荐」",
       "exit": "退出心动模式"
     },
     "fm": {
@@ -1050,10 +1058,10 @@
       "updateLatest": "已是最新版本",
       "updateFailed": "检查更新失败",
       "openRelease": "前往下载",
-      "officialSite": "官方网站",
       "issue": "问题反馈",
-      "qq": "QQ 群",
-      "studio": "流叶科技工作室",
+      "pluginSource": "ChKSz 音源插件",
+      "upstreamProject": "上游 Android 项目",
+      "thirdPartyNotices": "第三方声明",
       "showMore": "更多贡献者",
       "collapse": "收起",
       "commit": "提交",
@@ -1064,7 +1072,8 @@
       "windowsDeveloperRole": "上游 Windows 桌面版创作者",
       "dependencies": {
         "lyrics": "类 Apple Music 歌词显示组件库",
-        "neteaseApi": "NCM API 备份 + 增强"
+        "neteaseApi": "NCM API 备份 + 增强",
+        "chkszSource": "开源音源插件（ChKSz + 波点免费兜底）"
       }
     },
     "storeVersion": "Store",
@@ -2435,6 +2444,7 @@
         "control": "控制",
         "unknown": "其他"
       },
+      "builtin": "内置",
       "emptySource": "暂无音源插件",
       "emptySourceHint": "音源插件接入网易云、QQ 音乐、酷狗等第三方接口，装好后在搜索页选择对应平台即可使用",
       "emptyControl": "暂无控制类插件",

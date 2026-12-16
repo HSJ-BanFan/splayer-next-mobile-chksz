@@ -24,6 +24,7 @@ export default defineConfig(
     "scripts/android-static-server.cjs",
     "scripts/android-inspect.mjs",
     "scripts/android-textcheck.mjs",
+    "src/platform/android/builtin-plugins/*.js",
     "native/*/index.d.ts",
     ".github/scripts/",
   ]),

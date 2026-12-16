@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
@@ -26,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -362,6 +364,9 @@ class SplayerHttpPlugin : Plugin() {
 
         val timeoutMs = call.getLong("timeoutMs") ?: DEFAULT_TIMEOUT_MS
         val useCookies = call.getBoolean("useCookies") ?: true
+        val responseBodyEncoding = call.getString("responseBodyEncoding") ?: "text"
+        val requestedMaxBytes = call.getLong("maxBodyBytes") ?: MAX_INLINE_BYTES
+        val maxBodyBytes = requestedMaxBytes.coerceIn(1L, MAX_INLINE_BYTES)
         val executor = if (useCookies) client else anonymousClient
 
         executor
@@ -384,14 +389,22 @@ class SplayerHttpPlugin : Plugin() {
                             val payload = JSObject()
                             payload.put("status", result.code)
                             payload.put("headers", toJSObject(result.headers))
-                            payload.put(
-                                "body",
-                                if (savedPath != null) {
-                                    ""
-                                } else {
-                                    decodeText(result.body?.bytes() ?: ByteArray(0))
-                                },
-                            )
+                            val responseBody = if (savedPath != null) {
+                                ""
+                            } else if (responseBodyEncoding == "base64") {
+                                val bytes = readBytesLimited(
+                                    result.body?.byteStream(),
+                                    maxBodyBytes,
+                                )
+                                Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            } else {
+                                val bytes = readBytesLimited(
+                                    result.body?.byteStream(),
+                                    MAX_INLINE_BYTES + 1L,
+                                )
+                                decodeText(bytes)
+                            }
+                            payload.put("body", responseBody)
                             payload.put("savedPath", savedPath ?: JSONObject.NULL)
                             payload.put("finalUrl", result.request.url.toString())
                             call.resolve(payload)
@@ -592,6 +605,32 @@ class SplayerHttpPlugin : Plugin() {
     private fun decodeText(bytes: ByteArray): String {
         if (bytes.size > MAX_INLINE_BYTES) return ""
         return bytes.toString(Charsets.UTF_8)
+    }
+
+    /**
+     * 最多读取指定字节数的响应流
+     *
+     * 避免 CDN 忽略 Range 或大文件把整个响应读进内存；超出部分直接丢弃并关闭连接
+     * @param stream - 响应字节流，可为 null
+     * @param maxBytes - 最多读取的字节数
+     * @returns 实际读取的字节
+     */
+    private fun readBytesLimited(stream: InputStream?, maxBytes: Long): ByteArray {
+        if (stream == null) return ByteArray(0)
+        stream.use { input ->
+            val limit = maxBytes.coerceAtLeast(1L)
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            var total = 0L
+            while (total < limit) {
+                val want = minOf(buffer.size.toLong(), limit - total).toInt()
+                val read = input.read(buffer, 0, want)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+                total += read
+            }
+            return output.toByteArray()
+        }
     }
 
     /**
