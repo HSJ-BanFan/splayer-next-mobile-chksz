@@ -121,7 +121,7 @@
 
 ## 安装
 
-从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 下载与设备架构匹配的 APK 安装（当前版本：[v1.2.2-community](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.2-community)）。侧载需要允许「安装未知来源应用」。
+从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 下载与设备架构匹配的 APK 安装（当前版本：[v1.2.3](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.3)）。侧载需要允许「安装未知来源应用」。
 
 > **签名说明**：本仓库使用自有的发布签名密钥，与上游 SPlayer-Next-Mobile 官方安装包签名不同。虽然包名仍为 `com.splayer.next`，但若设备上已安装上游官方包，会因签名不一致无法直接覆盖，请先卸载旧版本（会清除应用数据）再安装。
 
