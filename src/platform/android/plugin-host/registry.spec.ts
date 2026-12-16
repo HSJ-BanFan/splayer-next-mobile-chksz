@@ -128,7 +128,7 @@ describe("内置插件种子", () => {
 
     const plugin = registry.listPlugins().find((item) => item.manifest.id === BUILTIN_ID);
     expect(plugin?.manifest.origin).toBe("builtin");
-    expect(plugin?.manifest.version).toBe("0.10.0");
+    expect(plugin?.manifest.version).toBe("0.10.1");
     expect(plugin?.enabled).toBe(true);
 
     const loadSpec = sandbox.loadPlugin.mock.calls.find(

@@ -7,11 +7,11 @@ user's plugin list or `registry.json`.
 ## `chksz.splayer-source.js`
 
 - Plugin id: `chksz.splayer-source`
-- Version: `0.10.0`
+- Version: `0.10.1`
 - Source project: <https://github.com/HSJ-BanFan/splayer-chksz-plugin>
 - License: MIT — see [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md) and
   [`licenses/chksz.splayer-source.LICENSE`](../../../licenses/chksz.splayer-source.LICENSE)
-- SHA-1: `2640b4396821a31cbf8e4f587a6df1cc4f93336f`
+- SHA-1: `a228d7620daaffa497ba517eb39a2f462456524b`
 
 The file is copied verbatim from the plugin repository's
 `dist/chksz.splayer-source.js`. Do not edit it by hand.

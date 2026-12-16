@@ -622,6 +622,11 @@ const runScript = (
       );
     };
 
+  // Worker 的原生 timer 是 WebIDL 方法，被插件存进普通对象再当方法调用时会报 Illegal invocation；
+  // 绑定为普通函数后注入脚本作用域，兼容插件常见的 `timers = { setTimeout, clearTimeout }` 写法。
+  const sandboxSetTimeout = setTimeout.bind(globalThis);
+  const sandboxClearTimeout = clearTimeout.bind(globalThis);
+
   // 把网络与 worker 原生入口遮蔽掉，插件只能经 splayer 访问外部世界
   const factory = new Function(
     "splayer",
@@ -632,6 +637,8 @@ const runScript = (
     "WebSocket",
     "importScripts",
     "postMessage",
+    "setTimeout",
+    "clearTimeout",
     `"use strict";\n${source}\n`,
   );
   factory(
@@ -643,6 +650,8 @@ const runScript = (
     blocked("WebSocket"),
     blocked("importScripts"),
     blocked("postMessage"),
+    sandboxSetTimeout,
+    sandboxClearTimeout,
   );
 
   // 脚本注册完 inited 监听后再发初始化通知；脚本已自行 send('inited') 时不再重复触发

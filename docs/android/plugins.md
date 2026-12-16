@@ -149,7 +149,7 @@ splayer.register({
 
 ## 内置插件与元数据兜底
 
-Android 分发版本内置开源音源插件 `chksz.splayer-source`（v0.10.0，MIT 许可，脚本来源与校验值见 `src/platform/android/builtin-plugins/README.md` 和 `THIRD_PARTY_NOTICES.md`）。它声明 `wy` / `tx` / `kg` 三个音源及其搜索、取址、歌词、封面动作，安装后默认启用；用户可在设置 → 插件中停用，禁用状态跨重启保留。
+Android 分发版本内置开源音源插件 `chksz.splayer-source`（v0.10.1，MIT 许可，脚本来源与校验值见 `src/platform/android/builtin-plugins/README.md` 和 `THIRD_PARTY_NOTICES.md`）。它声明 `wy` / `tx` / `kg` 三个音源及其搜索、取址、歌词、封面动作，安装后默认启用；用户可在设置 → 插件中停用，禁用状态跨重启保留。
 
 元数据匹配（`plugin-host/metadata.ts`）与桌面端 `electron/main/plugins/metadata.ts` 对齐：
 

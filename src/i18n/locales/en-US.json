@@ -2874,7 +2874,8 @@
     },
     "appearance": {
       "title": "Appearance and theme",
-      "subtitle": "Pick a theme mode and accent color; adjust them later under Settings → Appearance"
+      "subtitle": "Pick a theme mode and accent color; adjust them later under Settings → Appearance",
+      "hint": "Theme mode and accent color can be changed anytime under Settings → Appearance"
     },
     "permissions": {
       "title": "Notifications and background playback",

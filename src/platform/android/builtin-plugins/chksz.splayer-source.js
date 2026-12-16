@@ -1,7 +1,7 @@
 /**
  * @name        ChKSz 音源
  * @id          chksz.splayer-source
- * @version     0.10.0
+ * @version     0.10.1
  * @description 为 SPlayer-Next 解析网易云 / QQ 音乐 / 酷狗音源：超清母带、Hi-Res、无损，默认波点（酷我接口）免费无损兜底，ChKSz 持久化熔断快速失败
  * @author      HSJ-BanFan
  * @homepage    https://github.com/HSJ-BanFan/splayer-chksz-plugin
@@ -9,7 +9,7 @@
  * @grant       network
  * @apiLevel    2
  * @updateUrl   https://raw.githubusercontent.com/HSJ-BanFan/splayer-chksz-plugin/main/dist/chksz.splayer-source.js
- * @changelog   波点（酷我接口）免费无损默认开启：QQ / 酷狗波点优先、网易云 ChKSz 优先，持久化熔断并收紧 QQ / 酷狗超时
+ * @changelog   兼容 ChKSz 网易云搜索 data.songs 响应与 artists 字段；波点（酷我接口）免费无损默认开启：QQ / 酷狗波点优先、网易云 ChKSz 优先，持久化熔断并收紧 QQ / 酷狗超时
  */
 (() => {
   // src/core/errors.js
@@ -580,14 +580,18 @@
   });
   var trackMatcher = createTrackMatcher();
   var normaliseCandidate = (candidate) => {
-    if (!isRecord(candidate) || textOrEmpty(candidate.singer)) return candidate;
-    const singer = textOrEmpty(candidate.artist || candidate.artists);
-    return singer ? { ...candidate, singer } : candidate;
+    if (!isRecord(candidate)) return candidate;
+    const rawSinger = candidate.singer ?? candidate.artist ?? candidate.artists;
+    const singer = Array.isArray(rawSinger) ? rawSinger.map((item) => textOrEmpty(item?.name ?? item)).filter(Boolean).join("/") : textOrEmpty(rawSinger);
+    return singer && singer !== candidate.singer ? { ...candidate, singer } : candidate;
   };
   var extractCandidates = (body) => {
     for (const container of [body, body?.data, body?.result]) {
-      if (Array.isArray(container)) return container;
-      if (Array.isArray(container?.list)) return container.list;
+      if (Array.isArray(container)) return container.map(normaliseCandidate);
+      for (const key of ["list", "songs", "items"]) {
+        if (Array.isArray(container?.[key]))
+          return container[key].map(normaliseCandidate);
+      }
     }
     return [];
   };
@@ -2334,11 +2338,14 @@
           const seconds = parseDurationSeconds(
             candidate?.interval ?? candidate?.duration
           );
+          const rawSinger = candidate?.singer ?? candidate?.artist ?? candidate?.artists;
+          const singer = Array.isArray(rawSinger) ? rawSinger.map((item) => textOrEmpty(item?.name ?? item)).filter(Boolean).join("/") : textOrEmpty(rawSinger);
+          const rawAlbum = candidate?.album;
           return {
             id,
             name: textOrEmpty(candidate?.name),
-            singer: textOrEmpty(candidate?.singer),
-            album: textOrEmpty(candidate?.album),
+            singer,
+            album: typeof rawAlbum === "string" ? rawAlbum : textOrEmpty(rawAlbum?.name),
             ...seconds > 0 ? { durationMs: seconds * 1e3 } : {},
             cover: extractTextField(candidate, [
               "cover",
