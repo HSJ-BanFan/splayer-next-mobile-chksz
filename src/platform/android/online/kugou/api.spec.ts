@@ -13,7 +13,9 @@ vi.mock("../../plugins/http", () => ({ httpPlugin: { request: requestMock } }));
 
 import { callKugou } from "./api";
 import { signParamsKey } from "./crypto";
+import { kgAlbum } from "./endpoints/album";
 import { kgArtist } from "./endpoints/artist";
+import { kgPlaylist } from "./endpoints/playlist";
 import { kgSearch } from "./endpoints/search";
 import { kgSongUrl } from "./endpoints/songUrl";
 
@@ -492,5 +494,239 @@ describe("酷狗歌手", () => {
       body: JSON.stringify({ status: 1, error_code: 0, data: { lists: [] } }),
     });
     await expect(kgArtist({ id: "不存在的歌手" })).rejects.toThrow(/不存在/);
+  });
+});
+
+/** 专辑曲目样本 */
+const ALBUM_SONG = {
+  base: {
+    audio_id: 1,
+    album_audio_id: 2,
+    audio_name: "晴天",
+    album_id: 303,
+    author_name: "周杰伦",
+  },
+  audio_info: {
+    hash: "h128",
+    filesize: 100,
+    timelength: 269000,
+    hash_320: "h320",
+    filesize_320: 200,
+  },
+  authors: [{ author_id: 88, author_name: "周杰伦" }],
+  album_info: { album_name: "叶惠美" },
+  extend: { disc: 1 },
+  trans_param: { union_cover: "http://c/{size}.jpg" },
+  deprecated: { pay_type: 3 },
+};
+
+/** 专辑接口的响应样本，按路径分发 */
+const ALBUM_RESPONSES: Record<string, unknown> = {
+  "/v1/search/album": { data: { lists: [{ albumid: 303 }] } },
+  "/kmr/v2/albums": {
+    data: [
+      {
+        album_id: 303,
+        album_name: "叶惠美",
+        publish_date: "2003-07-31",
+        sizable_cover: "http://img/{size}.jpg",
+        intro: "简介",
+        author_name: "周杰伦",
+        authors: [{ author_id: 88, author_name: "周杰伦" }],
+      },
+    ],
+  },
+  "/v1/album_audio/lite": { total: 1, data: { total: 1, songs: [ALBUM_SONG] } },
+};
+
+describe("酷狗专辑", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("专辑名解析为 ID 并映射详情与曲目", async () => {
+    requestMock.mockImplementation(async (call: { url: string }) => {
+      const path = new URL(call.url).pathname;
+      return { status: 200, body: JSON.stringify(ALBUM_RESPONSES[path] ?? {}) };
+    });
+    const result = await kgAlbum({ id: "叶惠美" });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      id: "303",
+      name: "叶惠美",
+      cover: "https://img/300.jpg",
+      coverOriginal: "https://img/480.jpg",
+      artist: "周杰伦",
+      artists: [{ id: "88", name: "周杰伦" }],
+      publishTime: "2003-07-31",
+      description: "简介",
+      total: 1,
+      songs: [
+        expect.objectContaining({
+          id: "1",
+          hash: "h128",
+          name: "晴天",
+          artist: "周杰伦",
+          album: "叶惠美",
+          albumId: "303",
+          disc: 1,
+          track: 1,
+          year: 2003,
+          duration: 269000,
+          qualities: ["128k", "320k"],
+          cover: "https://c/300.jpg",
+          pay: expect.objectContaining({ payplay: 3 }),
+        }),
+      ],
+    });
+
+    const [search] = requestsByPath("/v1/search/album");
+    expect(search.url.searchParams.get("keyword")).toBe("叶惠美");
+    expect(search.url.searchParams.get("pagesize")).toBe("1");
+    expect(search.headers["x-router"]).toBe("complexsearch.kugou.com");
+
+    const [detail] = requestsByPath("/kmr/v2/albums");
+    expect(detail.url.host).toBe("gateway.kugou.com");
+    expect(detail.headers["x-router"]).toBe("openapi.kugou.com");
+    expect(detail.headers["kg-tid"]).toBe("255");
+    expect(detail.body).toMatchObject({ data: [{ album_id: "303" }] });
+
+    const [songs] = requestsByPath("/v1/album_audio/lite");
+    expect(songs.headers["kg-tid"]).toBe("255");
+    expect(songs.body).toEqual({ album_id: "303", is_buy: "", page: 1, pagesize: 50 });
+  });
+
+  it("数字专辑 ID 直接使用，曲目页返回数组时同样归一化", async () => {
+    requestMock.mockImplementation(async (call: { url: string }) => {
+      const path = new URL(call.url).pathname;
+      if (path === "/v1/album_audio/lite") {
+        return { status: 200, body: JSON.stringify({ total: 1, data: [ALBUM_SONG] }) };
+      }
+      return { status: 200, body: JSON.stringify(ALBUM_RESPONSES[path] ?? {}) };
+    });
+    const result = await kgAlbum({ id: "303" });
+
+    expect(result.body).toMatchObject({ code: 200, total: 1 });
+    expect(requestsByPath("/v1/search/album")).toHaveLength(0);
+    expect(requestsByPath("/kmr/v2/albums")).toHaveLength(1);
+  });
+
+  it("缺少 id 直接返回 400", async () => {
+    const result = await callKugou("album", { id: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+});
+
+/** 歌单分页样本 */
+const PLAYLIST_PAGE = {
+  data: {
+    count: 1,
+    list_info: {
+      name: "周杰伦精选",
+      intro: "简介",
+      pic: "http://img/{size}.jpg",
+      list_create_username: "某人",
+    },
+    songs: [
+      {
+        hash: "hash128",
+        audio_id: 10,
+        mixsongid: 20,
+        name: "周杰伦 - 晴天",
+        album_id: 30,
+        albuminfo: { id: 31, name: "叶惠美" },
+        singerinfo: [{ id: 88, name: "周杰伦" }],
+        cover: "http://c/{size}.jpg",
+        size: 100,
+        timelen: 269000,
+        feetype: 0,
+        privilege: 8,
+        download: [{ hash: "hash128", pay_type: 3 }],
+        relate_goods: [
+          { level: 4, hash: "h320", size: 200 },
+          { level: 5, hash: "hflac", size: 300 },
+          { level: 6, hash: "hhigh", size: 400 },
+        ],
+        trans_param: { union_cover: "http://u/{size}.jpg" },
+      },
+    ],
+  },
+};
+
+describe("酷狗歌单", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("拉取歌单详情并映射完整音质与曲目", async () => {
+    respond(PLAYLIST_PAGE);
+    const result = await kgPlaylist({ id: "playlist_123" });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      id: "playlist_123",
+      name: "周杰伦精选",
+      description: "简介",
+      creator: "某人",
+      cover: "https://img/300.jpg",
+      coverOriginal: "https://img/480.jpg",
+      total: 1,
+      songs: [
+        expect.objectContaining({
+          id: "10",
+          audioId: 10,
+          albumAudioId: 20,
+          hash: "hash128",
+          name: "晴天",
+          artist: "周杰伦",
+          album: "叶惠美",
+          albumId: "31",
+          duration: 269000,
+          qualities: ["128k", "320k", "flac", "flac24bit"],
+          hashes: { "128k": "hash128", "320k": "h320", flac: "hflac", flac24bit: "hhigh" },
+          sizes: { "128k": 100, "320k": 200, flac: 300, flac24bit: 400 },
+          cover: "https://c/300.jpg",
+          pay: expect.objectContaining({ payplay: 3, privilege: 8, feetype: 0 }),
+        }),
+      ],
+    });
+
+    const [request] = requestsByPath("/pubsongs/v2/get_other_list_file_nofilt");
+    expect(request.url.host).toBe("gateway.kugou.com");
+    expect(request.url.searchParams.get("global_collection_id")).toBe("playlist_123");
+    expect(request.url.searchParams.get("begin_idx")).toBe("0");
+    expect(request.url.searchParams.get("pagesize")).toBe("300");
+    expect(request.url.searchParams.get("signature")).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("数字旧歌单 ID 先解析为 global_specialid", async () => {
+    requestMock.mockImplementation(async (call: { url: string }) => {
+      const path = new URL(call.url).pathname;
+      if (path === "/api/v3/special/info") {
+        return {
+          status: 200,
+          body: JSON.stringify({ data: { global_specialid: "collection_999" } }),
+        };
+      }
+      return { status: 200, body: JSON.stringify(PLAYLIST_PAGE) };
+    });
+    const result = await kgPlaylist({ id: "123456" });
+
+    expect(result.body).toMatchObject({ code: 200, id: "collection_999" });
+    const [special] = requestsByPath("/api/v3/special/info");
+    expect(special.url.host).toBe("mobilecdn.kugou.com");
+    expect(special.url.searchParams.get("specialid")).toBe("123456");
+    const [request] = requestsByPath("/pubsongs/v2/get_other_list_file_nofilt");
+    expect(request.url.searchParams.get("global_collection_id")).toBe("collection_999");
+  });
+
+  it("缺少 id 直接返回 400", async () => {
+    const result = await callKugou("playlist", { id: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
   });
 });

@@ -117,7 +117,7 @@ const handleOpenChange = (open: boolean): void => {
         role="alert"
         class="text-sm text-red-500/85"
       >
-        {{ t("update.failed") }}
+        {{ update.errorMessage || t("update.failed") }}
       </p>
       <div
         v-if="mirrorEnabled"
@@ -132,13 +132,18 @@ const handleOpenChange = (open: boolean): void => {
       <p v-else-if="update.phase === 'installing'" class="text-xs text-on-surface-variant/60">
         {{ t("update.installing") }}
       </p>
-      <p v-else class="text-xs text-on-surface-variant/60">{{ t("update.installHint") }}</p>
+      <p
+        v-else-if="update.phase === 'downloaded' && update.errorSource !== 'install'"
+        class="text-xs text-on-surface-variant/60"
+      >
+        {{ t("update.installHint") }}
+      </p>
     </div>
 
     <!-- 版本介绍 -->
     <div v-else class="flex flex-col gap-4">
       <p v-if="update.phase === 'error'" role="alert" class="text-sm text-red-500/85">
-        {{ t("update.failed") }}
+        {{ update.errorMessage || t("update.failed") }}
       </p>
       <div v-if="update.meta" class="flex items-center gap-2 text-sm">
         <STag type="default" size="small">v{{ APP_VERSION }}</STag>

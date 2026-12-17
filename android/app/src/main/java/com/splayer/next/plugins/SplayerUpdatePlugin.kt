@@ -2,7 +2,7 @@ package com.splayer.next.plugins
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -177,7 +177,13 @@ class SplayerUpdatePlugin : Plugin() {
             return
         }
         if (!context.packageManager.canRequestPackageInstalls()) {
-            call.resolve(result(false, "请先允许本应用安装未知应用"))
+            val opened = openInstallPermissionSettings()
+            val message = if (opened) {
+                "请在系统设置中允许本应用安装未知应用，返回后再次点击「安装」"
+            } else {
+                "无法打开安装权限设置，请手动在系统设置中允许本应用安装未知应用"
+            }
+            call.resolve(result(false, message))
             return
         }
         val uri = try {
@@ -190,14 +196,10 @@ class SplayerUpdatePlugin : Plugin() {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (!resolveInstaller(intent)) {
-            call.resolve(result(false, "系统没有可用的安装器"))
-            return
-        }
         try {
             context.startActivity(intent)
         } catch (error: ActivityNotFoundException) {
-            call.resolve(result(false, "没有找到可处理安装的应用"))
+            call.resolve(result(false, "系统没有可用的安装器"))
             return
         } catch (error: Exception) {
             call.resolve(result(false, "无法打开安装器：${error.message ?: "未知错误"}"))
@@ -235,16 +237,27 @@ class SplayerUpdatePlugin : Plugin() {
     }
 
     /**
-     * 判断系统里有没有能装 APK 的 Activity
-     * @param intent - 安装意图
-     * @returns 有可用安装器时为 true
+     * 打开本应用的「安装未知应用」系统设置页
+     *
+     * 优先直达授权开关，个别系统没有该页面时退回应用详情页；
+     * 返回后用户再次点击安装即可拉起系统安装器
+     * @returns 有任一设置页成功打开时为 true
      */
-    private fun resolveInstaller(intent: Intent): Boolean {
-        val matches = context.packageManager.queryIntentActivities(
-            intent,
-            PackageManager.MATCH_DEFAULT_ONLY,
+    private fun openInstallPermissionSettings(): Boolean {
+        val packageUri = Uri.parse("package:${context.packageName}")
+        val candidates = listOf(
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
         )
-        return matches.isNotEmpty()
+        for (intent in candidates) {
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (error: Exception) {
+                Log.w(TAG, "打开安装权限设置失败：${error.message}")
+            }
+        }
+        return false
     }
 
     /**

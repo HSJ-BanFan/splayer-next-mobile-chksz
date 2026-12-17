@@ -52,7 +52,7 @@ services/audioSource.ts resolveQQMusicUrl / resolveKugouUrl
 | `song_url` / `music_url` / `song_url_v1`                                                                      | 插件 `musicUrl`，先试 320k 再退回 hq                  |
 | 其他（`search` 的 `type=8/9/2`、`album`、`playlist`、`song_list`、`lyric`、`login_qr_key`、`user_detail` 等） | 返回 404 与可读原因                                   |
 
-`search` 的 `type=8/9/2`（专辑 / 歌手 / 歌单）明确走 404 分支：插件协议只有单曲搜索，用歌曲列表冒充专辑列表会让 `src/apis/search/*` 读到 `undefined`，所以宁可返回失败。歌手详情 `artist` 已由 Android 本地官方接口实现（见 [platforms.md](platforms.md)），不再落到插件通道
+`search` 的 `type=8/9/2`（专辑 / 歌手 / 歌单）明确走 404 分支：插件协议只有单曲搜索，用歌曲列表冒充专辑列表会让 `src/apis/search/*` 读到 `undefined`，所以宁可返回失败。歌手、专辑与歌单详情（`artist` / `album` / `playlist` / `song_list`）已由 Android 本地官方接口实现（见 [platforms.md](platforms.md)），官方成功时不会落到插件通道；登录相关接口仍未接入
 
 ## 插件侧约定
 

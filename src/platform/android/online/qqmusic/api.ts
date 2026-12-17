@@ -6,8 +6,10 @@
  */
 
 import type { PlatformModule, PlatformResponse } from "../http";
+import { qqAlbum } from "./endpoints/album";
 import { qqArtist } from "./endpoints/artist";
 import { qqSearch } from "./endpoints/search";
+import { qqSongList } from "./endpoints/songList";
 import { qqSongUrl } from "./endpoints/songUrl";
 
 /** 全部已实现接口 */
@@ -15,6 +17,8 @@ const modules: Record<string, PlatformModule> = {
   search: qqSearch,
   song_url: qqSongUrl,
   artist: qqArtist,
+  album: qqAlbum,
+  song_list: qqSongList,
 };
 
 /**

@@ -198,6 +198,7 @@ describe("更新快照与用户入口", () => {
     const { useUpdateStore } = await import("./update");
     const store = useUpdateStore();
     await flushPromises();
+    expect(store.errorMessage).toBe("failed");
     store.checkManually();
     expect(store.dialogOpen).toBe(true);
     expect(api.check).not.toHaveBeenCalled();

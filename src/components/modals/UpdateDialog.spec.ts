@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     downloadIconVisible: false,
     phase: "available",
     errorSource: undefined as string | undefined,
+    errorMessage: "",
     canInstall: true,
     meta: null as MockMeta,
     percent: 0,
@@ -67,6 +68,7 @@ beforeEach(() => {
     downloadIconVisible: false,
     phase: "available",
     errorSource: undefined,
+    errorMessage: "",
     canInstall: true,
     meta: null,
     percent: 0,
@@ -133,6 +135,45 @@ describe("更新弹窗的阶段动作", () => {
     await findButton(wrapper, "update.install")!.trigger("click");
     expect(mocks.store.install).toHaveBeenCalledOnce();
     expect(mocks.store.startDownload).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("安装失败展示原生给出的具体原因，并隐藏下载完成提示", () => {
+    mocks.store.downloadIconVisible = true;
+    mocks.store.progressOpen = true;
+    mocks.store.phase = "downloaded";
+    mocks.store.errorSource = "install";
+    mocks.store.errorMessage = "请在系统设置中允许本应用安装未知应用，返回后再次点击「安装」";
+    const wrapper = mountDialog();
+
+    expect(wrapper.text()).toContain(
+      "请在系统设置中允许本应用安装未知应用，返回后再次点击「安装」",
+    );
+    expect(wrapper.text()).not.toContain("update.installHint");
+    expect(wrapper.text()).not.toContain("update.failed");
+    wrapper.unmount();
+  });
+
+  it("没有具体原因时错误提示回退到通用文案", () => {
+    mocks.store.downloadIconVisible = true;
+    mocks.store.progressOpen = true;
+    mocks.store.phase = "downloaded";
+    mocks.store.errorSource = "install";
+    const wrapper = mountDialog();
+
+    expect(wrapper.text()).toContain("update.failed");
+    wrapper.unmount();
+  });
+
+  it("下载失败时展示具体原因且不误显示下载完成提示", () => {
+    mocks.store.downloadIconVisible = true;
+    mocks.store.phase = "error";
+    mocks.store.errorSource = "download";
+    mocks.store.errorMessage = "返回网页而不是安装包";
+    const wrapper = mountDialog();
+
+    expect(wrapper.text()).toContain("返回网页而不是安装包");
+    expect(wrapper.text()).not.toContain("update.installHint");
     wrapper.unmount();
   });
 

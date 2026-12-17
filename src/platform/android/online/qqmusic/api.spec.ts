@@ -12,8 +12,10 @@ const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("../../plugins/http", () => ({ httpPlugin: { request: requestMock } }));
 
 import { callQQMusic } from "./api";
+import { qqAlbum } from "./endpoints/album";
 import { qqArtist } from "./endpoints/artist";
 import { qqSearch } from "./endpoints/search";
+import { qqSongList } from "./endpoints/songList";
 import { qqSongUrl } from "./endpoints/songUrl";
 
 /**
@@ -296,6 +298,172 @@ describe("QQ 音乐歌手", () => {
 
   it("缺少 mid 直接返回 400", async () => {
     const result = await callQQMusic("artist", { mid: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+});
+
+/** 专辑接口响应样本 */
+const ALBUM_DATA = {
+  albumMid: "albummid",
+  totalNum: 1,
+  songList: [
+    {
+      songInfo: {
+        id: 1,
+        mid: "songmid",
+        title: "晴天",
+        interval: 269,
+        singer: [{ mid: "artistmid", name: "周杰伦" }],
+        album: { mid: "albummid", name: "叶惠美" },
+        file: { media_mid: "media" },
+      },
+    },
+  ],
+};
+
+describe("QQ 音乐专辑", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("拉取专辑曲目并归一化歌曲字段", async () => {
+    requestMock.mockImplementation(async () => ({
+      status: 200,
+      body: JSON.stringify({ code: 0, request: { code: 0, data: ALBUM_DATA } }),
+    }));
+    const result = await qqAlbum({ mid: "albummid" });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      mid: "albummid",
+      total: 1,
+      songs: [
+        expect.objectContaining({
+          id: "1",
+          mid: "songmid",
+          name: "晴天",
+          artist: "周杰伦",
+          album: "叶惠美",
+          albumMid: "albummid",
+          mediaMid: "media",
+          duration: 269000,
+          cover: "https://y.gtimg.cn/music/photo_new/T002R300x300M000albummid.jpg",
+        }),
+      ],
+    });
+
+    const [request] = sentRequests();
+    expect(new URL(request.url).pathname).toBe("/cgi-bin/musicu.fcg");
+    expect(request.body.request).toMatchObject({
+      module: "music.musichallAlbum.AlbumSongList",
+      method: "GetAlbumSongList",
+      param: { albumMid: "albummid", albumID: 0, begin: 0, num: 999, order: 2 },
+    });
+  });
+
+  it("缺少 mid 直接返回 400", async () => {
+    const result = await callQQMusic("album", { mid: "" });
+    expect(result.body).toMatchObject({ code: 400 });
+    expect(requestMock).not.toHaveBeenCalled();
+  });
+});
+
+/** 歌单 JSONP 响应样本 */
+const PLAYLIST_JSONP = `jsonCallback(${JSON.stringify({
+  code: 0,
+  cdlist: [
+    {
+      disstid: "playlist123",
+      dissname: "周杰伦精选",
+      desc: "简介",
+      nickname: "某人",
+      logo: "https://img/cover.jpg",
+      visitnum: 1000,
+      songnum: 1,
+      songlist: [
+        {
+          songid: 1,
+          songmid: "songmid",
+          songname: "晴天",
+          interval: 269,
+          singer: [{ name: "周杰伦", mid: "artistmid" }],
+          albumname: "叶惠美",
+          albummid: "albummid",
+          strMediaMid: "media",
+          pay: { payalbum: 0, payplay: 0 },
+          size128: 100,
+          size320: 200,
+          sizeape: 0,
+          sizeflac: 300,
+          sizeogg: 0,
+        },
+      ],
+    },
+  ],
+})});`;
+
+describe("QQ 音乐歌单", () => {
+  beforeEach(() => {
+    requestMock.mockReset();
+  });
+
+  it("解析 JSONP 歌单并映射曲目", async () => {
+    requestMock.mockResolvedValue({ status: 200, body: PLAYLIST_JSONP });
+    const result = await qqSongList({ id: "playlist123" });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      code: 200,
+      id: "playlist123",
+      name: "周杰伦精选",
+      description: "简介",
+      creator: "某人",
+      cover: "https://img/cover.jpg",
+      playCount: 1000,
+      total: 1,
+      songs: [
+        expect.objectContaining({
+          id: "1",
+          mid: "songmid",
+          name: "晴天",
+          artist: "周杰伦",
+          artists: [{ name: "周杰伦", mid: "artistmid" }],
+          album: "叶惠美",
+          albumMid: "albummid",
+          duration: 269000,
+          mediaMid: "media",
+          size128: 100,
+          size320: 200,
+          sizeFlac: 300,
+        }),
+      ],
+    });
+
+    const call = requestMock.mock.calls[0]?.[0] as {
+      url: string;
+      headers: Record<string, string>;
+    };
+    const url = new URL(call.url);
+    expect(url.host).toBe("c.y.qq.com");
+    expect(url.pathname).toBe("/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg");
+    expect(url.searchParams.get("disstid")).toBe("playlist123");
+    expect(call.headers.Referer).toBe("https://y.qq.com/");
+    expect(call.headers["User-Agent"]).toBe("QQMusic 14090008(android 15)");
+  });
+
+  it("歌单不存在时返回 404", async () => {
+    requestMock.mockResolvedValue({
+      status: 200,
+      body: `jsonCallback(${JSON.stringify({ code: 0, cdlist: [] })})`,
+    });
+    const result = await qqSongList({ id: "missing" });
+    expect(result.body).toMatchObject({ code: 404 });
+  });
+
+  it("缺少 id 直接返回 400", async () => {
+    const result = await callQQMusic("song_list", { id: "" });
     expect(result.body).toMatchObject({ code: 400 });
     expect(requestMock).not.toHaveBeenCalled();
   });

@@ -26,6 +26,7 @@ export const useUpdateStore = defineStore("update", () => {
   const mode = computed(() => snapshot.value?.mode ?? "inApp");
   const canInstall = computed(() => mode.value === "inApp");
   const errorSource = computed(() => snapshot.value?.error?.source);
+  const errorMessage = computed(() => snapshot.value?.error?.message ?? "");
   const hasUpdate = computed(() => meta.value !== null);
   /** 弹窗是否可见，两个窗口共用一个 SDialog */
   const visible = computed(() => dialogOpen.value || progressOpen.value);
@@ -196,6 +197,7 @@ export const useUpdateStore = defineStore("update", () => {
     mode,
     canInstall,
     errorSource,
+    errorMessage,
     dialogOpen,
     progressOpen,
     visible,
