@@ -112,6 +112,8 @@ jobs:
             src="android/app/build/outputs/apk/release/app-${abi}-release.apk"
             test -f "$src"
             cp "$src" "dist-delivery/SPlayer-Next-${VERSION}-${abi}.apk"
+            # README 使用固定文件名，latest 路径随正式版本更新，带版本号的文件继续供应用内更新使用
+            cp "$src" "dist-delivery/SPlayer-Next-${abi}.apk"
           done
           (cd dist-delivery && sha256sum SPlayer-Next-*.apk | tee SHA256SUMS.txt)
           cp THIRD_PARTY_NOTICES.md dist-delivery/THIRD_PARTY_NOTICES.md

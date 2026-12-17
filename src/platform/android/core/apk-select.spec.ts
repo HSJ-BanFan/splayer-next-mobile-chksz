@@ -46,6 +46,24 @@ describe("pickApkIndex", () => {
     expect(pickApkIndex(names, VERSION, "x86")).toBe(-1);
   });
 
+  it("固定名称排在前面时仍优先选带版本号的分架构包", () => {
+    for (const abi of ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]) {
+      const names = [`SPlayer-Next-${abi}.apk`, apk(abi)];
+      expect(pickApkIndex(names, VERSION, abi)).toBe(1);
+    }
+  });
+
+  it("通用包和未知架构优先选带版本号的通用包", () => {
+    const names = ["SPlayer-Next-universal.apk", apk("universal")];
+    for (const abi of ["universal", "riscv64", "arm64-v8a"]) {
+      expect(pickApkIndex(names, VERSION, abi)).toBe(1);
+    }
+  });
+
+  it("没有带版本号的通用包时仍可使用固定名称", () => {
+    expect(pickApkIndex(["SPlayer-Next-universal.apk"], VERSION, "riscv64")).toBe(0);
+  });
+
   it("没有可用安装包时返回 -1", () => {
     expect(pickApkIndex(["checksums.txt"], VERSION, "arm64-v8a")).toBe(-1);
     expect(pickApkIndex([], VERSION, "arm64-v8a")).toBe(-1);

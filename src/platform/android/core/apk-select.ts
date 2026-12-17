@@ -40,5 +40,8 @@ export const pickApkIndex = (names: string[], version: string, abi: string): num
     );
     if (sameAbi >= 0) return sameAbi;
   }
+  // 固定名称仅供 README 下载，应用内更新优先选带版本号的通用包，冷启动才能还原更新信息
+  const exactUniversal = lower.indexOf(`splayer-next-${version}-${UNIVERSAL}.apk`.toLowerCase());
+  if (exactUniversal >= 0) return exactUniversal;
   return lower.findIndex((name) => name.endsWith(".apk") && name.includes(UNIVERSAL));
 };
