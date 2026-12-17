@@ -149,7 +149,7 @@ yet. The full compatibility matrix lives in [docs/android/plugins.md](docs/andro
 
 ## Install
 
-Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it (current version: [v1.2.6](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.6)). Sideloading requires allowing installs from unknown sources.
+Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it (current version: [v1.2.7](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.7)). Sideloading requires allowing installs from unknown sources.
 
 > **Signing note:** This repository uses its own release signing key, which differs from the upstream SPlayer-Next-Mobile official package. The application ID remains `com.splayer.next`, but an upstream official build already installed on the device cannot be updated in place because of the signature mismatch — uninstall it first (this clears app data).
 
