@@ -22,8 +22,8 @@ android {
         applicationId "com.splayer.next"
         minSdkVersion rootProject.ext.minSdkVersion
         // 无 CI 注入，发版时手动递增：覆盖安装要求版本号不降低
-        versionCode 10
-        versionName "1.2.9"
+        versionCode 11
+        versionName "1.2.10"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
