@@ -1,21 +1,23 @@
 package com.splayer.next.plugins
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 永久丢失音频焦点后的自动续播判定单测
+ * 丢失音频焦点后的自动续播判定单测
  *
- * 只有用户仍想播放、处于永久丢失中断、对方已停声且具备续播条件时才重新申请焦点
+ * 只有用户仍想播放、处于中断状态、对方已停声足够久且具备续播条件时才重新申请焦点
  */
 class FocusRecoveryTest {
     /**
-     * 对方停止发声且已经观察到或由前台放行时可续播
+     * 对方停止发声且已经观察到或由前台放行、安静时间达标时可续播
      */
     @Test
-    fun reclaimsWhenOtherAudioIsQuietAndResumeArmed() {
-        assertTrue(shouldReclaimAudioFocus(true, true, true, false, true))
+    fun reclaimsWhenOtherAudioIsQuietLongEnoughAndResumeArmed() {
+        assertTrue(shouldReclaimAudioFocus(true, true, false, true, 700L, 700L))
+        assertTrue(shouldReclaimAudioFocus(true, true, false, true, 900L, 700L))
     }
 
     /**
@@ -23,7 +25,15 @@ class FocusRecoveryTest {
      */
     @Test
     fun waitsWhileOtherAudioIsActive() {
-        assertFalse(shouldReclaimAudioFocus(true, true, true, true, true))
+        assertFalse(shouldReclaimAudioFocus(true, true, true, true, 5_000L, 700L))
+    }
+
+    /**
+     * 对方刚停声、安静时间不足去抖时不能立刻续播，避免视频短暂缓冲时抢焦点
+     */
+    @Test
+    fun waitsDuringQuietDebounce() {
+        assertFalse(shouldReclaimAudioFocus(true, true, false, true, 200L, 700L))
     }
 
     /**
@@ -31,16 +41,41 @@ class FocusRecoveryTest {
      */
     @Test
     fun waitsUntilResumeIsArmed() {
-        assertFalse(shouldReclaimAudioFocus(true, true, true, false, false))
+        assertFalse(shouldReclaimAudioFocus(true, true, false, false, 5_000L, 700L))
     }
 
     /**
-     * 短暂丢失由系统递回 GAIN 恢复，用户主动暂停或未处于中断时都不走永久丢失续播
+     * 用户主动暂停或未处于中断时都不自动续播
      */
     @Test
-    fun ignoresTransientLossAndUserPause() {
-        assertFalse(shouldReclaimAudioFocus(true, true, false, false, true))
-        assertFalse(shouldReclaimAudioFocus(false, true, true, false, true))
-        assertFalse(shouldReclaimAudioFocus(true, false, true, false, true))
+    fun ignoresUserPauseAndNoInterruption() {
+        assertFalse(shouldReclaimAudioFocus(false, true, false, true, 5_000L, 700L))
+        assertFalse(shouldReclaimAudioFocus(true, false, false, true, 5_000L, 700L))
+    }
+
+    /**
+     * 短暂丢失与永久丢失都保留观察任务，短暂丢失没等到 GAIN 时也能兜底
+     */
+    @Test
+    fun watchesBothTransientAndPermanentInterruptions() {
+        assertTrue(shouldWatchAudioFocusRecovery(true, true, true))
+        assertFalse(shouldWatchAudioFocusRecovery(false, true, true))
+        assertFalse(shouldWatchAudioFocusRecovery(true, false, true))
+        assertFalse(shouldWatchAudioFocusRecovery(true, true, false))
+    }
+
+    /**
+     * 回到前台去抖最短，后台永久丢失次之，短暂丢失兜底最长
+     */
+    @Test
+    fun choosesResumeDelayByFocusKindAndForeground() {
+        val foreground = audioFocusResumeDelayMs(permanentLoss = true, appInForeground = true)
+        val recentForeground = audioFocusResumeDelayMs(permanentLoss = false, appInForeground = true)
+        val permanentBackground = audioFocusResumeDelayMs(permanentLoss = true, appInForeground = false)
+        val transientBackground = audioFocusResumeDelayMs(permanentLoss = false, appInForeground = false)
+        assertTrue(foreground > 0L)
+        assertEquals(foreground, recentForeground)
+        assertTrue(foreground < permanentBackground)
+        assertTrue(permanentBackground < transientBackground)
     }
 }

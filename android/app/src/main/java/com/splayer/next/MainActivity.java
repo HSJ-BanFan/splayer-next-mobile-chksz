@@ -362,6 +362,11 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         this.resumed = true;
         flushPendingUpdateOpen();
+        // 焦点中断后的自动续播不能依赖渲染进程是否存活，WebView 重建前也要先补一次检查
+        SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
+        if (playback != null) {
+            playback.onAppForeground();
+        }
         if (this.rendererGone) {
             rebuildRenderer();
             return;
@@ -375,11 +380,6 @@ public class MainActivity extends BridgeActivity {
         if (webView != null) {
             webView.post(() -> pushInsetVars(webView));
         }
-        // 永久丢失焦点后对方可能已经停声但没触发播放活动回调，回到前台补一次自动续播
-        SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
-        if (playback != null) {
-            playback.onAppForeground();
-        }
     }
 
     @Override
@@ -389,6 +389,10 @@ public class MainActivity extends BridgeActivity {
         // 退到后台先恢复系统栏，否则回到桌面或其他应用会看到状态栏消失
         if (this.immersive) {
             applySystemBarVisibility(false);
+        }
+        SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
+        if (playback != null) {
+            playback.onAppBackground();
         }
         super.onPause();
     }
