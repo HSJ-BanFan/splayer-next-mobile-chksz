@@ -31,6 +31,8 @@ import com.splayer.next.plugins.SplayerAudioCapturePlugin;
 import com.splayer.next.plugins.SplayerHttpPlugin;
 import com.splayer.next.plugins.SplayerLibraryPlugin;
 import com.splayer.next.plugins.SplayerLyricOverlayPlugin;
+import com.splayer.next.plugins.SplayerPlaybackService;
+import com.splayer.next.plugins.SplayerPlayerBridge;
 import com.splayer.next.plugins.SplayerPlayerPlugin;
 import com.splayer.next.plugins.SplayerStorePlugin;
 import com.splayer.next.plugins.SplayerStoragePlugin;
@@ -372,6 +374,11 @@ public class MainActivity extends BridgeActivity {
         WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
         if (webView != null) {
             webView.post(() -> pushInsetVars(webView));
+        }
+        // 永久丢失焦点后对方可能已经停声但没触发播放活动回调，回到前台补一次自动续播
+        SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
+        if (playback != null) {
+            playback.onAppForeground();
         }
     }
 

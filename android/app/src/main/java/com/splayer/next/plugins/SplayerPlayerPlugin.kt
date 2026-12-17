@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -136,6 +137,26 @@ class NextWindowItem(
 )
 
 /**
+ * 判断永久丢失焦点后能否重新申请焦点续播
+ *
+ * 其他应用还在发声时不抢焦点；只有确实观察到对方停声，或回到前台确认系统已安静时才续播
+ * @param wantsPlay - 用户是否仍希望播放
+ * @param interrupted - 当前是否处于焦点中断
+ * @param permanentLoss - 是否收到过永久丢失
+ * @param otherAudioActive - 当前是否还有其他应用在发声
+ * @param resumeArmed - 是否已观察到对方发声或用户已回到前台
+ * @returns 是否应当申请焦点并续播
+ */
+internal fun shouldReclaimAudioFocus(
+    wantsPlay: Boolean,
+    interrupted: Boolean,
+    permanentLoss: Boolean,
+    otherAudioActive: Boolean,
+    resumeArmed: Boolean,
+): Boolean =
+    wantsPlay && interrupted && permanentLoss && !otherAudioActive && resumeArmed
+
+/**
  * 前台播放服务
  *
  * 播放器必须活在服务里：WebView 退到后台甚至 Activity 被回收后，音频与通知栏控制要继续可用。
@@ -148,6 +169,15 @@ class SplayerPlaybackService : MediaSessionService() {
 
         /** 载入超时，超过后按失败返回，避免渲染层一直等待 */
         private const val PREPARE_TIMEOUT_MS = 15_000L
+
+        /** 永久丢失焦点后先等自身音频轨停稳，避免把暂停前的自身活跃状态当成其他应用 */
+        private const val FOCUS_SETTLE_MS = 400L
+
+        /** 观察到对方停声后稍等再重新申请焦点，避开视频暂停与续播之间的瞬间静音 */
+        private const val FOCUS_RESUME_DEBOUNCE_MS = 250L
+
+        /** 永久丢失期间的巡检间隔，兜底不触发播放活动回调的播放器 */
+        private const val FOCUS_WATCH_INTERVAL_MS = 1_000L
 
         /** FFT 推送的频段数，渲染层按索引读取，缺失索引按 0 处理 */
         private const val FFT_BINS = 64
@@ -346,41 +376,94 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
-    /** 自管的焦点请求，丢失期间留在焦点栈里，对方退场后系统才会把 GAIN 递回来 */
+    /** 自管的焦点请求，用户操作或走带变化时申请，退出前释放 */
     private var focusRequest: AudioFocusRequest? = null
 
     /** 用户是否希望播放：只有用户操作或走带状态变化才改它，焦点暂停不改 */
     @Volatile
     private var wantsPlay = false
 
-    /** 是否因焦点丢失暂停，收到 GAIN 时据此决定能不能自动续播 */
+    /** 是否因焦点丢失暂停，恢复时据此决定能不能自动续播 */
     @Volatile
     private var focusInterrupted = false
+
+    /** 是否收到过永久丢失：请求已被移出焦点栈，系统不会再递回 GAIN，只能自己重新申请 */
+    private var focusLostPermanently = false
+
+    /** 是否已观察到对方发声或用户回到前台，具备重新申请焦点的条件 */
+    private var resumeArmed = false
+
+    /** 开始观察永久丢失的时刻，用来跳过自身音频轨停稳前的假活跃 */
+    private var focusWatchSince = 0L
 
     /** 焦点处理内部发起的暂停标记，避免把焦点暂停误记成用户暂停 */
     private var pausingForFocus = false
 
+    /** 重新申请焦点的延时任务 */
+    private val focusReclaimTask = Runnable { reclaimFocusAndResume() }
+
+    /** 永久丢失后的巡检任务，兜底不触发播放活动回调的播放器 */
+    private val focusWatchTask = object : Runnable {
+        override fun run() {
+            if (!shouldWatchFocusLoss()) return
+            val remaining = FOCUS_SETTLE_MS - (SystemClock.elapsedRealtime() - focusWatchSince)
+            if (remaining > 0) {
+                mainHandler.postDelayed(this, remaining)
+                return
+            }
+            if (hasOtherAudioPlaying()) {
+                armResume()
+                mainHandler.removeCallbacks(focusReclaimTask)
+            } else if (resumeArmed) {
+                scheduleFocusReclaim(FOCUS_RESUME_DEBOUNCE_MS)
+                return
+            }
+            mainHandler.postDelayed(this, FOCUS_WATCH_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * 其他应用播放活动变化
+     *
+     * 永久丢失后请求已经不在焦点栈里，系统不会再递回 GAIN；
+     * 借这份回调等对方真正安静下来再重新申请焦点，同时避开视频还在缓冲的空窗
+     */
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            if (!shouldWatchFocusLoss()) return
+            if (SystemClock.elapsedRealtime() - focusWatchSince < FOCUS_SETTLE_MS) return
+            if (configs.isNotEmpty() || hasMusicActive()) {
+                armResume()
+                mainHandler.removeCallbacks(focusReclaimTask)
+                return
+            }
+            if (resumeArmed) {
+                scheduleFocusReclaim(FOCUS_RESUME_DEBOUNCE_MS)
+            }
+        }
+    }
+
     /**
      * 焦点变化处理
      *
-     * 其他应用（视频、语音、来电）抢焦点时必须先停下，否则两路音频叠在一起
-     * 永久丢失也保留请求不放弃：对方退场后焦点栈会递回 GAIN，这正是"切走再回来自动继续"的前提，
-     * 交给 ExoPlayer 自管时它会直接 abandon，永远收不到这一条
+     * 其他应用（视频、语音、来电）抢焦点时必须先停下，否则两路音频叠在一起；
+     * 短暂丢失留在焦点栈里等系统递回 GAIN，永久丢失则改为观察其他应用播放活动后自己重新申请
      */
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         val exo = player ?: return@OnAudioFocusChangeListener
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 val resume = focusInterrupted && wantsPlay
-                focusInterrupted = false
-                if (resume) exo.play()
+                Log.i(TAG_SERVICE, "音频焦点恢复 resume=$resume")
+                clearFocusInterruption()
+                if (resume) startPlayback()
             }
 
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                Log.i(TAG_SERVICE, "音频焦点丢失 change=$change wantsPlay=$wantsPlay")
                 // 短暂丢失也按暂停处理：只压音量听起来像音量故障，而暂停后恢复能立刻接上
-                focusInterrupted = true
                 // 焦点丢失是系统级抢占，动画收尾没有意义，作废后把音量还给用户值，回来时不会带着半截音量
                 fadeInPending = false
                 cancelFade()
@@ -389,8 +472,117 @@ class SplayerPlaybackService : MediaSessionService() {
                     exo.pause()
                     pausingForFocus = false
                 }
+                if (wantsPlay) {
+                    focusInterrupted = true
+                    focusLostPermanently = change == AudioManager.AUDIOFOCUS_LOSS
+                    if (focusLostPermanently) {
+                        startFocusWatch()
+                    } else {
+                        clearFocusWatch()
+                    }
+                } else {
+                    clearFocusInterruption()
+                }
             }
         }
+    }
+
+    /** 是否处于需要观察永久焦点丢失的状态 */
+    private fun shouldWatchFocusLoss(): Boolean =
+        wantsPlay && focusInterrupted && focusLostPermanently && player != null
+
+    /** 系统当前是否有音乐流在发声 */
+    private fun hasMusicActive(): Boolean =
+        getSystemService(AudioManager::class.java)?.isMusicActive == true
+
+    /** 是否还有其他应用正在发声 */
+    private fun hasOtherAudioPlaying(): Boolean =
+        hasMusicActive() ||
+            getSystemService(AudioManager::class.java)
+                ?.activePlaybackConfigurations
+                ?.isNotEmpty() == true
+
+    /** 开始观察永久丢失后的其他应用播放活动 */
+    private fun startFocusWatch() {
+        clearFocusWatch()
+        focusWatchSince = SystemClock.elapsedRealtime()
+        mainHandler.postDelayed(focusWatchTask, FOCUS_SETTLE_MS)
+    }
+
+    /** 清掉永久丢失的观察任务与待续播标记 */
+    private fun clearFocusWatch() {
+        resumeArmed = false
+        mainHandler.removeCallbacks(focusWatchTask)
+        mainHandler.removeCallbacks(focusReclaimTask)
+    }
+
+    /** 标记可以重新申请焦点，只在首次置位时记日志 */
+    private fun armResume() {
+        if (resumeArmed) return
+        resumeArmed = true
+        Log.i(TAG_SERVICE, "其他应用正在发声，等待其停止后自动续播")
+    }
+
+    /** 清掉焦点中断状态与观察任务，用户接管播放或主动暂停时调用 */
+    private fun clearFocusInterruption() {
+        focusInterrupted = false
+        focusLostPermanently = false
+        clearFocusWatch()
+    }
+
+    /**
+     * 安排一次重新申请焦点的检查
+     * @param delayMs - 延时毫秒
+     */
+    private fun scheduleFocusReclaim(delayMs: Long) {
+        mainHandler.removeCallbacks(focusReclaimTask)
+        mainHandler.postDelayed(focusReclaimTask, delayMs)
+    }
+
+    /** 其他应用停声后重新申请焦点并续播 */
+    private fun reclaimFocusAndResume() {
+        if (!shouldWatchFocusLoss()) return
+        val active = hasOtherAudioPlaying()
+        if (active) {
+            // 对方又响起来了，回到巡检继续等它停下
+            armResume()
+            mainHandler.removeCallbacks(focusWatchTask)
+            mainHandler.postDelayed(focusWatchTask, FOCUS_WATCH_INTERVAL_MS)
+            return
+        }
+        if (!shouldReclaimAudioFocus(
+                wantsPlay = wantsPlay,
+                interrupted = focusInterrupted,
+                permanentLoss = focusLostPermanently,
+                otherAudioActive = active,
+                resumeArmed = resumeArmed,
+            )
+        ) {
+            return
+        }
+        if (!requestAudioFocus()) {
+            // 焦点被通话之类的场景锁住时保留中断状态，稍后继续巡检
+            Log.w(TAG_SERVICE, "重新申请音频焦点失败，保留中断状态")
+            mainHandler.removeCallbacks(focusWatchTask)
+            mainHandler.postDelayed(focusWatchTask, FOCUS_WATCH_INTERVAL_MS)
+            return
+        }
+        Log.i(TAG_SERVICE, "重新申请音频焦点成功，继续播放")
+        clearFocusInterruption()
+        startPlayback()
+    }
+
+    /**
+     * 应用回到前台时补一次焦点恢复
+     *
+     * 对方可能已经停声但播放活动回调没有送达，或者应用一直处于后台状态，回前台后按当前是否安静直接续播
+     */
+    fun onAppForeground() {
+        if (!shouldWatchFocusLoss()) return
+        Log.i(TAG_SERVICE, "应用回到前台，检查是否可恢复播放")
+        resumeArmed = true
+        val remaining = FOCUS_SETTLE_MS - (SystemClock.elapsedRealtime() - focusWatchSince)
+        scheduleFocusReclaim(if (remaining > 0) remaining else 0L)
     }
 
     /**
@@ -412,7 +604,7 @@ class SplayerPlaybackService : MediaSessionService() {
         return manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
-    /** 放弃音频焦点，只在用户主动暂停或服务销毁时调用，焦点丢失期间放弃就再也收不到 GAIN */
+    /** 放弃音频焦点，用户主动暂停或服务销毁时调用 */
     private fun abandonAudioFocus() {
         val request = focusRequest ?: return
         getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(request)
@@ -472,9 +664,11 @@ class SplayerPlaybackService : MediaSessionService() {
                 wantsPlay = playWhenReady
             }
             if (playWhenReady) {
+                // 已经在播就说明这次中断结束，用户主动开播或自动续播都不再需要观察
+                clearFocusInterruption()
                 requestAudioFocus()
             } else if (!pausingForFocus) {
-                focusInterrupted = false
+                clearFocusInterruption()
                 abandonAudioFocus()
             }
             refreshNotification()
@@ -620,14 +814,16 @@ class SplayerPlaybackService : MediaSessionService() {
             .build()
 
         val exo = ExoPlayer.Builder(this).build()
-        // 第二个参数是 handleAudioFocus，这里必须为 false：交给 ExoPlayer 自管时它一丢焦点就 abandon，
-        // 对方退场后收不到 GAIN，表现就是切到别的应用再回来播放已经停了
+        // 第二个参数是 handleAudioFocus，这里必须为 false：焦点统一由服务自管，
+        // ExoPlayer 自管时一丢焦点就会 abandon，短暂中断也收不到后续 GAIN
         exo.setAudioAttributes(attributes, false)
         exo.setHandleAudioBecomingNoisy(true)
         // 息屏后 CPU 与网络会被系统挂起，缓冲耗尽就会断流；清单已声明 WAKE_LOCK，这里让播放期间持有唤醒锁
         exo.setWakeMode(C.WAKE_MODE_NETWORK)
         exo.addListener(playerListener)
         player = exo
+        // 永久丢失焦点后系统不再递回 GAIN，靠播放活动回调判断其他应用何时真正停声
+        getSystemService(AudioManager::class.java)?.registerAudioPlaybackCallback(playbackCallback, mainHandler)
 
         // 会话绑定只读替身，真播放器不受影响；换替身只会重发元数据，不会重建音频
         val sessionBuilder = MediaSession.Builder(this, LyricTitlePlayer(exo, sessionMetadata, ::dispatchSkip))
@@ -841,7 +1037,11 @@ class SplayerPlaybackService : MediaSessionService() {
         cancelFade(restoreVolume = false)
         mainHandler.removeCallbacks(positionTask)
         mainHandler.removeCallbacks(notificationKeepAliveTask)
+        clearFocusInterruption()
         abandonAudioFocus()
+        runCatching {
+            getSystemService(AudioManager::class.java)?.unregisterAudioPlaybackCallback(playbackCallback)
+        }
         clearPrepared()
         releaseVisualizer()
         releaseEqualizer()
@@ -913,6 +1113,16 @@ class SplayerPlaybackService : MediaSessionService() {
             exo.volume = userVolume
             fadeInPending = false
         }
+        // stop() 会释放焦点但不会把 playWhenReady 改回 false，这里按新的播放意图显式接管焦点
+        if (autoPlay) {
+            wantsPlay = true
+            clearFocusInterruption()
+            requestAudioFocus()
+        } else {
+            wantsPlay = false
+            clearFocusInterruption()
+            abandonAudioFocus()
+        }
         exo.playWhenReady = autoPlay
         exo.prepare()
 
@@ -921,9 +1131,16 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 开始播放，从暂停或停止态起步时按设置淡入 */
     fun play() {
-        val exo = player ?: return
+        if (player == null) return
         wantsPlay = true
+        clearFocusInterruption()
         requestAudioFocus()
+        startPlayback()
+    }
+
+    /** 在当前已拿到焦点的前提下起播，负责淡入与瞬时音量处理 */
+    private fun startPlayback() {
+        val exo = player ?: return
         if (userVolume <= 0f) {
             // 音量为 0 时淡入没有意义，直接按静音播放
             cancelFade()
@@ -965,7 +1182,7 @@ class SplayerPlaybackService : MediaSessionService() {
     fun pause() {
         val exo = player ?: return
         wantsPlay = false
-        focusInterrupted = false
+        clearFocusInterruption()
         abandonAudioFocus()
         fadeInPending = false
         // 淡出已经在跑，重复点暂停不再重启动画
@@ -994,6 +1211,9 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 停止播放并清空媒体项，事件里的 token 随之失效 */
     fun stop() {
         val exo = player ?: return
+        wantsPlay = false
+        clearFocusInterruption()
+        abandonAudioFocus()
         // 停止是硬切，动画的收尾回调必须先作废
         fadeInPending = false
         cancelFade()

@@ -130,8 +130,10 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
 
 - `SplayerPlaybackService : MediaSessionService` 持有 `ExoPlayer` 与 `MediaSession`，
   播放开始时由 Media3 自动提升为前台服务，通知栏与锁屏控制由 Media3 生成
-- 音频焦点交给 Media3：`setAudioAttributes(attributes, true)`，
-  同时 `setHandleAudioBecomingNoisy(true)` 处理拔耳机
+- 音频焦点由 `SplayerPlaybackService` 自管：`setAudioAttributes(attributes, false)` 关闭 ExoPlayer 自管，
+  `setHandleAudioBecomingNoisy(true)` 处理拔耳机；短暂丢失后留在焦点栈里等系统递回 `GAIN`，
+  永久丢失（视频应用请求 `AUDIOFOCUS_GAIN` 后请求会被移出焦点栈）则监听 `AudioPlaybackConfiguration`
+  播放活动，等对方停声或用户回到前台后重新申请焦点并自动续播
 - 位置事件由服务内的 `Runnable` 每 200ms 推一次（5Hz），只在 `isPlaying` 时运行
 - FFT：`Visualizer` 绑定播放会话 id，取波形做「抽样 DFT」，输出 64 段归一化到 0..1；
   单声道数据同时填 `ldata` / `rdata`，渲染层按索引读取，缺失索引按 0 处理
@@ -150,6 +152,19 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
   超出后按修改时间清理最旧的
 - 载入等待：`prepare()` 之后要等 `STATE_READY` 才 resolve，超时 15s 按失败返回，
   避免渲染层一直挂在 `loading`
+
+## 音频焦点与自动续播
+
+播放期间打开 B 站、抖音等视频应用时会抢走音频焦点，服务按丢失类型分两条路径恢复：
+
+- **短暂丢失**（`AUDIOFOCUS_LOSS_TRANSIENT` / `LOSS_TRANSIENT_CAN_DUCK`）：请求仍留在系统焦点栈里，
+  服务暂停播放并记录用户意图，等系统递回 `AUDIOFOCUS_GAIN` 后按 `wantsPlay` 自动续播
+- **永久丢失**（`AUDIOFOCUS_LOSS`）：新请求持有者要求永久占用音频焦点，服务会被移出焦点栈，
+  对方退场后系统不会再递回 `GAIN`。服务改为登记 `AudioPlaybackCallback` 观察播放活动：
+  先等自身音频轨停稳跳过假活跃，观察到对方发声后再等其停声（250ms 去抖），然后重新申请焦点并续播；
+  若视频还在启动或缓冲尚未出声，不会把焦点抢回来。用户切回应用（`MainActivity.onResume`）时也会补一次检查，
+  系统已安静就直接恢复
+- 用户主动暂停、停止或手动开播会清掉中断与观察状态，焦点暂停不会被误记为手动暂停，手动暂停后也不会被自动拉起
 
 ## 界面移动适配
 
