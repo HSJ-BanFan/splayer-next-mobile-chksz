@@ -1035,6 +1035,7 @@
       "envInfo": "环境信息",
       "androidStorage": "存储与缓存",
       "androidNotifications": "通知与后台播放",
+      "androidPlayback": "播放与音频共存",
       "androidLibrary": "曲库权限",
       "uiScale": "界面缩放",
       "legal": "服务协议与隐私政策"
@@ -2691,6 +2692,12 @@
     "androidLibraryPermission": {
       "label": "授予曲库权限",
       "description": "读取本机音乐需要「音频」权限，请在系统设置中允许后返回应用重新扫描"
+    },
+    "androidAudioMode": {
+      "label": "音频共存策略",
+      "description": "其他应用播放声音时的处理方式。默认被打断后暂停并在对方结束后恢复；实验模式尽量同时播放，但部分应用、系统策略或 Android 12+ 仍可能打断、压低或静音。来电、录音、闹钟等中断会暂停（共存空窗期尽力识别），允许压低音量的短暂提示只降低音乐音量",
+      "resume": "打断后续播（默认）",
+      "coexist": "尽量同时播放（实验性）"
     },
     "automixModels": {
       "beat": {

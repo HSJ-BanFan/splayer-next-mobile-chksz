@@ -131,9 +131,10 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
 - `SplayerPlaybackService : MediaSessionService` 持有 `ExoPlayer` 与 `MediaSession`，
   播放开始时由 Media3 自动提升为前台服务，通知栏与锁屏控制由 Media3 生成
 - 音频焦点由 `SplayerPlaybackService` 自管：`setAudioAttributes(attributes, false)` 关闭 ExoPlayer 自管，
-  `setHandleAudioBecomingNoisy(true)` 处理拔耳机；短暂丢失后留在焦点栈里等系统递回 `GAIN`，
+  `setHandleAudioBecomingNoisy(true)` 处理拔耳机；默认模式短暂丢失后留在焦点栈里等系统递回 `GAIN`，
   永久丢失（视频应用请求 `AUDIOFOCUS_GAIN` 后请求会被移出焦点栈）则监听 `AudioPlaybackConfiguration`
-  播放活动，等对方停声或用户回到前台后重新申请焦点并自动续播
+  播放活动，等对方停声或用户回到前台后重新申请焦点并自动续播；另提供唤醒后可以取消的设置项切换共存模式，
+  细节见下一节
 - 位置事件由服务内的 `Runnable` 每 200ms 推一次（5Hz），只在 `isPlaying` 时运行
 - FFT：`Visualizer` 绑定播放会话 id，取波形做「抽样 DFT」，输出 64 段归一化到 0..1；
   单声道数据同时填 `ldata` / `rdata`，渲染层按索引读取，缺失索引按 0 处理
@@ -153,22 +154,70 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
 - 载入等待：`prepare()` 之后要等 `STATE_READY` 才 resolve，超时 15s 按失败返回，
   避免渲染层一直挂在 `loading`
 
-## 音频焦点与自动续播
+## 音频焦点与共存模式
 
-播放期间打开 B 站、抖音等视频应用时会抢走音频焦点，服务自管焦点请求时声明
-`setWillPauseWhenDucked(true)`：既让系统跳过抢占时默认的约 2 秒框架淡化延迟、立即下发 `LOSS`，
-也让 `LOSS_TRANSIENT_CAN_DUCK` 交给服务暂停而不是由系统自动压音量。之后按丢失类型恢复：
+Android 设置分类「播放与音频共存」提供单选设置「音频共存策略」，键为
+`system.player.androidAudioMode`，写入共享配置默认值 `resume`：
 
-- **短暂丢失**（`AUDIOFOCUS_LOSS_TRANSIENT` / `LOSS_TRANSIENT_CAN_DUCK`）：请求仍留在系统焦点栈里，
-  服务暂停播放并记录用户意图，正常等系统递回 `AUDIOFOCUS_GAIN` 后按 `wantsPlay` 自动续播；
-  同时保留观察任务兜底——对方停声后若一直没收到 `GAIN`，连续安静 1.5 秒后自己重新申请焦点
-- **永久丢失**（`AUDIOFOCUS_LOSS`）：新请求持有者要求永久占用音频焦点，服务会被移出焦点栈，
-  对方退场后系统不会再递回 `GAIN`。服务改为登记 `AudioPlaybackCallback` 并定时巡检
-  `isMusicActive` / 活跃播放配置：先等自身音频轨停稳跳过假活跃，观察到对方发声后再等其连续安静
-  700ms，然后重新申请焦点并续播；若视频还在启动或缓冲尚未出声，不会把焦点抢回来
-- 用户切回应用（`MainActivity.onResume`）时，即使界面渲染进程已被系统回收重建也会先补一次检查，
-  系统已安静就在 200ms 去抖后直接恢复；切回后台会恢复后台场景的去抖时长
-- 用户主动暂停、停止或手动开播会清掉中断与观察状态，焦点暂停不会被误记为手动暂停，手动暂停后也不会被自动拉起
+- `resume`（默认）：其他应用抢占或打断后暂停，结束后自动续播
+- `coexist`（实验性）：尽量与其他应用同时播放，仍受系统策略与 ROM 限制
+
+设置同步由 `src/platform/android/audio-mode.ts` 在配置加载完成后开始监听，并随设置变化调用
+`SplayerPlayer.setAudioMode`。原生侧写入 `SplayerPlayerBridge.audioMode` 与偏好
+`splayer_audio_focus`（不绑定播放服务，避免为存模式拉起前台通知）；服务存活时立即处理播放中切换，
+服务被系统重启时在 `onCreate` 先读回偏好。
+
+### 反应类型
+
+焦点请求保留 `setWillPauseWhenDucked(true)`，让系统把 duck 请求交给服务监听器而不是自动压音量；
+服务收到后选择压低自身输出，而不是一律暂停：
+
+- **允许 duck 的短暂提示**（`AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`）：只把 SPlayer 自身输出压到 20%，
+  不改系统媒体音量，保持播放与进度；收到 `AUDIOFOCUS_GAIN` 后恢复用户音量。对方不归还焦点时靠观察任务兜底，
+  连续安静 700ms 后恢复音量
+- **不允许 duck 的中断**（`AUDIOFOCUS_LOSS_TRANSIENT` / `AUDIOFOCUS_LOSS`）：来电、录音、闹钟等先暂停，
+  记录用户意图，收到 `GAIN` 后按 `wantsPlay` 自动续播；短暂丢失留在焦点栈等 `GAIN`，永久丢失
+  （其他媒体应用以 `GAIN` 抢占）会被移出焦点栈，此时通过 `AudioPlaybackCallback` 与巡检观察活跃播放配置：
+  先等自身音频轨停稳 400ms，观察到对方发声后再等其连续安静（前台 200ms / 后台 700ms），
+  然后重新申请焦点并续播；若视频还在启动或缓冲尚未出声，不会把焦点抢回来
+- 短暂丢失没等到 `GAIN` 时保留 1.5s 静默兜底；用户切回应用（`MainActivity.onResume`）会补一次检查，
+  永久丢失后按前台 200ms 去抖恢复；切回后台恢复后台去抖时长
+- 用户主动暂停、停止或手动开播清掉全部中断与观察状态；焦点暂停不改 `wantsPlay`，手动暂停后不会被自动拉起
+
+### 共存模式（`coexist`）
+
+公开音频 API 的焦点回调只给出丢失类型，不提供「谁拿走了焦点」；活跃播放配置也不暴露归属与状态，
+因此共存模式按以下边界实现：
+
+- 起播时若已有其他音频（`isMusicActive` 或闹钟用途活跃配置）就不申请焦点，直接同时播放并登记掉出焦点栈；
+  没有其他音频时仍申请焦点，以便继续接收来电、录音、闹钟与短暂提示的焦点事件
+- 持有焦点期间收到其他媒体应用的永久 `LOSS`：不暂停，继续播放并等待拿回焦点。掉出焦点栈后，
+  通过 `AudioPlaybackCallback` 与 500ms 巡检观察活跃播放配置；公开 API 拿不到配置归属，
+  SPlayer 播放时自身固定贡献一条配置，配置数大于 1 时视为还有其他播放器，属于尽力识别。
+  观察到对方发声后等其连续安静（前台 200ms / 后台 700ms）再重新申请焦点，播放不中断
+- 掉出焦点栈的空窗期没有焦点回调，只能尽力旁路识别：`AudioManager.mode` 为通话/通信/响铃、
+  存在非自身录音（按 `AudioRecordingConfiguration.clientAudioSessionId` 排除自身听歌识曲采集会话）、
+  活跃播放配置含 `USAGE_ALARM`；命中后先暂停，条件解除并连续安静 700ms 后恢复播放。
+  不同 ROM 对活跃录音与播放配置的可见性不同，识别不到时按未发生处理
+- 空窗期的短暂提示 duck 没有可靠公开信号，不额外承诺；主动抢回焦点才能继续监听，但会破坏共存
+- Android 12+ 与厂商策略仍可能在应用不占焦点时淡化、静音或暂停 SPlayer，共存只是尽力而为
+
+### 播放中切换模式
+
+切换本身不改变当前播放/暂停，也不改变手动暂停的最高优先级：
+
+- `resume` → `coexist`：正在播放就继续播，只改后续对媒体永久失去焦点的反应；若当前正因媒体永久抢占
+  暂停等待续播，切到共存会结束这次等待并保持暂停，不自动开播
+- `coexist` → `resume`：立即按默认模式处理。正在叠音时若活跃播放配置显示还有其他播放器，先暂停并进入等待，
+  对方安静后申请焦点续播，不主动抢焦点；已掉出焦点栈且当前安静则申请焦点，失败同样暂停等待；
+  提示 duck、旁路暂停与硬中断等待状态保持各自的恢复路径
+- 窄屏设置项归属 `android` 分类的 `androidPlayback` 段；桌面端不显示该设置，默认值为 `resume` 保持原行为
+
+验证：
+
+- Kotlin 单测 `FocusRecoveryTest` 与 `AudioFocusPolicyTest`
+- 渲染层单测 `audio-mode.spec.ts`、`src/i18n/index.spec.ts`
+- 真机需分别覆盖 B 站/抖音真实播放、来电、录音、闹钟、拔耳机、Android 12+ 机型与模拟器不作为共存结论
 
 ## 界面移动适配
 

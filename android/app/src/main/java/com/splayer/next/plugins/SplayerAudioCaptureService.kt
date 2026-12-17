@@ -135,6 +135,9 @@ class SplayerAudioCaptureService : Service() {
     /** 当前持有的录音对象 */
     private var record: AudioRecord? = null
 
+    /** 当前录音会话 id，用于向音频焦点策略标明自身录音，避免把听歌识曲当成其他应用录音 */
+    private var recordSessionId = 0
+
     /** 输入采样率，降采样时要用 */
     private var inputRate = 0
 
@@ -230,6 +233,8 @@ class SplayerAudioCaptureService : Service() {
             return
         }
         record = recorder
+        recordSessionId = recorder.audioSessionId
+        if (recordSessionId != 0) SplayerPlayerBridge.ownRecordingSessionIds.add(recordSessionId)
         capturing = true
         deliverState("capturing")
         worker = Thread({ pump(recorder) }, "SplayerAudioCaptureWorker").also { it.start() }
@@ -408,6 +413,8 @@ class SplayerAudioCaptureService : Service() {
     /** 停止采集并释放录音、投影资源，服务本身是否销毁由调用方决定 */
     private fun stopCapture() {
         capturing = false
+        if (recordSessionId != 0) SplayerPlayerBridge.ownRecordingSessionIds.remove(recordSessionId)
+        recordSessionId = 0
         val recorder = record
         record = null
         if (recorder != null) {

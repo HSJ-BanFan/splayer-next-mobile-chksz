@@ -1,0 +1,90 @@
+package com.splayer.next.plugins
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 音频共存策略的纯判定单测
+ *
+ * 默认打断后续播；共存模式只忽略其他媒体造成的永久焦点丢失，反复短暂提示仍压低输出而非暂停
+ */
+class AudioFocusPolicyTest {
+    @Test
+    fun parsesKnownModesAndFallsBackToResume() {
+        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("resume"))
+        assertEquals(AudioFocusMode.COEXIST, AudioFocusMode.fromWire("coexist"))
+        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire(null))
+        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("unknown"))
+    }
+
+    @Test
+    fun ignoresOnlyPermanentMediaLossInCoexistMode() {
+        assertTrue(
+            shouldKeepPlayingOnFocusLoss(
+                mode = AudioFocusMode.COEXIST,
+                permanentLoss = true,
+                playing = true,
+                wantsPlay = true,
+            ),
+        )
+        assertFalse(
+            shouldKeepPlayingOnFocusLoss(
+                mode = AudioFocusMode.RESUME,
+                permanentLoss = true,
+                playing = true,
+                wantsPlay = true,
+            ),
+        )
+        assertFalse(
+            shouldKeepPlayingOnFocusLoss(
+                mode = AudioFocusMode.COEXIST,
+                permanentLoss = false,
+                playing = true,
+                wantsPlay = true,
+            ),
+        )
+        assertFalse(
+            shouldKeepPlayingOnFocusLoss(
+                mode = AudioFocusMode.COEXIST,
+                permanentLoss = true,
+                playing = false,
+                wantsPlay = true,
+            ),
+        )
+        assertFalse(
+            shouldKeepPlayingOnFocusLoss(
+                mode = AudioFocusMode.COEXIST,
+                permanentLoss = true,
+                playing = true,
+                wantsPlay = false,
+            ),
+        )
+    }
+
+    @Test
+    fun ducksOnlyWhilePlayingAndNotAlreadyPausedByFocus() {
+        assertTrue(shouldDuckForFocusLoss(wantsPlay = true, interrupted = false, playWhenReady = true))
+        assertFalse(shouldDuckForFocusLoss(wantsPlay = true, interrupted = true, playWhenReady = true))
+        assertFalse(shouldDuckForFocusLoss(wantsPlay = false, interrupted = false, playWhenReady = true))
+        assertFalse(shouldDuckForFocusLoss(wantsPlay = true, interrupted = false, playWhenReady = false))
+    }
+
+    @Test
+    fun scalesOutputVolumeOnlyWhenDucked() {
+        assertEquals(1f, outputVolumeOf(1f, ducked = false), 0.0001f)
+        assertEquals(0.2f, outputVolumeOf(1f, ducked = true), 0.0001f)
+        assertEquals(0.1f, outputVolumeOf(0.5f, ducked = true), 0.0001f)
+        assertEquals(1f, outputVolumeOf(1.4f, ducked = false), 0.0001f)
+        assertEquals(0f, outputVolumeOf(-1f, ducked = true), 0.0001f)
+    }
+
+    @Test
+    fun treatsMoreThanOnePlaybackConfigAsAnotherPlayer() {
+        assertFalse(hasOtherPlaybackAmongConfigs(0))
+        assertFalse(hasOtherPlaybackAmongConfigs(1))
+        assertTrue(hasOtherPlaybackAmongConfigs(2))
+        assertTrue(hasOtherPlaybackAmongConfigs(3))
+    }
+}

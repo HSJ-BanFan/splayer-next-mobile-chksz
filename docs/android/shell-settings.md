@@ -68,6 +68,7 @@ Android 上 `plugins` 与 `onlinePlatform` 均已置为 `true`：插件脚本在
 | ---------------------- | ---------------------------------------------------------------------------------------- |
 | `androidStorage`       | 缓存目录、一键清空文件缓存、下载目录（`can("download")` 时显示，桥接未实现时提示不支持） |
 | `androidNotifications` | 通知与后台播放说明、跳转系统设置页（`can("backgroundPlayback")` 时显示）                 |
+| `androidPlayback`      | 音频共存策略单选（默认打断后续播 / 实验性尽量同时播放）                                  |
 | `androidLibrary`       | 授予曲库权限按钮，跳转系统设置页                                                         |
 
 `window.api.system.openSettings(category?)` 由原生扩展 `storeExtensions.openAppSettings` 实现，缺失时方法内部只记录告警，不会抛错。下载目录读取对返回值做了字符串校验，因为 Android 桥接的 `download` 组是 stub，失败时返回的是响应对象而非路径。
@@ -86,8 +87,8 @@ Android 上 `plugins` 与 `onlinePlatform` 均已置为 `true`：插件脚本在
 
 - `nav.openSidebar`
 - `settings.group.android`
-- `settings.section.androidStorage`、`settings.section.androidNotifications`、`settings.section.androidLibrary`
-- `settings.androidStoragePanel.*`、`settings.androidBackgroundPanel.*`、`settings.androidLibraryPermission.*`
+- `settings.section.androidStorage`、`settings.section.androidNotifications`、`settings.section.androidPlayback`、`settings.section.androidLibrary`
+- `settings.androidStoragePanel.*`、`settings.androidBackgroundPanel.*`、`settings.androidAudioMode.*`、`settings.androidLibraryPermission.*`
 - `settings.about.appVersion`
 
 复用了既有键 `settings.cacheDir.label`、`settings.downloadDir.label/change`、`settings.fileClearAll.*`，不重复造词。

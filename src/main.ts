@@ -81,6 +81,9 @@ const installPlatformFeatures = (): void => {
   void import("./platform/android/plugin-host/pending-import")
     .then((module) => module.installScriptImport())
     .catch((err) => console.error("[plugins] 系统脚本导入接入失败", err));
+  void import("./platform/android/audio-mode")
+    .then((module) => module.installAndroidAudioModeSync())
+    .catch((err) => console.error("[audio-mode] 音频共存模式同步接入失败", err));
 };
 
 /** 启动层退出后初始化播放器、恢复播放和快捷键 */

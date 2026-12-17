@@ -24,6 +24,7 @@ export const defaultSystemConfig: SystemConfig = {
     volume: 1,
     loudnessNormalization: false,
     audioOutputMode: "shared",
+    androidAudioMode: "resume",
     keepScreenAwake: false,
     equalizer: {
       enabled: false,

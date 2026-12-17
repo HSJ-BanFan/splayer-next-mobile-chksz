@@ -42,6 +42,21 @@ const androidCategory: SettingCategory = {
       ],
     },
     {
+      id: "androidPlayback",
+      items: [
+        {
+          key: "androidAudioMode",
+          type: "select",
+          binding: { store: "settings", path: "system.player.androidAudioMode" },
+          options: [
+            { value: "resume", labelKey: "settings.androidAudioMode.resume" },
+            { value: "coexist", labelKey: "settings.androidAudioMode.coexist" },
+          ],
+          defaultValue: "resume",
+        },
+      ],
+    },
+    {
       id: "androidLibrary",
       items: [
         {

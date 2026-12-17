@@ -1,3 +1,4 @@
+import type { AndroidAudioMode } from "@shared/types/settings";
 import { registerNativePlugin, subscribeNativeEvent } from "../native";
 
 /** 原生播放状态 */
@@ -178,6 +179,8 @@ export interface SplayerPlayerPlugin {
   setRepeatMode: (options: { mode: string }) => Promise<void>;
   /** 同步淡入淡出时长，0 表示不做动画直接切换音量 */
   setFadeDuration: (options: { duration: number }) => Promise<void>;
+  /** 同步音频共存模式，服务存活时立即切换 */
+  setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
 }
 
 /** 原生播放器代理 */
