@@ -125,17 +125,21 @@
 
 > **签名说明**：本仓库使用自有的发布签名密钥，与上游 SPlayer-Next-Mobile 官方安装包签名不同。虽然包名仍为 `com.splayer.next`，但若设备上已安装上游官方包，会因签名不一致无法直接覆盖，请先卸载旧版本（会清除应用数据）再安装。
 
-| 安装包（`<version>` 为应用版本号）       | 适用架构                           |
-| ---------------------------------------- | ---------------------------------- |
-| `SPlayer-Next-<version>-arm64-v8a.apk`   | 64 位 ARM，2017 年后的绝大多数手机 |
-| `SPlayer-Next-<version>-armeabi-v7a.apk` | 32 位 ARM，较老的设备              |
-| `SPlayer-Next-<version>-x86_64.apk`      | x86_64 模拟器与平板                |
-| `SPlayer-Next-<version>-x86.apk`         | x86 模拟器与平板                   |
-| `SPlayer-Next-<version>-universal.apk`   | 全架构通用，体积最大               |
+以下链接直接下载 **v1.2.9** APK：大多数手机选 **arm64-v8a**，不确定架构时选 **universal**。后续版本请查看上方「最新 Release」。
+
+| 安装包                                                                                                                                         | 适用架构                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| [arm64-v8a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-arm64-v8a.apk)     | 64 位 ARM，2017 年后的绝大多数手机 |
+| [armeabi-v7a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-armeabi-v7a.apk) | 32 位 ARM，较老的设备              |
+| [x86_64（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86_64.apk)           | x86_64 模拟器与平板                |
+| [x86（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86.apk)                 | x86 模拟器与平板                   |
+| [universal（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-universal.apk)     | 全架构通用，体积最大               |
+
+[下载 SHA-256 校验文件](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SHA256SUMS.txt)，可用于核对安装包是否完整。
 
 ### 国内下载（加速镜像）
 
-建议优先从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 直链下载。如 GitHub 访问困难，可在完整 Release 资源地址前拼接第三方加速代理前缀（例如 `https://ghfast.top/`），或使用应用内「设置 → 其他设置 → 加速镜像」功能——该功能默认关闭，开启前会提示第三方代理风险。第三方代理无法验证包体是否被替换或篡改，请自行核对校验值。
+建议优先从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 直链下载。如 GitHub 访问困难，可在完整 Release 资源地址前拼接第三方加速代理前缀（例如 [ghfast.top](https://ghfast.top/)），或使用应用内「设置 → 其他设置 → 加速镜像」功能——该功能默认关闭，开启前会提示第三方代理风险。第三方代理无法验证包体是否被替换或篡改，请自行核对校验值。
 
 ## 从源码构建
 
