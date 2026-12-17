@@ -149,21 +149,21 @@ yet. The full compatibility matrix lives in [docs/android/plugins.md](docs/andro
 
 ## Install
 
-Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it (current version: [v1.2.9](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.9)). Sideloading requires allowing installs from unknown sources.
+Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it. Sideloading requires allowing installs from unknown sources.
 
 > **Signing note:** This repository uses its own release signing key, which differs from the upstream SPlayer-Next-Mobile official package. The application ID remains `com.splayer.next`, but an upstream official build already installed on the device cannot be updated in place because of the signature mismatch — uninstall it first (this clears app data).
 
-Use the links below to download the **v1.2.9** APK directly. Choose **arm64-v8a** for most phones, or **universal** if you are unsure of the architecture. For future versions, see the latest release linked above.
+The links below always download the **latest stable release**. Choose **arm64-v8a** for most phones, or **universal** if you are unsure of the architecture. Release builds automatically publish APKs with fixed filenames, so these links need no per-version changes.
 
-| Package                                                                                                                                       | Architecture                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| [arm64-v8a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-arm64-v8a.apk)     | 64-bit ARM, most phones since 2017   |
-| [armeabi-v7a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-armeabi-v7a.apk) | 32-bit ARM, older devices            |
-| [x86_64 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86_64.apk)           | x86_64 emulators and tablets         |
-| [x86 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86.apk)                 | x86 emulators and tablets            |
-| [universal (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-universal.apk)     | Every architecture, largest download |
+| Package                                                                                                                                 | Architecture                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| [arm64-v8a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-arm64-v8a.apk)     | 64-bit ARM, most phones since 2017   |
+| [armeabi-v7a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-armeabi-v7a.apk) | 32-bit ARM, older devices            |
+| [x86_64 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86_64.apk)           | x86_64 emulators and tablets         |
+| [x86 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86.apk)                 | x86 emulators and tablets            |
+| [universal (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-universal.apk)     | Every architecture, largest download |
 
-[Download SHA-256 checksums](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SHA256SUMS.txt) to verify the downloaded packages.
+[Download SHA-256 checksums](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SHA256SUMS.txt) to verify the downloaded packages.
 
 ### Mainland China mirror (GitHub accelerators)
 

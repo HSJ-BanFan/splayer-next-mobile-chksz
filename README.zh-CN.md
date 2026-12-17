@@ -121,21 +121,21 @@
 
 ## 安装
 
-从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 下载与设备架构匹配的 APK 安装（当前版本：[v1.2.9](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/tag/v1.2.9)）。侧载需要允许「安装未知来源应用」。
+从 [最新 Release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) 下载与设备架构匹配的 APK 安装。侧载需要允许「安装未知来源应用」。
 
 > **签名说明**：本仓库使用自有的发布签名密钥，与上游 SPlayer-Next-Mobile 官方安装包签名不同。虽然包名仍为 `com.splayer.next`，但若设备上已安装上游官方包，会因签名不一致无法直接覆盖，请先卸载旧版本（会清除应用数据）再安装。
 
-以下链接直接下载 **v1.2.9** APK：大多数手机选 **arm64-v8a**，不确定架构时选 **universal**。后续版本请查看上方「最新 Release」。
+以下链接始终下载**最新正式版**：大多数手机选 **arm64-v8a**，不确定架构时选 **universal**。发布流程自动提供固定名称的安装包，后续发版不需要修改这里的下载链接。
 
-| 安装包                                                                                                                                         | 适用架构                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| [arm64-v8a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-arm64-v8a.apk)     | 64 位 ARM，2017 年后的绝大多数手机 |
-| [armeabi-v7a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-armeabi-v7a.apk) | 32 位 ARM，较老的设备              |
-| [x86_64（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86_64.apk)           | x86_64 模拟器与平板                |
-| [x86（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-x86.apk)                 | x86 模拟器与平板                   |
-| [universal（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SPlayer-Next-1.2.9-universal.apk)     | 全架构通用，体积最大               |
+| 安装包                                                                                                                                   | 适用架构                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| [arm64-v8a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-arm64-v8a.apk)     | 64 位 ARM，2017 年后的绝大多数手机 |
+| [armeabi-v7a（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-armeabi-v7a.apk) | 32 位 ARM，较老的设备              |
+| [x86_64（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86_64.apk)           | x86_64 模拟器与平板                |
+| [x86（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86.apk)                 | x86 模拟器与平板                   |
+| [universal（点击下载）](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-universal.apk)     | 全架构通用，体积最大               |
 
-[下载 SHA-256 校验文件](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/download/v1.2.9/SHA256SUMS.txt)，可用于核对安装包是否完整。
+[下载 SHA-256 校验文件](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SHA256SUMS.txt)，可用于核对安装包是否完整。
 
 ### 国内下载（加速镜像）
 
