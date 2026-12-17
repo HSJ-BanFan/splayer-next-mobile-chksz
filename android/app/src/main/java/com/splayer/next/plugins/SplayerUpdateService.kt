@@ -43,6 +43,46 @@ private const val PROGRESS_MIN_INTERVAL_MS = 250L
 private const val CANCEL_JOIN_MS = 1000L
 private const val CONNECT_TIMEOUT_SECONDS = 20L
 private const val READ_TIMEOUT_SECONDS = 30L
+private val UPDATE_FILE_VERSION = Regex("""SPlayer-Next-(\d+(?:\.\d+)*)""", RegexOption.IGNORE_CASE)
+
+/**
+ * 从安装包文件名解析目标版本号
+ * @param fileName - 形如 SPlayer-Next-1.2.6-arm64-v8a.apk 的文件名
+ * @returns 版本号，解析不到返回 null
+ */
+internal fun versionFromUpdateFileName(fileName: String?): String? {
+    if (fileName == null) return null
+    return UPDATE_FILE_VERSION.find(fileName)?.groupValues?.get(1)
+}
+
+/**
+ * 判断已安装版本是否已不低于安装包目标版本
+ * @param installed - 当前应用 versionName
+ * @param target - 安装包文件名里的版本号
+ * @returns 双方都可解析且已安装版本 >= 目标版本时为 true
+ */
+internal fun isInstalledVersionAtLeast(installed: String?, target: String?): Boolean {
+    val current = parseVersion(installed) ?: return false
+    val wanted = parseVersion(target) ?: return false
+    val length = maxOf(current.size, wanted.size)
+    for (index in 0 until length) {
+        val left = current.getOrElse(index) { 0 }
+        val right = wanted.getOrElse(index) { 0 }
+        if (left != right) return left > right
+    }
+    return true
+}
+
+/**
+ * 把点分版本号拆成数字段
+ * @param raw - 版本号文本
+ * @returns 各段数字，含非数字段时返回 null
+ */
+private fun parseVersion(raw: String?): List<Int>? {
+    val parts = raw?.trim()?.split(".") ?: return null
+    if (parts.isEmpty() || parts.any { it.isEmpty() || it.toIntOrNull() == null }) return null
+    return parts.map { it.toInt() }
+}
 
 /**
  * 安装包下载阶段，与渲染层约定的 phase 字段逐字对应

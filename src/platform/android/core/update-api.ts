@@ -203,8 +203,8 @@ const resolveTarget = (detail: LatestReleaseDetail, deviceAbi: string): Download
  * @returns 是否产生了需要推送的变化
  */
 const applyNative = (snapshot: NativeUpdateSnapshot): boolean => {
-  const meta = state.meta ?? metaFromFileName(snapshot.fileName);
   const phase = snapshot.phase as UpdateState["phase"];
+  const meta = phase === "idle" ? null : (state.meta ?? metaFromFileName(snapshot.fileName));
   const percent = Math.min(100, Math.max(0, Math.round(snapshot.percent)));
   const total = snapshot.total || meta?.size || 0;
   const error =

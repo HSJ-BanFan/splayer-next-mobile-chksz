@@ -67,6 +67,12 @@ class SplayerUpdatePlugin : Plugin() {
 
     override fun load() {
         instance = this
+        reconcileInstallState()
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        reconcileInstallState()
     }
 
     override fun handleOnDestroy() {
@@ -223,6 +229,62 @@ class SplayerUpdatePlugin : Plugin() {
         val open = pendingOpen
         pendingOpen = false
         call.resolve(JSObject().put("open", open))
+    }
+
+    /**
+     * 对齐持久化的安装状态与当前安装结果
+     *
+     * 应用更新成功后进程会重启，旧的 installing 状态如果原样保留会让界面一直停在「正在安装更新」；
+     * 用户取消系统安装器返回界面时也要退回 downloaded，允许再次点击安装
+     */
+    private fun reconcileInstallState() {
+        val state = SplayerUpdateStore.load(context)
+        if (state.phase != UpdatePhase.INSTALLING && state.phase != UpdatePhase.DOWNLOADED) return
+        val apk = resolveApk(state)
+        val installedVersion = currentVersionName()
+        val targetVersion = versionFromUpdateFileName(state.fileName)
+            ?: versionFromUpdateFileName(apk?.name)
+        if (isInstalledVersionAtLeast(installedVersion, targetVersion)) {
+            apk?.delete()
+            publishState(UpdateState(phase = UpdatePhase.IDLE))
+            return
+        }
+        if (state.phase != UpdatePhase.INSTALLING) return
+        if (apk != null && apk.exists()) {
+            val size = apk.length()
+            publishState(
+                UpdateState(
+                    phase = UpdatePhase.DOWNLOADED,
+                    percent = 100,
+                    bytes = size,
+                    total = size,
+                    fileName = apk.name,
+                    filePath = apk.absolutePath,
+                ),
+            )
+        } else {
+            publishState(UpdateState(phase = UpdatePhase.IDLE))
+        }
+    }
+
+    /**
+     * 写入状态并通知渲染层
+     * @param state - 新的更新状态
+     */
+    private fun publishState(state: UpdateState) {
+        SplayerUpdateStore.save(context, state)
+        emitToJs(EVENT_PROGRESS, state.toJSObject())
+    }
+
+    /**
+     * 读取当前应用安装的版本号
+     * @returns versionName，读取失败时为 null
+     */
+    private fun currentVersionName(): String? = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    } catch (error: Exception) {
+        Log.w(TAG, "读取当前版本失败：${error.message}")
+        null
     }
 
     /**

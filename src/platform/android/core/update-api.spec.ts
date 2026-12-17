@@ -393,4 +393,27 @@ describe("Android 安装与进度窗口入口", () => {
     expect(failed.error).toEqual({ source: "install", message: "no permission" });
     expect(failed.meta?.version).toBe(NEWER_VERSION);
   });
+
+  it("原生回到 idle 时清空旧版本信息，不残留已下载更新", async () => {
+    mocks.getState.mockResolvedValue(
+      snapshot({
+        phase: "downloaded",
+        percent: 100,
+        total: ASSET_SIZE,
+        fileName: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
+      }),
+    );
+    const { api } = await setup();
+    await vi.waitFor(async () => {
+      await expect(api.getState()).resolves.toMatchObject({
+        phase: "downloaded",
+        meta: expect.objectContaining({ version: NEWER_VERSION }),
+      });
+    });
+
+    mocks.progress(snapshot({ phase: "idle" }));
+    const state = await api.getState();
+    expect(state.phase).toBe("idle");
+    expect(state.meta).toBeNull();
+  });
 });
