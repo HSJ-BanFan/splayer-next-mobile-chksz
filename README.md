@@ -27,6 +27,25 @@
 > The only official release channel for this project is GitHub. Packages found on any other
 > channel are third-party reposts and have nothing to do with this project.
 
+## Why bundle the ChKSz audio source plugin?
+
+**The player handles the interface, lyrics and audio playback; a source plugin queries third-party services for track URLs.**
+This community build includes the [ChKSz source plugin](https://github.com/HSJ-BanFan/splayer-chksz-plugin)
+so users can try the player and its source integration without finding, downloading and manually importing a script.
+
+- **What it adds:** playback URL resolution for NetEase Cloud Music, QQ Music and Kugou tracks, plus plugin search and lyric/artwork fallback when the relevant channels are available
+- **When it runs:** playback of built-in platform tracks normally tries official URL resolution before plugin fallback. Plugin search is a separate entry; not every track is resolved by ChKSz, and an official full-track URL is not automatically upgraded to a higher quality
+- **API Key:** no ChKSz API Key is bundled. The plugin's Bodian/Kuwo fallback is enabled by default and can be tried without a Key. ChKSz API features, including its URL resolution and search, require your own Key and are subject to service quotas and availability
+- **Your choice:** the plugin is enabled by default; inspect its settings or disable it under Settings → Plugins. Local playback, your own streaming servers and other compatible plugins remain available without it
+
+**Quick start:** [install the latest APK](#install) → confirm ChKSz is enabled under Settings → Plugins →
+search for a NetEase, QQ Music or Kugou track and try playback. If you need the ChKSz channel,
+configure your own Key as described in the [plugin setup guide](https://github.com/HSJ-BanFan/splayer-chksz-plugin#用安卓移动端快速体验) (Chinese).
+
+> Bundling a plugin does not include music files, a platform subscription or copyright authorization, and does not guarantee every track or quality will play.
+> Requests go from your device to third-party services; the Bodian fallback sends track/artist search terms and matched track IDs.
+> Use only content you are authorized to access. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for network-service and license details.
+
 ## Features
 
 ### Playback
