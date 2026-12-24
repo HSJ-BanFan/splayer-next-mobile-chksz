@@ -581,4 +581,104 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     );
     expect(status.state).toBe("playing");
   });
+
+  it("经通知栏/锁屏/蓝牙直接恢复播放后同步 playRequested，曲尾能续播且 403 刷新按自动播放恢复", async () => {
+    await player.play();
+    await player.pause();
+    expect(player.shouldContinuePlayback()).toBe(false);
+
+    // 模拟外部控制器直接拉起原生播放（未调用渲染层 player.play()）
+    await events.handleEvent({
+      type: "status",
+      data: {
+        state: "playing",
+        position: resumePosition,
+        duration: 180000,
+        volume: 1,
+        speed: 1,
+        isFinished: false,
+      },
+    });
+    expect(player.shouldContinuePlayback()).toBe(true);
+
+    // 403 触发源恢复时必须带 autoPlay: true，而不是被旧的 playRequested=false 暂停在 0:00
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "MEDIA_URL_REJECTED", httpStatus: 403, position: 0, generation: 1 },
+    });
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true }),
+    );
+    expect(status.state).toBe("playing");
+
+    // 曲尾 ended 时也应正常推进到下一首
+    await events.handleEvent({ type: "ended", generation: 1 });
+    expect(media.track?.id).toBe("next");
+  });
+
+  it("渲染层主动暂停尚未落盘期间，迟到的原生 playing 状态不会反写播放意图", async () => {
+    await player.play();
+    const pendingPause = Promise.withResolvers<{ success: boolean }>();
+    mocks.pause.mockReturnValueOnce(pendingPause.promise);
+
+    const pausing = player.pause();
+    await events.handleEvent({
+      type: "status",
+      data: {
+        state: "playing",
+        position: resumePosition,
+        duration: 180000,
+        volume: 1,
+        speed: 1,
+        isFinished: false,
+      },
+    });
+    pendingPause.resolve({ success: true });
+    await pausing;
+
+    expect(player.shouldContinuePlayback()).toBe(false);
+  });
+
+  it("原生预置自动切到新歌后清空前曲直链，且起播即 403 刷新失败时自动跳过到再下一首", async () => {
+    await player.play();
+    expect(status.currentSource).toBe(oldUrl);
+
+    await events.handleEvent({
+      type: "trackAdvanced",
+      data: { mediaId: "next", repeat: false },
+    });
+    expect(media.track?.id).toBe("next");
+    expect(status.currentSource).toBeNull();
+
+    // 预置的 next 起播即 403，且重新解析 next 依然拿不到直链
+    mocks.request.mockResolvedValueOnce({ data: [{ url: null, fee: 0 }] });
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "MEDIA_URL_REJECTED", httpStatus: 403, position: 0, generation: 1 },
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+
+    // 应自动跳到队列中的 last 并起播，而不是停死在 next 的 0:00
+    expect(media.track?.id).toBe("last");
+    expect(mocks.load).toHaveBeenCalledWith(newUrl, expect.objectContaining({ autoPlay: true }));
+    expect(status.state).toBe("playing");
+  });
+
+  it("切到下一首加载阶段遇到瞬时超时时挂起断网恢复重试，联网后自动起播下一首", async () => {
+    await player.play();
+    mocks.load.mockResolvedValueOnce({ success: false, error: "NETWORK_TIMEOUT" });
+
+    await player.nextTrack();
+    expect(media.track?.id).toBe("next");
+    expect(mocks.toast).toHaveBeenCalledOnce();
+
+    // 网络恢复事件到达，自动重试起播下一首
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).toHaveBeenCalledOnce();
+  });
 });

@@ -43,7 +43,7 @@ import { onPlayerEvent, playerPlugin } from "../plugins/player";
 import type { MotionCoverApi } from "../types";
 import { findSidecarLyricFiles } from "../lyrics/local";
 import { libraryPlugin } from "../plugins/library";
-import { armNativeNextItem, installNativeNextItemWatchers } from "./nativeNextItem";
+import { installNativeNextItemWatchers } from "./nativeNextItem";
 import { reportStreamingPlayback, resolveStreamingPlaybackSource } from "./streaming";
 import { stubApi } from "./stub";
 
@@ -504,7 +504,6 @@ const handleNativeAdvance = (payload: { mediaId: string; reason?: string }): voi
     type: "trackAdvanced",
     data: { mediaId: payload.mediaId, repeat: payload.reason === "repeat" },
   });
-  void armNativeNextItem();
 };
 
 /**

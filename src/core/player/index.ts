@@ -3,6 +3,7 @@ import type {
   LoadResult,
   PlaybackFailure,
   PlaybackContext,
+  PlayerState,
   RepeatMode,
   ShuffleMode,
   Track,
@@ -96,6 +97,10 @@ let intentRevision = 0;
 /** 用户播放意图独立于引擎自然结束或故障时发出的状态 */
 let playRequested: boolean | undefined;
 let stoppedByUser = false;
+/** 渲染层发起的暂停命令尚未落盘（含淡出窗口）时的并发计数，避免迟到的 playing 状态反写意图 */
+let pauseInFlight = 0;
+/** 原生预置自动切歌后尚未真正推进过进度，若此时刷新直链失败应像初次切歌失败一样自动跳过 */
+let adoptedPendingStart = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
@@ -496,6 +501,7 @@ const loadTrack = async (
   const { transitionResult, restart } = options;
   playRequested = autoPlay;
   stoppedByUser = false;
+  adoptedPendingStart = false;
   activeSourceProvider = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
@@ -535,6 +541,24 @@ const loadTrack = async (
       await skipOnFailure(myToken, autoPlay, loaded.error);
     } else if (loaded.error) {
       handleError(loaded.error);
+      if (
+        autoPlay &&
+        !stoppedByUser &&
+        playRequested !== false &&
+        track.source !== "local" &&
+        (loaded.error === ErrorCode.NETWORK_ERROR || loaded.error === ErrorCode.NETWORK_TIMEOUT)
+      ) {
+        // 切歌当下刚好撞上瞬时断网或加载超时：提示一次错误并挂起退避与联网自动续播，恢复联网后自动起播
+        scheduleNetworkRecoveryRetry(
+          track,
+          options.startPosition ?? 0,
+          loaded.error,
+          undefined,
+          Boolean(restart),
+          undefined,
+          true,
+        );
+      }
     }
   } finally {
     if (myToken === trackToken) status.trackLoading = false;
@@ -730,6 +754,7 @@ const scheduleNetworkRecoveryRetry = (
   brokenDiskSource: ResolvedTrackSource["provider"] | undefined,
   restart: boolean,
   fallbackSourceUrl?: string,
+  alreadyNotified = false,
 ): void => {
   clearNetworkRecoveryRetry();
   const session: NetworkRecoverySession = {
@@ -742,7 +767,7 @@ const scheduleNetworkRecoveryRetry = (
     attempt: 0,
     inFlight: false,
     retryOnOnline: false,
-    notified: false,
+    notified: alreadyNotified,
   };
   networkRecovery = session;
   session.timer = setTimeout(() => {
@@ -773,6 +798,7 @@ export const confirmPlaybackProgress = (position: number, previousPosition: numb
   if (position > previousPosition) {
     consecutiveFailures = 0;
     explainedError = undefined;
+    if (position > 500) adoptedPendingStart = false;
   }
   if (
     sourceRecovery?.token === trackToken &&
@@ -780,6 +806,21 @@ export const confirmPlaybackProgress = (position: number, previousPosition: numb
     position > sourceRecovery.position
   ) {
     sourceRecovery = null;
+  }
+};
+
+/**
+ * 将引擎侧主动进入播放态同步回用户播放意图
+ *
+ * 通知栏、锁屏控件、蓝牙耳机键会直接调用原生 `ExoPlayer.play()` 绕过渲染层 `play()`；
+ * 若不把 `playRequested` 同步回 true，后续曲尾结束会被拒播、源错误刷新也会误用 `autoPlay: false`
+ * @param state - 引擎推送的最新播放状态
+ */
+export const syncPlaybackIntent = (state: PlayerState): void => {
+  if (state === "playing") {
+    if (pauseInFlight > 0) return;
+    playRequested = true;
+    stoppedByUser = false;
   }
 };
 
@@ -861,6 +902,23 @@ export const recoverFromSourceFailure = async (
       const fallbackUrl =
         failure.httpStatus === undefined && status.currentSource ? status.currentSource : undefined;
       scheduleNetworkRecoveryRetry(track, position, error, brokenDiskSource, restart, fallbackUrl);
+      return false;
+    }
+    if (
+      adoptedPendingStart &&
+      position <= 1000 &&
+      failure.generation !== undefined &&
+      wasPlaying &&
+      status.repeatMode !== "one" &&
+      !restart &&
+      !stoppedByUser &&
+      playRequested !== false &&
+      useMediaStore().track?.id === track.id &&
+      isSkippableError(error)
+    ) {
+      // 原生预置自动切到新歌后尚未真正出声就失效，且重取直链依然失败：按初次切歌失败跳过到再下一首
+      adoptedPendingStart = false;
+      await skipOnFailure(trackToken, true, error);
     }
     return false;
   }
@@ -953,17 +1011,23 @@ export const pause = async (): Promise<void> => {
   clearNetworkRecoveryRetry();
   const intent = playRequested;
   playRequested = false;
+  adoptedPendingStart = false;
   const revision = ++intentRevision;
   const token = trackToken;
   const status = useStatusStore();
   const prev = status.state;
   status.state = "paused";
   playback.setPlaying(false);
-  const result = await window.api.player.pause();
-  if (!result.success && token === trackToken && revision === intentRevision) {
-    playRequested = intent;
-    status.state = prev;
-    playback.setPlaying(prev === "playing");
+  pauseInFlight += 1;
+  try {
+    const result = await window.api.player.pause();
+    if (!result.success && token === trackToken && revision === intentRevision) {
+      playRequested = intent;
+      status.state = prev;
+      playback.setPlaying(prev === "playing");
+    }
+  } finally {
+    pauseInFlight = Math.max(0, pauseInFlight - 1);
   }
 };
 
@@ -980,6 +1044,7 @@ export const stop = async (): Promise<void> => {
   clearNetworkRecoveryRetry();
   playRequested = false;
   stoppedByUser = true;
+  adoptedPendingStart = false;
   activeSourceProvider = undefined;
   const token = invalidatePlaybackOperation();
   invalidateNextTrackPreload();
@@ -1587,6 +1652,8 @@ export const adoptNativeAdvance = async (mediaId: string, repeat = false): Promi
   activeSourceProvider = undefined;
   stoppedByUser = false;
   playRequested = true;
+  adoptedPendingStart = true;
+  status.currentSource = null;
   status.playIndex = index;
   status.trackLoading = false;
   status.state = "playing";

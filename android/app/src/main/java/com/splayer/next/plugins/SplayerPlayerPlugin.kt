@@ -177,6 +177,29 @@ internal const val FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS = 6_000L
 /** 流媒体网络重试最少次数，吸收 Wi-Fi 与蜂窝切换时的短暂抖动 */
 private const val MEDIA_LOAD_MIN_RETRY_COUNT = 5
 
+/** 预置下一首的最小重试次数：预置直链可能已提前解析数分钟，快速失败交由渲染层刷新新链更稳妥 */
+private const val PREARM_LOAD_MIN_RETRY_COUNT = 2
+
+/**
+ * 判断原生预置切歌后是否已触发起播缓冲看门狗超时
+ * @param expectedToken - 切歌时登记的曲目令牌
+ * @param currentToken - 当前曲目令牌
+ * @param playWhenReady - 播放器是否仍处于起播意图
+ * @param playbackState - 当前 Media3 播放状态
+ * @returns 需要强制终止卡死缓冲并抛错交由渲染层刷源时返回 true
+ */
+internal fun shouldTriggerTransitionWatchdog(
+    expectedToken: String,
+    currentToken: String,
+    playWhenReady: Boolean,
+    playbackState: Int,
+): Boolean =
+    expectedToken.isNotEmpty() &&
+        expectedToken == currentToken &&
+        playWhenReady &&
+        playbackState != Player.STATE_READY &&
+        playbackState != Player.STATE_ENDED
+
 /**
  * 未观察到对方发声时，需要连续静默多久才触发兜底续播
  * @param permanentLoss - 是否收到过永久丢失
@@ -270,6 +293,9 @@ class SplayerPlaybackService : MediaSessionService() {
 
         /** 载入超时，超过后按失败返回，避免渲染层一直等待 */
         private const val PREPARE_TIMEOUT_MS = 15_000L
+
+        /** 预置切歌后的起播缓冲看门狗时长，避免过期/卡死预置链在 0:00 无限无声缓冲 */
+        private const val TRANSITION_PREPARE_TIMEOUT_MS = 12_000L
 
         /** 系统网络恢复后等待渲染层先刷源的宽限时间，超时未接管则由原生兜底重连 */
         private const val NATIVE_NETWORK_RECOVER_DELAY_MS = 1_500L
@@ -406,6 +432,12 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 载入超时任务，就绪、失败或重新载入时必须取消，避免旧任务误杀新曲加载 */
     private var prepareTimeoutTask: Runnable? = null
+
+    /** 原生预置切歌后的起播看门狗，防止预置源卡死在 BUFFERING 导致切歌后无声 */
+    private var transitionWatchdogTask: Runnable? = null
+
+    /** 最近一次原生自动切歌尚未真正出声的曲目令牌，用于在切歌后迟到的 BUFFERING 时补挂看门狗 */
+    private var pendingTransitionToken: String = ""
 
     /** 最近一次未恢复的播放错误，供 WebView 后台冻结回前台后经快照补发恢复 */
     private var lastErrorMessage: String? = null
@@ -1374,6 +1406,7 @@ class SplayerPlaybackService : MediaSessionService() {
             RendererKeepAlive.update(playbackState != Player.STATE_IDLE, state)
             when (playbackState) {
                 Player.STATE_READY -> {
+                    cancelTransitionWatchdog()
                     clearLastError()
                     resolvePrepared()
                     emitStateChanged()
@@ -1382,6 +1415,7 @@ class SplayerPlaybackService : MediaSessionService() {
                 }
 
                 Player.STATE_ENDED -> {
+                    cancelTransitionWatchdog()
                     emitStateChanged()
                     val payload = JSObject()
                     payload.put("token", currentToken)
@@ -1391,7 +1425,19 @@ class SplayerPlaybackService : MediaSessionService() {
                     SplayerPlayerBridge.emit("ended", payload)
                 }
 
-                Player.STATE_IDLE, Player.STATE_BUFFERING -> emitStateChanged()
+                Player.STATE_IDLE, Player.STATE_BUFFERING -> {
+                    if (
+                        playbackState == Player.STATE_BUFFERING &&
+                        pendingTransitionToken.isNotEmpty() &&
+                        pendingTransitionToken == currentToken &&
+                        transitionWatchdogTask == null &&
+                        player?.playWhenReady == true &&
+                        (player?.currentPosition ?: 0L) <= 1_000L
+                    ) {
+                        armTransitionWatchdog(currentToken)
+                    }
+                    emitStateChanged()
+                }
             }
             // 播放/暂停图标取自通知重建时的会话状态，这里补一次重建，避免图标停在上一档
             refreshNotification()
@@ -1430,6 +1476,7 @@ class SplayerPlaybackService : MediaSessionService() {
                         acquireFocusForPlayback()
                     }
                 } else {
+                    cancelTransitionWatchdog()
                     mainHandler.removeCallbacks(networkRecoverTask)
                     clearFocusObservationState()
                     player?.volume = targetVolume()
@@ -1452,6 +1499,7 @@ class SplayerPlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            cancelTransitionWatchdog()
             val failed = onPrepareFailed
             clearPrepared()
             val message = describeError(error)
@@ -1832,6 +1880,7 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.removeCallbacks(positionTask)
         mainHandler.removeCallbacks(notificationKeepAliveTask)
         mainHandler.removeCallbacks(networkRecoverTask)
+        cancelTransitionWatchdog()
         if (networkCallbackRegistered) {
             networkCallbackRegistered = false
             runCatching {
@@ -1886,6 +1935,7 @@ class SplayerPlaybackService : MediaSessionService() {
         onPrepared = onReady
         onPrepareFailed = onFailed
         // 换曲前还在跑的淡入淡出与旧中断观察必须作废，否则收尾回调会把新曲的音量改掉
+        cancelTransitionWatchdog()
         mainHandler.removeCallbacks(networkRecoverTask)
         clearFocusObservationState()
         fadeInPending = false
@@ -2023,6 +2073,7 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 停止播放并清空媒体项，事件里的 token 随之失效 */
     fun stop() {
         val exo = player ?: return
+        cancelTransitionWatchdog()
         mainHandler.removeCallbacks(networkRecoverTask)
         failPrepared("播放已停止")
         clearLastError()
@@ -2161,7 +2212,7 @@ class SplayerPlaybackService : MediaSessionService() {
             .setMediaMetadata(withDurationFallback(item.metadata, baseMetadata.durationMs))
             .build()
         return ProgressiveMediaSource.Factory(dataSource)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(MEDIA_LOAD_MIN_RETRY_COUNT))
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PREARM_LOAD_MIN_RETRY_COUNT))
             .createMediaSource(mediaItem)
     }
 
@@ -2665,10 +2716,13 @@ class SplayerPlaybackService : MediaSessionService() {
             "advance reason=$reason mediaId=${mediaItem.mediaId} index=${exo.currentMediaItemIndex}/${exo.mediaItemCount} armed=$armedMediaIds",
         )
         Log.i("SplayerSkip", "skip via transition mediaId=${mediaItem.mediaId}")
-        // 曲目已经换了，上一首还在跑的淡入淡出与旧错误记录必须作废
+        // 曲目已经换了，上一首还在跑的淡入淡出、看门狗与旧错误记录必须作废
+        cancelTransitionWatchdog()
         clearLastError()
         fadeInPending = false
         cancelFade()
+        // cancelFade 在未启动动画时直接返回，若上一首停留在 fadeInPending=true 的静音态需补回用户音量
+        exo.volume = targetVolume()
         // 窗口循环回到队首时 Media3 报的是 REPEAT，但曲目已经换了，按重播上报会让渲染层把进度归零
         val wrapped = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             mediaItem.mediaId != lastPlayedMediaId
@@ -2699,7 +2753,68 @@ class SplayerPlaybackService : MediaSessionService() {
         session?.setMediaButtonPreferences(buildMediaButtons(liked = false))
         emitStateChanged()
         mainHandler.removeCallbacks(positionTask)
-        if (exo.isPlaying) mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
+        if (exo.playWhenReady) {
+            // 无论 ExoPlayer 先切状态还是先触发切歌回调，只要起播期卡在 BUFFERING 都纳入看门狗
+            pendingTransitionToken = mediaItem.mediaId
+            if (exo.playbackState != Player.STATE_READY) {
+                armTransitionWatchdog(mediaItem.mediaId)
+            }
+        }
+        if (exo.isPlaying) {
+            mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * 为原生预置切歌挂起起播缓冲看门狗
+     *
+     * 预置源不走 `prepare()`，若直链提前解析数分钟后过期或 CDN 卡死，Media3 会在 0:00 长时间
+     * 停在 BUFFERING 且不报错；超时后主动停流并上报 timeout，交由渲染层重新解析直链起播
+     * @param expectedToken - 本次切歌进入的新曲目令牌
+     */
+    private fun armTransitionWatchdog(expectedToken: String) {
+        cancelTransitionWatchdog()
+        if (expectedToken.isEmpty()) return
+        val task = Runnable {
+            transitionWatchdogTask = null
+            val exo = player ?: return@Runnable
+            if (!shouldTriggerTransitionWatchdog(
+                    expectedToken = expectedToken,
+                    currentToken = currentToken,
+                    playWhenReady = exo.playWhenReady,
+                    playbackState = exo.playbackState,
+                )
+            ) {
+                return@Runnable
+            }
+            val position = max(0L, exo.currentPosition)
+            val message = "预置切歌缓冲超时 (timeout)"
+            lastErrorMessage = message
+            lastErrorHttpStatus = null
+            lastErrorPositionMs = position
+            lastErrorToken = currentToken
+            Log.w(TAG_SERVICE, "预置切歌缓冲超时 token=$currentToken pos=${position}ms state=${exo.playbackState}")
+            ProcessGuard.note(
+                this@SplayerPlaybackService,
+                "预置切歌缓冲超时 token=$currentToken pos=${position}ms state=${exo.playbackState}",
+            )
+            exo.stop()
+            val payload = JSObject()
+            payload.put("message", message)
+            payload.put("token", currentToken)
+            payload.put("position", position)
+            SplayerPlayerBridge.emit("error", payload)
+            emitStateChanged()
+        }
+        transitionWatchdogTask = task
+        mainHandler.postDelayed(task, TRANSITION_PREPARE_TIMEOUT_MS)
+    }
+
+    /** 取消预置切歌起播看门狗 */
+    private fun cancelTransitionWatchdog() {
+        transitionWatchdogTask?.let { mainHandler.removeCallbacks(it) }
+        transitionWatchdogTask = null
+        pendingTransitionToken = ""
     }
 
     /** 就绪后把时长与格式回给渲染层 */
