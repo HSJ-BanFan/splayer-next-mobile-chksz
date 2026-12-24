@@ -19,8 +19,17 @@ import { resolveStreamingPlaybackSource } from "./streaming";
 /** 本地文件窗口上限，地址不会过期，可以多预置几首 */
 const LOCAL_WINDOW_SIZE = 10;
 
-/** 在线源窗口上限，鉴权地址会过期，只预置到渲染层能被唤醒补窗为止 */
-const REMOTE_WINDOW_SIZE = 2;
+/**
+ * 在线源窗口上限
+ *
+ * Android WebView 退到后台后可能长时间挂起 JS 回调（实测未被 OEM 冻结也会停止补窗），
+ * 原先 2 首仅够约 6-7 分钟；扩大到 6 首（约 18-24 分钟）并配合滚动补窗与原生看门狗，
+ * 避免后台连播两首后因窗口耗尽直接停播
+ */
+const REMOTE_WINDOW_SIZE = 6;
+
+/** 在线窗口剩余后续曲目少于该值时触发滚动补窗，防止退后台前窗口已见底 */
+const REMOTE_REFILL_THRESHOLD = 3;
 
 /** 已预置的窗口曲目标识，顺序与原生队列一致 */
 let armedIds: string[] = [];
@@ -179,10 +188,18 @@ export const armNativeNextItem = async (): Promise<void> => {
   }
   const signature = items.map((track) => track.id).join("|");
   if (signature === armedIds.join("|") && loop === armedLoop) return;
-  // 已预置的窗口还留有后续曲目时不重设原生队列，曲尾频繁重设会打断前台服务
+  // 已预置窗口仍足够覆盖后台连播且队列尾未变化时不重复解析，避免切歌时频繁请求直链
   const upcomingId = items[0]?.id;
   const tailIndex = upcomingId ? armedTrackIds.indexOf(upcomingId) : -1;
-  if (loop === armedLoop && tailIndex >= 0 && armedTrackIds.length - tailIndex - 1 >= 1) return;
+  const remaining = tailIndex >= 0 ? armedTrackIds.length - tailIndex - 1 : -1;
+  const ringAlreadyArmed =
+    loop && armedLoop && tailIndex >= 0 && armedTrackIds.length === items.length;
+  const canSkipRefill =
+    ringAlreadyArmed ||
+    (loop === armedLoop &&
+      tailIndex >= 0 &&
+      (remaining >= REMOTE_REFILL_THRESHOLD || armedTrackIds.length - tailIndex >= items.length));
+  if (canSkipRefill) return;
 
   const token = ++armToken;
   const window: NativeNextItemOptions[] = [];
