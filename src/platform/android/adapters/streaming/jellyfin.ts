@@ -220,8 +220,8 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyfinItem): Track => {
     : (item.Artists ?? []).map((name) => ({ name, serverId: config.id }));
   const rawTitle = item.Name ?? "";
   const explicitFromTitle = isExplicitLabel(rawTitle);
-  const coverId = item.ImageTags?.Primary ? item.Id : item.AlbumId;
-  const coverTag = item.ImageTags?.Primary ?? item.AlbumPrimaryImageTag;
+  const ownCoverTag = item.ImageTags?.Primary;
+  const albumCoverTag = item.AlbumPrimaryImageTag;
   return {
     id: `${config.id}:${item.Id}`,
     source: "streaming",
@@ -238,6 +238,8 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyfinItem): Track => {
           serverId: config.id,
           artist: item.AlbumArtist,
           year: item.ProductionYear,
+          cover: streamingCoverUrl(config.id, item.AlbumId, 300, albumCoverTag),
+          coverOriginal: streamingCoverUrl(config.id, item.AlbumId, 1500, albumCoverTag),
         }
       : undefined,
     disc: item.ParentIndexNumber && item.ParentIndexNumber > 0 ? item.ParentIndexNumber : undefined,
@@ -245,8 +247,13 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyfinItem): Track => {
     year: item.ProductionYear && item.ProductionYear > 0 ? item.ProductionYear : undefined,
     genre: item.Genres?.length ? item.Genres.join(" / ") : undefined,
     duration: Math.round((item.RunTimeTicks ?? 0) / 10_000),
-    cover: streamingCoverUrl(config.id, coverId, 300, coverTag),
-    coverOriginal: streamingCoverUrl(config.id, coverId, 1500, coverTag),
+    cover: streamingCoverUrl(config.id, ownCoverTag ? item.Id : undefined, 300, ownCoverTag),
+    coverOriginal: streamingCoverUrl(
+      config.id,
+      ownCoverTag ? item.Id : undefined,
+      1500,
+      ownCoverTag,
+    ),
     fileSize: source?.Size,
     explicit: isExplicit(item) || explicitFromTitle ? true : undefined,
     quality: {
@@ -271,6 +278,7 @@ const toAlbum = (config: StreamingRuntimeConfig, item: JellyfinItem): Album => (
   name: item.Name ?? "",
   artist: item.AlbumArtist,
   cover: streamingCoverUrl(config.id, item.Id, 300, item.ImageTags?.Primary),
+  coverOriginal: streamingCoverUrl(config.id, item.Id, 1500, item.ImageTags?.Primary),
   trackCount: item.ChildCount,
   year: item.ProductionYear,
 });

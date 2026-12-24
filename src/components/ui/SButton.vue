@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vRipple } from "@/directives/ripple";
+import { compactButtonKey } from "./buttonDensity";
 
 export interface SButtonProps {
   /** 按钮类型 */
@@ -38,6 +39,9 @@ const isDisabled = computed(() => props.disabled || props.loading);
 
 const enableRipple = computed(() => props.ripple && !props.disabled && !props.loading);
 
+// 仅 Android 设置页注入紧凑密度，其它入口保留原有触控尺寸
+const isCompact = inject(compactButtonKey, false);
+
 /** 预设尺寸名称 */
 type SizePreset = "tiny" | "small" | "medium" | "large";
 
@@ -53,6 +57,18 @@ const normalSizePresets: Record<SizePreset, string> = {
   medium: "px-3.5 h-9 text-sm",
   large: "px-4.5 h-10 text-base",
 };
+const compactCircleSizePresets: Record<SizePreset, string> = {
+  tiny: "w-5.5 h-5.5 text-xs",
+  small: "w-7 h-7 text-sm",
+  medium: "w-8 h-8 text-sm",
+  large: "w-9 h-9 text-base",
+};
+const compactNormalSizePresets: Record<SizePreset, string> = {
+  tiny: "px-1.5 h-5.5 text-xs",
+  small: "px-2.5 h-7 text-sm",
+  medium: "px-3 h-8 text-sm",
+  large: "px-4 h-9 text-base",
+};
 const iconSizePresets: Record<SizePreset, string> = {
   tiny: "size-3.5",
   small: "size-4",
@@ -62,22 +78,35 @@ const iconSizePresets: Record<SizePreset, string> = {
 
 const isNumericSize = computed(() => typeof props.size === "number");
 
+/** 紧凑模式下自定义尺寸不超过常规按钮高度，避免设置项内出现突出的高按钮 */
+const effectiveNumericSize = computed(() =>
+  isNumericSize.value
+    ? isCompact
+      ? Math.min(props.size as number, 32)
+      : (props.size as number)
+    : undefined,
+);
+
 const sizeClass = computed(() => {
   if (isNumericSize.value || props.size === "auto") return undefined;
   const preset = props.size as SizePreset;
+  if (isCompact) {
+    return props.circle ? compactCircleSizePresets[preset] : compactNormalSizePresets[preset];
+  }
   return props.circle ? circleSizePresets[preset] : normalSizePresets[preset];
 });
 
 /** 数值 size 时的内联样式 */
 const numericSizeStyle = computed(() => {
   if (!isNumericSize.value) return undefined;
-  const px = `${props.size}px`;
+  const size = effectiveNumericSize.value as number;
+  const px = `${size}px`;
   return props.circle
     ? { width: px, height: px }
     : {
         height: px,
-        paddingLeft: `${(props.size as number) * 0.35}px`,
-        paddingRight: `${(props.size as number) * 0.35}px`,
+        paddingLeft: `${size * (isCompact ? 0.375 : 0.35)}px`,
+        paddingRight: `${size * (isCompact ? 0.375 : 0.35)}px`,
       };
 });
 
@@ -93,7 +122,7 @@ const numericIconStyle = computed(() => {
     return { width: px, height: px };
   }
   if (!isNumericSize.value) return undefined;
-  const iconPx = `${Math.round((props.size as number) * 0.5)}px`;
+  const iconPx = `${Math.round((effectiveNumericSize.value as number) * 0.5)}px`;
   return { width: iconPx, height: iconPx };
 });
 
@@ -209,8 +238,9 @@ const variantClass = computed(() => {
   <button
     v-ripple="enableRipple"
     :disabled="isDisabled"
-    class="s-button inline-flex items-center gap-1.5 font-sans select-none outline-none cursor-pointer transition-[color,background-color,border-color,opacity] duration-200 disabled:cursor-not-allowed disabled:op-50"
+    class="s-button inline-flex items-center font-sans select-none outline-none cursor-pointer transition-[color,background-color,border-color,opacity] duration-200 disabled:cursor-not-allowed disabled:op-50"
     :class="[
+      isCompact ? 'gap-1' : 'gap-1.5',
       block && 'w-full',
       strong && 'font-semibold',
       size === 'auto' && !circle ? 'justify-start' : 'justify-center',

@@ -221,6 +221,7 @@ const toAlbum = (config: StreamingRuntimeConfig, album: SubsonicAlbum): Album =>
   name: album.name,
   artist: album.displayArtist ?? album.artist,
   cover: streamingCoverUrl(config.id, album.coverArt, 300),
+  coverOriginal: streamingCoverUrl(config.id, album.coverArt, 1500),
   trackCount: album.songCount,
   year: album.year,
 });

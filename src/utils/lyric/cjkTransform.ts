@@ -6,6 +6,7 @@ import type { LyricLine } from "lyric-kit";
 
 import type { CjkTransformMode } from "@shared/types/opencc";
 import { transformLyricText } from "lyric-kit";
+import { can } from "@/platform/capabilities";
 
 /**
  * 对歌词行数组应用 OpenCC 简繁转换
@@ -21,7 +22,7 @@ export const applyLyricCjkTransform = async (
     return lines;
   }
 
-  if (typeof window === "undefined" || !window.api?.opencc?.convertBatch) {
+  if (!can("opencc") || typeof window === "undefined" || !window.api?.opencc?.convertBatch) {
     return lines;
   }
 

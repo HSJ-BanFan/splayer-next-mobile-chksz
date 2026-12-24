@@ -46,6 +46,16 @@ const emit = defineEmits<{
 
 const { zIndex, onOpenChange } = usePopupZIndex();
 
+/** 菜单展开状态 */
+const open = ref(false);
+
+watch(open, onOpenChange, { immediate: true });
+
+/** 关闭菜单，遮罩与面板空白点击共用 */
+const closeMenu = (): void => {
+  open.value = false;
+};
+
 /** 显示的项 */
 const visibleItems = computed(() =>
   props.items
@@ -85,12 +95,23 @@ const menuItemClass = computed(() =>
 </script>
 
 <template>
-  <DropdownMenuRoot @update:open="onOpenChange">
+  <DropdownMenuRoot v-model:open="open">
     <DropdownMenuTrigger as="div" class="inline-flex">
       <slot name="trigger" />
     </DropdownMenuTrigger>
 
     <DropdownMenuPortal>
+      <!-- 透明命中遮罩留在 click 之后才卸载，避免同一次触摸的抬起事件落到下层 -->
+      <div
+        v-if="open"
+        data-dropdown-menu-overlay
+        aria-hidden="true"
+        class="fixed inset-0 pointer-events-auto touch-none"
+        :style="{ zIndex }"
+        @pointerdown.stop
+        @mousedown.prevent.stop
+        @click="closeMenu"
+      />
       <DropdownMenuContent
         :side="side"
         :align="align"
@@ -99,6 +120,7 @@ const menuItemClass = computed(() =>
         :collision-padding="12"
         :style="{ zIndex }"
         :class="contentClass"
+        @click.self="closeMenu"
       >
         <template v-for="(item, index) in visibleItems" :key="item.key">
           <SDivider v-if="item.separator && index > 0" class="mx-1.5 my-0.5" :cover="cover" />
@@ -116,6 +138,7 @@ const menuItemClass = computed(() =>
                 :collision-padding="12"
                 :style="{ zIndex }"
                 :class="[contentClass, 'max-h-60 overflow-y-auto']"
+                @click.self="closeMenu"
               >
                 <template v-for="(child, childIndex) in item.children" :key="child.key">
                   <SDivider

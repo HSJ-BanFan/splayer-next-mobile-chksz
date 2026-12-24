@@ -7,7 +7,7 @@
 
 import type { CommentTab, MusicCommentQuery } from "@shared/types/comment";
 
-/** Android 端只移植了网易云的内置源，插件源还没有可用的 musicComment 通道 */
+/** 网易云内置评论源标识 */
 export const NETEASE_COMMENT_SOURCE_ID = "builtin:netease";
 
 /** 缺省分页条数 */

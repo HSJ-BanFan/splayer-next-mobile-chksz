@@ -4,8 +4,11 @@ import { storePlugin } from "../../plugins/store";
 
 /** 封面缓存目录，位于应用缓存根目录下，由原生插件创建 */
 const COVER_DIR = "streaming-covers";
-/** 内存缓存上限，超出后淘汰最久未使用的条目并删除对应文件 */
-const MAX_COVER_CACHE = 200;
+/**
+ * 内存缓存上限，需容纳启动快照同时补齐的歌曲、专辑、歌单与歌手封面
+ * 补齐会连续写入多个列表，上限低于同时存活的地址数会立即删掉刚返回的本地文件
+ */
+const MAX_COVER_CACHE = 2048;
 /** 单次返回最多补齐的封面数量，避免大媒体库一次性下载过多图片 */
 const MAX_COVERS_PER_VIEW = 300;
 /** 并发下载数，避免同时打开过多连接 */
@@ -35,6 +38,12 @@ interface CachedCover {
 const coverCache = new Map<string, CachedCover>();
 /** 正在下载的封面，同一地址只下载一次 */
 const pendingCovers = new Map<string, Promise<string | undefined>>();
+/** 磁盘上现存封面文件，按调用顺序维护，重启后以文件时间为初始顺序 */
+const knownCoverPaths = new Map<string, true>();
+/** 封面缓存目录的绝对路径，首次访问时解析 */
+let coverCacheRoot = "";
+/** 封面目录扫描成功后复用，失败时清空以允许下次调用重试 */
+let coverDiskReady: Promise<void> | null = null;
 
 /**
  * 生成封面占位地址
@@ -91,19 +100,88 @@ const coverFileName = (source: string): string => {
 };
 
 /**
- * 按上限淘汰最久未使用的封面
+ * 删除一张封面及其内存索引
+ * @param path - 封面文件的绝对路径
+ */
+const removeCoverPath = (path: string): void => {
+  knownCoverPaths.delete(path);
+  for (const [source, entry] of coverCache) {
+    if (entry.path === path) {
+      coverCache.delete(source);
+      break;
+    }
+  }
+  void storePlugin.remove({ path }).catch((error: unknown) => {
+    console.warn(`[android] 封面缓存删除失败 ${path}`, error);
+  });
+};
+
+/**
+ * 按上限淘汰最久未使用的封面，内存与磁盘使用同一顺序
  */
 const pruneCovers = (): void => {
   while (coverCache.size > MAX_COVER_CACHE) {
     const oldest = coverCache.keys().next();
-    if (oldest.done) return;
+    if (oldest.done) break;
     const entry = coverCache.get(oldest.value);
     coverCache.delete(oldest.value);
-    if (entry)
-      void storePlugin.remove({ path: entry.path }).catch((error: unknown) => {
-        console.warn(`[android] 封面缓存删除失败 ${entry.path}`, error);
-      });
+    if (entry) removeCoverPath(entry.path);
   }
+  while (knownCoverPaths.size > MAX_COVER_CACHE) {
+    const oldest = knownCoverPaths.keys().next();
+    if (oldest.done) break;
+    removeCoverPath(oldest.value);
+  }
+};
+
+/**
+ * 扫描缓存目录并登记磁盘上的封面，启动后立即收敛历史遗留文件
+ */
+const initializeCoverDisk = (): Promise<void> => {
+  if (coverDiskReady) return coverDiskReady;
+  // 延后执行，确保失败分支清空 coverDiskReady 时不会被外层随后写回
+  coverDiskReady = Promise.resolve().then(async () => {
+    try {
+      const paths = await storePlugin.getPaths();
+      coverCacheRoot = `${paths.cache.replace(/[/\\]+$/, "")}/${COVER_DIR}`;
+      const { entries } = await storePlugin.list({ path: coverCacheRoot });
+      const files = entries
+        .filter((entry) => !entry.isDirectory)
+        .sort((left, right) => left.modifiedAt - right.modifiedAt);
+      for (const entry of files) knownCoverPaths.set(entry.path, true);
+      pruneCovers();
+    } catch (error) {
+      console.warn("[android] 封面缓存目录初始化失败", error);
+      coverDiskReady = null;
+    }
+  });
+  return coverDiskReady;
+};
+
+/**
+ * 把命中的封面移到内存与磁盘顺序的末尾
+ * @param source - 封面占位地址
+ * @param entry - 已缓存封面
+ */
+const touchCover = (source: string, entry: CachedCover): void => {
+  coverCache.delete(source);
+  coverCache.set(source, entry);
+  knownCoverPaths.delete(entry.path);
+  knownCoverPaths.set(entry.path, true);
+};
+
+/**
+ * 查找上次启动时留下的同源封面
+ * @param source - 封面占位地址
+ * @returns 可复用的缓存项，不存在时为 undefined
+ */
+const reuseDiskCover = (source: string): CachedCover | undefined => {
+  if (!coverCacheRoot) return undefined;
+  const path = `${coverCacheRoot}/${coverFileName(source)}.jpg`;
+  if (!knownCoverPaths.has(path)) return undefined;
+  const entry: CachedCover = { path, url: Capacitor.convertFileSrc(path) };
+  touchCover(source, entry);
+  return entry;
 };
 
 /**
@@ -124,7 +202,7 @@ const downloadCover = async (
     });
     if (!savedPath) return undefined;
     const entry: CachedCover = { path: savedPath, url: Capacitor.convertFileSrc(savedPath) };
-    coverCache.set(source, entry);
+    touchCover(source, entry);
     pruneCovers();
     return entry.url;
   } catch (error) {
@@ -147,13 +225,17 @@ export const resolveStreamingCover = (
 ): Promise<string | undefined> => {
   const cached = coverCache.get(source);
   if (cached) {
-    coverCache.delete(source);
-    coverCache.set(source, cached);
+    touchCover(source, cached);
     return Promise.resolve(cached.url);
   }
   const pending = pendingCovers.get(source);
   if (pending) return pending;
-  const task = downloadCover(source, loadRemoteUrl).finally(() => {
+  const task = (async () => {
+    await initializeCoverDisk();
+    const diskCache = reuseDiskCover(source);
+    if (diskCache) return diskCache.url;
+    return downloadCover(source, loadRemoteUrl);
+  })().finally(() => {
     pendingCovers.delete(source);
   });
   pendingCovers.set(source, task);
@@ -170,7 +252,13 @@ export const resolveStreamingCover = (
  * @param budget - 本次最多补齐的条目数
  * @returns 补齐封面后的条目
  */
-export const hydrateStreamingCovers = async <T extends { cover?: string; coverOriginal?: string }>(
+export const hydrateStreamingCovers = async <
+  T extends {
+    cover?: string;
+    coverOriginal?: string;
+    album?: { cover?: string; coverOriginal?: string };
+  },
+>(
   items: T[],
   resolveRemote: (source: string) => Promise<string | undefined>,
   budget = MAX_COVERS_PER_VIEW,
@@ -182,16 +270,27 @@ export const hydrateStreamingCovers = async <T extends { cover?: string; coverOr
     await Promise.all(
       chunk.map(async (item, offset) => {
         const index = start + offset;
-        if (!item.cover || used >= budget) {
-          hydrated[index] = { ...item, cover: undefined, coverOriginal: undefined };
-          return;
+        /** 在预算内解析一张封面，失败时清掉不可加载的协议地址 */
+        const hydrateFields = async (fields: {
+          cover?: string;
+          coverOriginal?: string;
+        }): Promise<{ cover?: string; coverOriginal?: string }> => {
+          if (!fields.cover || used >= budget)
+            return { cover: undefined, coverOriginal: undefined };
+          used += 1;
+          const local = await resolveRemote(fields.cover);
+          // 大图沿用同一张 300px 缩略图，避免为整页列表额外下载原图
+          return local
+            ? { cover: local, coverOriginal: local }
+            : { cover: undefined, coverOriginal: undefined };
+        };
+        const own = await hydrateFields(item);
+        const next = { ...item, ...own } as T;
+        if (item.album) {
+          // 歌曲自身封面缺失或下载失败时，列表仍可用独立的专辑封面回退
+          next.album = { ...item.album, ...(await hydrateFields(item.album)) };
         }
-        used += 1;
-        const local = await resolveRemote(item.cover);
-        // 大图沿用同一张 300px 缩略图，避免为整页列表额外下载原图
-        hydrated[index] = local
-          ? { ...item, cover: local, coverOriginal: local }
-          : { ...item, cover: undefined, coverOriginal: undefined };
+        hydrated[index] = next;
       }),
     );
   }

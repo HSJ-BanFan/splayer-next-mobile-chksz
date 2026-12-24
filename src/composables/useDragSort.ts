@@ -16,9 +16,30 @@ export interface DragSortOptions {
   longPressDelay?: number;
 }
 
+/** 拖拽输入来源，触控笔走 Pointer Events，鼠标与手指沿用各自事件 */
+type DragInputKind = "mouse" | "touch" | "pen";
+/** 参与拖拽计算的输入事件 */
+type DragInputEvent = MouseEvent | TouchEvent | PointerEvent;
+
+/** 阻止触控笔抬起后 WebView 补发的兼容鼠标事件重复触发拖拽 */
+const PEN_COMPAT_MOUSE_WINDOW = 600;
+/** 长按等待期间允许的指针抖动距离 */
+const MOVE_THRESHOLD = 5;
+
+/**
+ * 判断事件属于哪种输入来源
+ * @param event - 鼠标、触摸或指针事件
+ * @returns 输入来源
+ */
+const getInputKind = (event: DragInputEvent): DragInputKind => {
+  if (event.type.startsWith("pointer")) return "pen";
+  if ("touches" in event) return "touch";
+  return "mouse";
+};
+
 /**
  * 列表拖拽排序 composable，配合 SVirtualList 使用
- * 支持手柄触发和长按触发两种模式，拖拽时自动滚动
+ * 支持手柄触发和长按触发两种模式，拖拽时自动滚动，只渲染行内插入指示而不产生悬浮副本
  */
 export const useDragSort = (options: DragSortOptions) => {
   const {
@@ -43,74 +64,115 @@ export const useDragSort = (options: DragSortOptions) => {
   let pendingLabelText = "";
   let pointerStartX = 0;
   let pointerStartY = 0;
-  const MOVE_THRESHOLD = 5;
+  let safetyListenersBound = false;
+  let lastPenDownAt = 0;
 
-  /** 从鼠标或触摸事件中提取坐标 */
-  const getPointerPos = (event: MouseEvent | TouchEvent) => {
+  /**
+   * 从鼠标、触摸或触控笔事件中提取坐标
+   * @param event - 当前输入事件
+   * @returns 视口坐标
+   */
+  const getPointerPos = (event: DragInputEvent) => {
     if ("touches" in event && event.touches.length > 0) {
       return { x: event.touches[0].clientX, y: event.touches[0].clientY };
     }
     return { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY };
   };
 
-  /** 激活拖拽，绑定移动和释放监听 */
-  const activateDrag = (event: MouseEvent | TouchEvent, index: number, labelText: string) => {
-    if (event.cancelable) event.preventDefault();
-    isDragging.value = true;
-    draggedIndex.value = index;
-    targetIndex.value = index;
-    dragLabelData.value = { name: labelText };
-    const wrapper = virtualListRef.value?.wrapperRef;
-    if (wrapper) listRect = wrapper.getBoundingClientRect();
-    updateDragLabelPosition(event);
-    window.addEventListener("mousemove", handleDragMove);
-    window.addEventListener("touchmove", handleDragMove, { passive: false });
-    window.addEventListener("mouseup", handleDragEnd);
-    window.addEventListener("touchend", handleDragEnd);
-  };
-
-  /** 处理拖拽移动，更新标签位置并计算目标索引 */
-  const handleDragMove = (event: MouseEvent | TouchEvent) => {
-    if (!isDragging.value) return;
-    if (event.cancelable) event.preventDefault();
-    updateDragLabelPosition(event);
-    const wrapper = virtualListRef.value?.wrapperRef;
-    if (wrapper) listRect = wrapper.getBoundingClientRect();
-    if (!listRect) return;
-    const { y: clientY } = getPointerPos(event);
-    handleAutoScroll(clientY, listRect);
-    calculateTargetIndex(clientY);
-  };
-
-  /** 处理拖拽释放，触发排序回调 */
-  const handleDragEnd = () => {
-    if (draggedIndex.value !== targetIndex.value && targetIndex.value !== -1) {
-      onReorder(draggedIndex.value, targetIndex.value);
+  /** 停止自动滚动 */
+  const stopAutoScroll = () => {
+    if (autoScrollRafId !== null) {
+      cancelAnimationFrame(autoScrollRafId);
+      autoScrollRafId = null;
     }
-    cleanupDragState();
   };
 
-  /** 重置所有拖拽状态并移除事件监听 */
-  const cleanupDragState = () => {
-    stopAutoScroll();
-    cancelLongPress();
-    isDragging.value = false;
-    draggedIndex.value = -1;
-    targetIndex.value = -1;
-    dropIndicator.index = -1;
-    dropIndicator.position = "none";
-    dragLabelData.value = null;
-    window.removeEventListener("mousemove", handleDragMove);
-    window.removeEventListener("touchmove", handleDragMove);
-    window.removeEventListener("mouseup", handleDragEnd);
-    window.removeEventListener("touchend", handleDragEnd);
+  /** 取消长按计时器 */
+  const cancelLongPress = () => {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  /** 移除长按等待阶段的移动与释放监听 */
+  const removePendingListeners = () => {
     window.removeEventListener("mousemove", handleLongPressMove);
-    window.removeEventListener("touchmove", handleLongPressMove);
     window.removeEventListener("mouseup", handleLongPressCancel);
+    window.removeEventListener("touchmove", handleLongPressMove);
     window.removeEventListener("touchend", handleLongPressCancel);
+    window.removeEventListener("touchcancel", handleLongPressCancel);
+    window.removeEventListener("pointermove", handleLongPressMove);
+    window.removeEventListener("pointerup", handleLongPressCancel);
+    window.removeEventListener("pointercancel", handleLongPressCancel);
   };
 
-  /** 根据指针 Y 坐标计算放置目标索引和指示线位置 */
+  /** 取消尚未成形的长按手势 */
+  const cancelPendingGesture = () => {
+    cancelLongPress();
+    removePendingListeners();
+  };
+
+  /** 移除三种输入方式在拖拽期间的移动与释放监听 */
+  const removeDragListeners = () => {
+    window.removeEventListener("mousemove", handleDragMove);
+    window.removeEventListener("mouseup", handleDragEnd);
+    window.removeEventListener("touchmove", handleDragMove);
+    window.removeEventListener("touchend", handleDragEnd);
+    window.removeEventListener("touchcancel", handleDragCancel);
+    window.removeEventListener("pointermove", handleDragMove);
+    window.removeEventListener("pointerup", handleDragEnd);
+    window.removeEventListener("pointercancel", handleDragCancel);
+  };
+
+  /** 解绑失焦、离屏与 Esc 保护监听 */
+  const unbindSafetyListeners = () => {
+    if (!safetyListenersBound) return;
+    safetyListenersBound = false;
+    window.removeEventListener("blur", handleSafetyInterrupt);
+    window.removeEventListener("pagehide", handleSafetyInterrupt);
+    window.removeEventListener("keydown", handleSafetyKeyDown);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  };
+
+  /** 绑定失焦、离屏与 Esc 保护监听，确保异常场景也能结束拖拽 */
+  const bindSafetyListeners = () => {
+    if (safetyListenersBound) return;
+    safetyListenersBound = true;
+    window.addEventListener("blur", handleSafetyInterrupt);
+    window.addEventListener("pagehide", handleSafetyInterrupt);
+    window.addEventListener("keydown", handleSafetyKeyDown);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  };
+
+  /** 窗口失焦或页面隐藏时中断当前手势 */
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "hidden") handleSafetyInterrupt();
+  };
+
+  /**
+   * 按下 Esc 时中断当前手势
+   * @param event - 键盘事件
+   */
+  const handleSafetyKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") handleSafetyInterrupt();
+  };
+
+  /** 安全中断：拖拽中放弃重排，长按等待中则撤销计时器 */
+  const handleSafetyInterrupt = () => {
+    if (isDragging.value) {
+      cleanupDragState();
+      return;
+    }
+    cancelPendingGesture();
+    unbindSafetyListeners();
+  };
+
+  /**
+   * 根据指针 Y 坐标计算放置目标索引和行内指示线位置
+   * @param clientY - 指针相对视口的纵坐标
+   * @param overrideScrollTop - 自动滚动推算出的滚动位置
+   */
   const calculateTargetIndex = (clientY: number, overrideScrollTop?: number) => {
     if (!listRect || !virtualListRef.value) return;
     const currentScrollTop = overrideScrollTop ?? virtualListRef.value.getScrollTop();
@@ -136,27 +198,20 @@ export const useDragSort = (options: DragSortOptions) => {
     targetIndex.value = Math.max(0, Math.min(insertIndex, maxGap - 1));
   };
 
-  /** 更新拖拽标签跟随指针位置 */
-  const updateDragLabelPosition = (event: MouseEvent | TouchEvent) => {
+  /**
+   * 更新拖拽指针位置，供自动滚动命中计算复用
+   * @param event - 当前输入事件
+   */
+  const updateDragLabelPosition = (event: DragInputEvent) => {
     const { x, y } = getPointerPos(event);
     dragLabelPosition.left = x;
     dragLabelPosition.top = y;
   };
 
-  /** 检测指针是否靠近列表边缘，触发或停止自动滚动 */
-  const handleAutoScroll = (clientY: number, rect: DOMRect) => {
-    const edgeThreshold = 40;
-    const scrollSpeed = 12;
-    if (clientY < rect.top + edgeThreshold) {
-      startAutoScroll(-scrollSpeed);
-    } else if (clientY > rect.bottom - edgeThreshold) {
-      startAutoScroll(scrollSpeed);
-    } else {
-      stopAutoScroll();
-    }
-  };
-
-  /** 启动 RAF 驱动的自动滚动循环 */
+  /**
+   * 启动 RAF 驱动的自动滚动循环
+   * @param amount - 每帧滚动增量，负值向上
+   */
   const startAutoScroll = (amount: number) => {
     if (autoScrollRafId !== null) return;
     let expectedScroll = virtualListRef.value?.getScrollTop() || 0;
@@ -176,45 +231,166 @@ export const useDragSort = (options: DragSortOptions) => {
     autoScrollRafId = requestAnimationFrame(scrollStep);
   };
 
-  /** 停止自动滚动 */
-  const stopAutoScroll = () => {
-    if (autoScrollRafId !== null) {
-      cancelAnimationFrame(autoScrollRafId);
-      autoScrollRafId = null;
+  /**
+   * 检测指针是否靠近列表边缘，触发或停止自动滚动
+   * @param clientY - 指针相对视口的纵坐标
+   * @param rect - 列表容器当前矩形
+   */
+  const handleAutoScroll = (clientY: number, rect: DOMRect) => {
+    const edgeThreshold = 40;
+    const scrollSpeed = 12;
+    if (clientY < rect.top + edgeThreshold) {
+      startAutoScroll(-scrollSpeed);
+    } else if (clientY > rect.bottom - edgeThreshold) {
+      startAutoScroll(scrollSpeed);
+    } else {
+      stopAutoScroll();
     }
   };
 
-  /** 取消长按计时器 */
-  const cancelLongPress = () => {
-    if (longPressTimer !== null) {
-      clearTimeout(longPressTimer);
-      longPressTimer = null;
+  /**
+   * 处理拖拽移动，更新指针位置并计算目标索引
+   * @param event - 移动事件
+   */
+  const handleDragMove = (event: DragInputEvent) => {
+    if (!isDragging.value) return;
+    // 触摸与触控笔移动时阻止页面跟着滚动，列表滚动交给自动滚动逻辑
+    if (event.cancelable) event.preventDefault();
+    updateDragLabelPosition(event);
+    const wrapper = virtualListRef.value?.wrapperRef;
+    if (wrapper) listRect = wrapper.getBoundingClientRect();
+    if (!listRect) return;
+    const { y: clientY } = getPointerPos(event);
+    handleAutoScroll(clientY, listRect);
+    calculateTargetIndex(clientY);
+  };
+
+  /** 处理拖拽释放，触发排序回调并清理状态 */
+  const handleDragEnd = () => {
+    if (!isDragging.value) return;
+    const fromIndex = draggedIndex.value;
+    const toIndex = targetIndex.value;
+    try {
+      if (fromIndex !== toIndex && toIndex !== -1) onReorder(fromIndex, toIndex);
+    } finally {
+      cleanupDragState();
     }
   };
 
-  /** 长按等待期间检测手指移动，超过阈值则取消 */
-  const handleLongPressMove = (event: MouseEvent | TouchEvent) => {
+  /** 输入被系统取消或组件失活时放弃本次拖拽，不提交重排 */
+  const handleDragCancel = () => {
+    cleanupDragState();
+  };
+
+  /** 重置所有拖拽状态并移除事件监听 */
+  const cleanupDragState = () => {
+    stopAutoScroll();
+    cancelPendingGesture();
+    unbindSafetyListeners();
+    isDragging.value = false;
+    draggedIndex.value = -1;
+    targetIndex.value = -1;
+    dropIndicator.index = -1;
+    dropIndicator.position = "none";
+    dragLabelData.value = null;
+    removeDragListeners();
+    listRect = null;
+  };
+
+  /**
+   * 绑定当前输入方式对应的移动与释放监听
+   * @param inputKind - 本次手势的输入来源
+   */
+  const bindDragListeners = (inputKind: DragInputKind) => {
+    if (inputKind === "mouse") {
+      window.addEventListener("mousemove", handleDragMove);
+      window.addEventListener("mouseup", handleDragEnd);
+    } else if (inputKind === "touch") {
+      window.addEventListener("touchmove", handleDragMove, { passive: false });
+      window.addEventListener("touchend", handleDragEnd);
+      window.addEventListener("touchcancel", handleDragCancel);
+    } else {
+      window.addEventListener("pointermove", handleDragMove);
+      window.addEventListener("pointerup", handleDragEnd);
+      window.addEventListener("pointercancel", handleDragCancel);
+    }
+  };
+
+  /**
+   * 绑定长按等待阶段的移动与释放监听
+   * @param inputKind - 本次手势的输入来源
+   */
+  const bindPendingListeners = (inputKind: DragInputKind) => {
+    if (inputKind === "mouse") {
+      window.addEventListener("mousemove", handleLongPressMove);
+      window.addEventListener("mouseup", handleLongPressCancel);
+    } else if (inputKind === "touch") {
+      window.addEventListener("touchmove", handleLongPressMove, { passive: false });
+      window.addEventListener("touchend", handleLongPressCancel);
+      window.addEventListener("touchcancel", handleLongPressCancel);
+    } else {
+      window.addEventListener("pointermove", handleLongPressMove);
+      window.addEventListener("pointerup", handleLongPressCancel);
+      window.addEventListener("pointercancel", handleLongPressCancel);
+    }
+  };
+
+  /**
+   * 长按等待期间检测指针移动，超过阈值则视为滚动或点击
+   * @param event - 移动事件
+   */
+  const handleLongPressMove = (event: DragInputEvent) => {
     const { x, y } = getPointerPos(event);
     if (Math.sqrt((x - pointerStartX) ** 2 + (y - pointerStartY) ** 2) > MOVE_THRESHOLD) {
-      cancelLongPress();
-      window.removeEventListener("mousemove", handleLongPressMove);
-      window.removeEventListener("touchmove", handleLongPressMove);
-      window.removeEventListener("mouseup", handleLongPressCancel);
-      window.removeEventListener("touchend", handleLongPressCancel);
+      cancelPendingGesture();
+      unbindSafetyListeners();
     }
   };
 
   /** 长按等待期间释放指针，取消长按 */
   const handleLongPressCancel = () => {
-    cancelLongPress();
-    window.removeEventListener("mousemove", handleLongPressMove);
-    window.removeEventListener("touchmove", handleLongPressMove);
-    window.removeEventListener("mouseup", handleLongPressCancel);
-    window.removeEventListener("touchend", handleLongPressCancel);
+    cancelPendingGesture();
+    unbindSafetyListeners();
   };
 
-  /** 统一入口：handle 模式立即激活，longpress 模式延迟激活 */
-  const handlePointerDown = (event: MouseEvent | TouchEvent, index: number, labelText: string) => {
+  /**
+   * 激活拖拽，记录初始索引并绑定当前输入方式的监听
+   * @param event - 触发拖拽的输入事件
+   * @param index - 被拖拽项的索引
+   * @param labelText - 被拖拽项的标签文本，保留给兼容字段 dragLabelData
+   */
+  const activateDrag = (event: DragInputEvent, index: number, labelText: string) => {
+    if (event.cancelable) event.preventDefault();
+    isDragging.value = true;
+    draggedIndex.value = index;
+    targetIndex.value = index;
+    dragLabelData.value = { name: labelText };
+    const wrapper = virtualListRef.value?.wrapperRef;
+    if (wrapper) listRect = wrapper.getBoundingClientRect();
+    updateDragLabelPosition(event);
+    bindSafetyListeners();
+    bindDragListeners(getInputKind(event));
+  };
+
+  /**
+   * 统一入口：handle 模式立即激活，longpress 模式延迟激活
+   * @param event - pointerdown、mousedown 或 touchstart 事件
+   * @param index - 被按下的列表项索引
+   * @param labelText - 标签文本
+   */
+  const handlePointerDown = (event: DragInputEvent, index: number, labelText: string) => {
+    if (isDragging.value) return;
+    if (event.type === "pointerdown") {
+      // 鼠标与手指已有对应监听，Pointer Events 只接管触控笔，避免同一次按压激活两次
+      if ((event as PointerEvent).pointerType !== "pen") return;
+    } else if (event.type === "mousedown") {
+      if ((event as MouseEvent).button !== 0) return;
+      // 个别 WebView 在触控笔按压后仍补发兼容鼠标事件，短时间内忽略
+      if (Date.now() - lastPenDownAt < PEN_COMPAT_MOUSE_WINDOW) return;
+    }
+    const inputKind = getInputKind(event);
+    if (inputKind === "pen") lastPenDownAt = Date.now();
+    bindSafetyListeners();
     if (triggerMode === "handle") {
       activateDrag(event, index, labelText);
       return;
@@ -225,22 +401,22 @@ export const useDragSort = (options: DragSortOptions) => {
     pendingIndex = index;
     pendingLabelText = labelText;
     cancelLongPress();
+    removePendingListeners();
     longPressTimer = setTimeout(() => {
       longPressTimer = null;
       navigator.vibrate?.(50);
+      removePendingListeners();
+      if (isDragging.value) return;
       activateDrag(event, pendingIndex, pendingLabelText);
-      window.removeEventListener("mousemove", handleLongPressMove);
-      window.removeEventListener("touchmove", handleLongPressMove);
-      window.removeEventListener("mouseup", handleLongPressCancel);
-      window.removeEventListener("touchend", handleLongPressCancel);
     }, longPressDelay);
-    window.addEventListener("mousemove", handleLongPressMove);
-    window.addEventListener("touchmove", handleLongPressMove, { passive: false });
-    window.addEventListener("mouseup", handleLongPressCancel);
-    window.addEventListener("touchend", handleLongPressCancel);
+    bindPendingListeners(inputKind);
   };
 
   onUnmounted(() => {
+    cleanupDragState();
+  });
+
+  onDeactivated(() => {
     cleanupDragState();
   });
 
@@ -248,7 +424,9 @@ export const useDragSort = (options: DragSortOptions) => {
     isDragging,
     draggedIndex,
     dropIndicator,
+    /** 兼容字段：当前拖拽项标签，队列列表改为行内指示后不再渲染悬浮标签 */
     dragLabelData,
+    /** 兼容字段：最近一次指针位置 */
     dragLabelPosition,
     handlePointerDown,
     cleanupDragState,

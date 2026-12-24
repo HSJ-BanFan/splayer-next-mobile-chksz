@@ -41,8 +41,20 @@ interface SongCacheIndex {
   entries: Record<string, SongCacheEntry>;
 }
 
-/** 已请求取消的 cacheKey，请求返回后即清理 */
-const cancelled = new Set<string>();
+/** 单次缓存请求的令牌与共享结果 */
+interface CacheRequest {
+  /** 请求序号，用于隔离取消后的新旧任务与落盘文件名 */
+  token: number;
+  /** 本次请求是否已被取消 */
+  cancelled: boolean;
+  /** 供并发调用复用的结果 */
+  promise: Promise<string | null>;
+}
+
+/** 进行中的缓存请求，同一 cacheKey 只保留一个任务 */
+const requests = new Map<string, CacheRequest>();
+/** 递增的请求序号 */
+let requestSeq = 0;
 
 /**
  * 判断值是否为当前版本的缓存索引
@@ -161,35 +173,38 @@ const lookup = async (cacheKey: string): Promise<string | null> => {
 };
 
 /**
- * 拉取并落盘歌曲
- *
- * 第三方地址必须经原生 HTTP 插件，落盘后由 `convertFileSrc` 换成本地可播放地址
+ * 执行单次缓存拉取
  * @param cacheKey - 渲染层给出的缓存键
- * @param _source - 曲目来源，仅用于未来按来源分目录
  * @param streamUrl - 音频地址
+ * @param request - 本次请求的令牌
  * @returns 可播放地址，失败或取消时为 null
  */
-const fetchToCache = async (
+const runFetch = async (
   cacheKey: string,
-  _source: TrackSource,
   streamUrl: string,
+  request: CacheRequest,
 ): Promise<string | null> => {
-  const cached = await lookup(cacheKey);
-  if (cached) return cached;
-  cancelled.delete(cacheKey);
   try {
+    if (request.cancelled) return null;
+    const cached = await lookup(cacheKey);
+    if (request.cancelled) return null;
+    if (cached) return cached;
     let url = streamUrl;
     let headers: Record<string, string> | undefined;
     // 流媒体占位地址必须先换成带鉴权的真实地址，原生 HTTP 插件不认识 streaming:// 协议
     if (streamUrl.startsWith("streaming://")) {
       const resolved = await resolveStreamingPlaybackSource(streamUrl);
+      if (request.cancelled) return null;
       url = resolved.url;
       if (Object.keys(resolved.headers).length > 0) headers = resolved.headers;
     }
     const response = await httpPlugin.request({
       url,
       ...(headers ? { headers } : {}),
-      saveTo: { filename: `song-${hashKey(cacheKey)}`, suffix: audioSuffix(url) },
+      saveTo: {
+        filename: `song-${hashKey(cacheKey)}-${request.token}`,
+        suffix: audioSuffix(url),
+      },
     });
     const savedPath = response.savedPath;
     if (!savedPath) return null;
@@ -204,15 +219,15 @@ const fetchToCache = async (
       contentType.includes("json") ||
       contentType.includes("xml") ||
       contentType.includes("html");
-    if (response.status < 200 || response.status >= 300 || isErrorPayload) {
-      await removePath(savedPath);
-      return null;
-    }
-    if (cancelled.has(cacheKey)) {
+    if (request.cancelled || response.status < 200 || response.status >= 300 || isErrorPayload) {
       await removePath(savedPath);
       return null;
     }
     const index = await readIndex();
+    if (request.cancelled) {
+      await removePath(savedPath);
+      return null;
+    }
     index.entries[cacheKey] = {
       path: savedPath,
       size: Math.max(0, response.savedBytes ?? 0),
@@ -222,21 +237,51 @@ const fetchToCache = async (
     writeIndex(index);
     return Capacitor.convertFileSrc(savedPath);
   } catch (error) {
-    console.warn("[android] 缓存歌曲失败", error);
+    if (!request.cancelled) console.warn("[android] 缓存歌曲失败", error);
     return null;
-  } finally {
-    cancelled.delete(cacheKey);
   }
+};
+
+/**
+ * 拉取并落盘歌曲
+ *
+ * 第三方地址必须经原生 HTTP 插件，落盘后由 `convertFileSrc` 换成本地可播放地址；
+ * 同一 cacheKey 的并发调用共享同一个请求
+ * @param cacheKey - 渲染层给出的缓存键
+ * @param _source - 曲目来源，仅用于未来按来源分目录
+ * @param streamUrl - 音频地址
+ * @returns 可播放地址，失败或取消时为 null
+ */
+const fetchToCache = async (
+  cacheKey: string,
+  _source: TrackSource,
+  streamUrl: string,
+): Promise<string | null> => {
+  const existing = requests.get(cacheKey);
+  if (existing) return existing.promise;
+  const request: CacheRequest = {
+    token: ++requestSeq,
+    cancelled: false,
+    promise: Promise.resolve(null),
+  };
+  requests.set(cacheKey, request);
+  request.promise = runFetch(cacheKey, streamUrl, request).finally(() => {
+    if (requests.get(cacheKey) === request) requests.delete(cacheKey);
+  });
+  return request.promise;
 };
 
 /**
  * 请求取消某次缓存拉取
  *
- * 原生请求无法中断，这里只做标记，响应返回后丢弃已落盘的文件
+ * 原生请求无法中断，这里只标记当前请求，响应返回后丢弃本次落盘的文件
  * @param cacheKey - 渲染层给出的缓存键
  */
 const cancelFetch = async (cacheKey: string): Promise<void> => {
-  cancelled.add(cacheKey);
+  const request = requests.get(cacheKey);
+  if (!request) return;
+  request.cancelled = true;
+  requests.delete(cacheKey);
 };
 
 /**

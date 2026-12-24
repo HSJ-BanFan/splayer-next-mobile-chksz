@@ -1,23 +1,46 @@
 /**
  * Android 评论适配器
  *
- * Android 端没有主进程，评论由渲染层直连网易云 eapi 通道；插件宿主目前只注册了 musicSearch
- * 处理器，没有 musicComment，所以只登记网易云内置源，QQ 音乐与酷狗的评论能力尚未移植
+ * 按曲目所属平台筛选内置源与插件实时声明的评论源，不再把 QQ 音乐、酷狗等平台的曲目转搜网易云
  */
 
 import type {
   CommentSource,
   CommentsApi,
+  MusicCommentPage,
   MusicCommentQuery,
   MusicCommentResponse,
 } from "@shared/types/comment";
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import type { Track } from "@shared/types/player";
+import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import i18n from "@/i18n";
 import { fetchNeteaseComments } from "./netease";
 import { NETEASE_COMMENT_SOURCE_ID, planCommentQuery } from "./query";
 
-/** 可用的评论源 */
-const SOURCES: CommentSource[] = [
+/** 插件评论宿主桥接，插件通道尚未迁移时不提供任何来源 */
+export interface CommentPluginBridge {
+  /** 实时列出已启用插件的可执行评论源 */
+  getPluginCommentSources?: () => CommentSource[];
+  /** 交给插件执行器抓取评论分页 */
+  fetchPluginComments?: (
+    query: MusicCommentQuery,
+    source: CommentSource,
+  ) => Promise<MusicCommentPage>;
+  /** 解析曲目所属评论平台 */
+  resolveCommentPlatform?: (track: Track) => Platform | null;
+}
+
+/** 插件音源标识到评论平台的别名 */
+const SOURCE_PLATFORM_ALIASES: Readonly<Record<Platform, readonly string[]>> = {
+  netease: ["netease", "wy", "163"],
+  qqmusic: ["qqmusic", "qq", "tx"],
+  kugou: ["kugou", "kg"],
+  kuwo: ["kuwo", "kw"],
+  migu: ["migu", "mg"],
+};
+
+/** 网易云内置源，其它平台仅在存在可真实执行的插件源时提供评论 */
+const BUILTIN_SOURCES: readonly CommentSource[] = [
   {
     id: NETEASE_COMMENT_SOURCE_ID,
     name: PLATFORM_SHORT_NAME.netease,
@@ -27,16 +50,55 @@ const SOURCES: CommentSource[] = [
 ];
 
 /**
+ * 推导曲目所属评论平台
+ * @param track - 当前曲目
+ * @returns 平台标识，未知来源时为 null
+ */
+const resolveTrackPlatform = (track: Track): Platform | null => {
+  const direct = ALL_PLATFORMS.find((platform) => platform === track.source);
+  if (direct) return direct;
+  if (track.source !== "plugin") return null;
+  const pluginSource = String(track.plugin?.source ?? "").toLowerCase();
+  return (
+    ALL_PLATFORMS.find((platform) => SOURCE_PLATFORM_ALIASES[platform].includes(pluginSource)) ??
+    null
+  );
+};
+
+/**
+ * 实时列出当前可用的评论源
+ * @param bridge - 可选的插件评论宿主桥接
+ * @returns 内置源与已启用插件的可执行评论源
+ */
+export const listCommentSources = (bridge: CommentPluginBridge = {}): CommentSource[] => [
+  ...BUILTIN_SOURCES,
+  ...(bridge.getPluginCommentSources?.() ?? []),
+];
+
+/**
  * 创建评论适配器
+ * @param bridge - 可选的插件评论宿主桥接
  * @returns 评论 API
  */
-export const createCommentsApi = (): CommentsApi => ({
-  sources: async () => SOURCES,
+export const createCommentsApi = (bridge: CommentPluginBridge = {}): CommentsApi => ({
+  sources: async () => listCommentSources(bridge),
   get: async (query: MusicCommentQuery): Promise<MusicCommentResponse> => {
-    if (query.sourceId !== NETEASE_COMMENT_SOURCE_ID) {
+    const source = listCommentSources(bridge).find((item) => item.id === query.sourceId);
+    if (!source) return { ok: false, error: i18n.global.t("comments.unsupported") };
+    const trackPlatform = (bridge.resolveCommentPlatform ?? resolveTrackPlatform)(query.track);
+    if (trackPlatform && source.platform !== trackPlatform) {
       return { ok: false, error: i18n.global.t("comments.unsupported") };
     }
     try {
+      if (source.kind === "plugin") {
+        if (!bridge.fetchPluginComments) {
+          return { ok: false, error: i18n.global.t("comments.unsupported") };
+        }
+        return { ok: true, data: await bridge.fetchPluginComments(query, source) };
+      }
+      if (source.id !== NETEASE_COMMENT_SOURCE_ID) {
+        return { ok: false, error: i18n.global.t("comments.unsupported") };
+      }
       return { ok: true, data: await fetchNeteaseComments(query.track, planCommentQuery(query)) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
