@@ -11,6 +11,7 @@
 
 import type { Track } from "@shared/types/player";
 import type { PlayEventInput } from "@shared/types/stats";
+import { trackIdentity } from "@/utils/track/identity";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 
@@ -29,9 +30,15 @@ interface Session {
 
 let session: Session | null = null;
 let installed = false;
+let stopTrackWatch: (() => void) | null = null;
+let stopStateWatch: (() => void) | null = null;
 
-/** 曲目身份标识 */
-const trackKey = (track: Track): string => `${track.source}:${track.id}`;
+/**
+ * 曲目身份标识，跨源、账号修订与 CUE 分轨不能记到同一会话
+ * @param track - 当前曲目
+ * @returns 可比较的稳定身份
+ */
+const trackKey = (track: Track): string => trackIdentity(track);
 
 /** 把进行中的 playing 区间结清进 listenedMs */
 const settle = (): void => {
@@ -56,6 +63,9 @@ const finalize = (): void => {
   window.api.stats.recordPlay({ track, startedAt, listenedMs });
 };
 
+/** 退出前结算最后一首，卸载时按同一引用移除监听 */
+const flushOnUnload = (): void => finalize();
+
 /**
  * 读取进行中会话的当前进度，不改变会话状态
  *
@@ -75,15 +85,23 @@ export const peekLivePlay = (): PlayEventInput | null => {
 /**
  * 歌曲自然播完时调用
  * @param restart - 单曲循环:结算后立即为同一首开新会话,使每圈各成一行
+ * @param stoppedByTimer - 定时关闭拦下本轮重播:为待恢复的同曲建立暂停会话,恢复播放后再开始计时
  */
-export const onTrackEnded = (restart: boolean): void => {
+export const onTrackEnded = (restart: boolean, stoppedByTimer = false): void => {
   finalize();
+  if (stoppedByTimer) {
+    const track = useMediaStore().track;
+    if (track) begin(track, false);
+    return;
+  }
   if (!restart) return;
   const track = useMediaStore().track;
   if (track) begin(track, true);
 };
 
-/** 安装播放统计累加器 */
+/**
+ * 安装播放统计累加器
+ */
 export const installPlayStats = (): void => {
   if (installed) return;
   installed = true;
@@ -91,7 +109,7 @@ export const installPlayStats = (): void => {
   const status = useStatusStore();
 
   // 曲目身份变化:结算旧会话,为新曲开会话
-  watch(
+  stopTrackWatch = watch(
     () => (media.track ? trackKey(media.track) : null),
     () => {
       finalize();
@@ -100,7 +118,7 @@ export const installPlayStats = (): void => {
   );
 
   // 播放态变化:在同一会话内累计 / 暂停计时
-  watch(
+  stopStateWatch = watch(
     () => status.state,
     (state) => {
       if (!session) return;
@@ -113,5 +131,20 @@ export const installPlayStats = (): void => {
   );
 
   // 退出前刷出最后一首
-  window.addEventListener("beforeunload", finalize);
+  window.addEventListener("beforeunload", flushOnUnload);
+};
+
+/** 卸载播放统计累加器，移除监听并结算当前会话 */
+export const disposePlayStats = (): void => {
+  if (!installed) {
+    finalize();
+    return;
+  }
+  installed = false;
+  stopTrackWatch?.();
+  stopTrackWatch = null;
+  stopStateWatch?.();
+  stopStateWatch = null;
+  window.removeEventListener("beforeunload", flushOnUnload);
+  finalize();
 };

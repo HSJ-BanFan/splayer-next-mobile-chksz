@@ -1,9 +1,18 @@
 import { onScopeDispose, watch } from "vue";
-import type { Track } from "@shared/types/player";
 import { detectPlatform } from "@/platform/detect";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import {
+  getNotificationItemKey,
+  getNotificationItemTrackId,
+  onNotificationItemKeyChanged,
+} from "@/platform/android/adapters/playback";
+import {
+  getArmedLyricWindow,
+  subscribeArmedLyricWindow,
+  type ArmedLyricItem,
+} from "@/platform/android/adapters/nativeNextItem";
 import {
   buildNotificationLyricMarks,
   getLyricPreferenceKey,
@@ -19,31 +28,6 @@ interface TimelinePayload {
   offsetMs: number;
   asTitle: boolean;
   showTranslation: boolean;
-}
-
-/** 预置窗口里的一项曲目及其歌词归属键 */
-interface ArmedLyricItem {
-  lyricKey: string;
-  trackId: string;
-  track: Track;
-}
-
-/** 原生播放适配器提供的歌词归属桥接，Wave 2 合入前可能缺省 */
-interface PlaybackLyricBridge {
-  getNotificationItemKey?: () => string;
-  getNotificationItemTrackId?: () => string;
-  onNotificationItemKeyChanged?: (listener: () => void) => () => void;
-}
-
-/** 原生预置窗口提供的歌词窗口桥接，Wave 2 合入前可能缺省 */
-interface NativeNextItemLyricBridge {
-  getArmedLyricWindow?: () => ArmedLyricItem[];
-  subscribeArmedLyricWindow?: (listener: (items: readonly ArmedLyricItem[]) => void) => () => void;
-}
-
-/** 原生播放器的时间轴下发接口，Wave 2B 合入前可能缺省 */
-interface PlayerNotificationBridge {
-  setNotificationLyricTimeline?: (payload: TimelinePayload) => Promise<unknown>;
 }
 
 /**
@@ -62,8 +46,6 @@ export const useNotificationLyric = (): void => {
   const systemSettings = settings.system.system as typeof settings.system.system & {
     notificationLyricShowTranslation?: boolean;
   };
-  const playbackBridge: PlaybackLyricBridge = {};
-  const nextItemBridge: NativeNextItemLyricBridge = {};
 
   /** 串行下发，避免旧载荷后发先至 */
   let pushChain: Promise<void> = Promise.resolve();
@@ -76,15 +58,6 @@ export const useNotificationLyric = (): void => {
   const sentPrefetch = new Map<string, string>();
   /** 原生是否已接管过歌词；未接管时不为默认关闭的空状态唤醒前台服务 */
   let nativeTimelineOwner = false;
-  let ready = false;
-  let disposed = false;
-
-  /** 取得当前播放项的歌词归属键 */
-  const getItemKey = (): string =>
-    playbackBridge.getNotificationItemKey?.() ?? media.track?.id ?? "";
-
-  /** 取得原生会话当前曲目 id */
-  const getItemTrackId = (): string => playbackBridge.getNotificationItemTrackId?.() ?? "";
 
   /** 取得会影响预取歌词内容的设置快照 */
   const preferenceKey = (): string => getLyricPreferenceKey(settings);
@@ -107,13 +80,10 @@ export const useNotificationLyric = (): void => {
    * @returns 下发完成的 Promise
    */
   const sendTimeline = (payload: TimelinePayload): Promise<void> => {
-    const push = (window.api?.player as unknown as PlayerNotificationBridge | undefined)
-      ?.setNotificationLyricTimeline;
+    const push = window.api.player.setNotificationLyricTimeline;
     if (!push) return pushChain;
     pushChain = pushChain
-      .then(async () => {
-        await push(payload);
-      })
+      .then(() => push(payload))
       .catch((error) => {
         console.warn("[android:notifLyric] 下发歌词时间轴失败", error);
       });
@@ -131,7 +101,7 @@ export const useNotificationLyric = (): void => {
     const offsetMs = status.lyricOffsetMs;
     const enabled = systemSettings.notificationLyricAsTitle === true;
     const showTranslation = enabled && systemSettings.notificationLyricShowTranslation === true;
-    const itemKey = getItemKey();
+    const itemKey = getNotificationItemKey();
     if (!enabled) {
       return { itemKey, lines: [], offsetMs, asTitle: false, showTranslation: false };
     }
@@ -156,11 +126,11 @@ export const useNotificationLyric = (): void => {
    */
   const syncCurrent = (force = false): void => {
     // 原生已切到新曲而渲染层曲目还没对齐时先不下发，避免把旧曲时间轴写到新曲名下
-    const nativeTrackId = getItemTrackId();
+    const nativeTrackId = getNotificationItemTrackId();
     const enabled = systemSettings.notificationLyricAsTitle === true;
     if (enabled && nativeTrackId && media.track?.id && nativeTrackId !== media.track.id) return;
     if (shouldKeepPrefetchedTimeline(enabled, media.lyricLoading, media.parsedLyric.length)) return;
-    if (!getItemKey() && !nativeTimelineOwner) return;
+    if (!getNotificationItemKey() && !nativeTimelineOwner) return;
     const version = lyricArrayVersion();
     const payload = buildCurrentPayload();
     if (!payload.asTitle && !nativeTimelineOwner) return;
@@ -248,7 +218,6 @@ export const useNotificationLyric = (): void => {
    * @param discardCache - 歌词偏好已变化时为 true，旧解析结果不能继续复用
    */
   const refreshPrefetch = (discardCache = false): void => {
-    if (!ready) return;
     windowGeneration += 1;
     sentPrefetch.clear();
     if (discardCache) marksCache.clear();
@@ -271,7 +240,7 @@ export const useNotificationLyric = (): void => {
       () => systemSettings.notificationLyricShowTranslation,
     ],
     () => {
-      if (ready) syncCurrent();
+      syncCurrent();
     },
     { immediate: true },
   );
@@ -294,49 +263,21 @@ export const useNotificationLyric = (): void => {
     refreshPrefetch(true);
   });
 
-  let stopItemKey = (): void => {};
-  let stopWindow = (): void => {};
-
-  /**
-   * 加载原生歌词归属与预置窗口桥接，缺失时保持可选调用
-   */
-  const bindBridges = async (): Promise<void> => {
-    try {
-      const [playback, nextItem] = await Promise.all([
-        import("@/platform/android/adapters/playback"),
-        import("@/platform/android/adapters/nativeNextItem"),
-      ]);
-      if (disposed) return;
-      Object.assign(playbackBridge, playback as PlaybackLyricBridge);
-      Object.assign(nextItemBridge, nextItem as NativeNextItemLyricBridge);
-    } catch (error) {
-      console.warn("[android:notifLyric] 加载原生歌词桥接失败", error);
-    }
-    if (disposed) return;
-    const subscribeItemKey = playbackBridge.onNotificationItemKeyChanged;
-    if (subscribeItemKey) {
-      stopItemKey = subscribeItemKey(() => {
-        syncCurrent(true);
-      });
-    }
-    const subscribeWindow = nextItemBridge.subscribeArmedLyricWindow;
-    if (subscribeWindow) {
-      stopWindow = subscribeWindow((items) => {
-        applyWindow(items);
-      });
-    }
-    ready = true;
+  const stopItemKey = onNotificationItemKeyChanged(() => {
     syncCurrent(true);
-    applyWindow(nextItemBridge.getArmedLyricWindow?.() ?? []);
-  };
+  });
+  const stopWindow = subscribeArmedLyricWindow((items) => {
+    applyWindow(items);
+  });
+  // 订阅时原生窗口可能已经预置完成，先补收当前快照，避免错过唯一一次通知
+  applyWindow(getArmedLyricWindow());
 
   const onVisibilityChange = (): void => {
-    if (disposed || !ready || document.hidden) return;
+    if (document.hidden) return;
     syncCurrent(true);
     refreshPrefetch();
   };
   const onPageShow = (): void => {
-    if (disposed || !ready) return;
     syncCurrent(true);
     refreshPrefetch();
   };
@@ -345,10 +286,7 @@ export const useNotificationLyric = (): void => {
     window.addEventListener("pageshow", onPageShow);
   }
 
-  void bindBridges();
-
   onScopeDispose(() => {
-    disposed = true;
     stopWatch();
     stopPrefetchWatch();
     stopPreferenceWatch();
