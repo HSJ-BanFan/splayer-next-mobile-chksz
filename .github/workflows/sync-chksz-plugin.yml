@@ -1,0 +1,130 @@
+name: Sync Builtin ChKSz Plugin
+
+# 自动同步上游 HSJ-BanFan/splayer-chksz-plugin 的内置脚本与元数据：
+# 1. 上游仓库触发 repository_dispatch（type: sync-chksz-plugin）时实时同步
+# 2. 每日定时检查一次（无需额外 PAT 即可生效）
+# 3. 支持在 Actions 页手动触发并指定 ref（默认 main）
+#
+# 注意：自动创建 PR 需要在仓库 Settings → Actions → General 中开启
+# "Allow GitHub Actions to create and approve pull requests"。
+
+on:
+  repository_dispatch:
+    types: [sync-chksz-plugin]
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Source git ref in HSJ-BanFan/splayer-chksz-plugin (default main)
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-chksz-plugin
+  cancel-in-progress: false
+
+env:
+  CI: true
+
+jobs:
+  sync:
+    name: Sync chksz.splayer-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+
+      - name: Sync built-in plugin artifact and notices
+        id: sync
+        env:
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'HSJ-BanFan/splayer-chksz-plugin' }}
+          SOURCE_REF: ${{ github.event.client_payload.ref || inputs.ref || 'main' }}
+        run: |
+          set -euo pipefail
+          node scripts/sync-builtin-chksz.mjs --repo "$SOURCE_REPO" --ref "$SOURCE_REF"
+
+      - name: Install dependencies
+        if: steps.sync.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify formatting, lint, typecheck, tests and Android bundle
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          SKIP_NATIVE_BUILD: true
+        run: |
+          set -euo pipefail
+          pnpm prettier --check .
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm android:build
+
+      - name: Push sync branch and open PR
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLUGIN_VERSION: ${{ steps.sync.outputs.version }}
+          PLUGIN_SHA1: ${{ steps.sync.outputs.sha1 }}
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo || 'HSJ-BanFan/splayer-chksz-plugin' }}
+          SOURCE_REF: ${{ github.event.client_payload.ref || inputs.ref || 'main' }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/sync-chksz-plugin"
+          TITLE="chore: 同步内置 ChKSz 插件至 v${PLUGIN_VERSION}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add \
+            src/platform/android/builtin-plugins/chksz.splayer-source.js \
+            src/platform/android/builtin-plugins/README.md \
+            licenses/chksz.splayer-source.LICENSE \
+            THIRD_PARTY_NOTICES.md \
+            docs/android/plugins.md
+          git commit -m "$TITLE"
+          git push --force origin "$BRANCH"
+
+          BODY="$(cat <<EOF
+          ## 变更摘要
+
+          自动同步内置 \`chksz.splayer-source\` 音源插件至 **v${PLUGIN_VERSION}**。
+
+          - 上游仓库：\`${SOURCE_REPO}\`
+          - 同步引用：\`${SOURCE_REF}\`
+          - 脚本 SHA-1：\`${PLUGIN_SHA1}\`
+
+          ## 已通过验证
+
+          - \`pnpm prettier --check .\`
+          - \`pnpm lint\`
+          - \`pnpm typecheck\`
+          - \`pnpm test\`
+          - \`pnpm android:build\`
+          EOF
+          )"
+
+          EXISTING_PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
+          fi

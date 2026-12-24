@@ -15,7 +15,7 @@ are preserved.
 
 ## Bundled audio source plugin
 
-The Android app bundles an unmodified build of **chksz.splayer-source** (`v0.10.1`) at
+The Android app bundles an unmodified build of **chksz.splayer-source** (`v0.10.2`) at
 `src/platform/android/builtin-plugins/chksz.splayer-source.js`.
 
 - Project: [splayer-chksz-plugin](https://github.com/HSJ-BanFan/splayer-chksz-plugin)
@@ -23,7 +23,7 @@ The Android app bundles an unmodified build of **chksz.splayer-source** (`v0.10.
 - License: MIT (full text in
   [licenses/chksz.splayer-source.LICENSE](licenses/chksz.splayer-source.LICENSE))
 - SHA-1 of the bundled script:
-  `a228d7620daaffa497ba517eb39a2f462456524b`
+  `d43e3560dbe3921eafccdbe12721b12cf3d0f7cc`
 
 The plugin is a third-party audio source and can be disabled in Settings → Plugins. It is not
 affiliated with SPlayer-Next, ChKSz, NetEase Cloud Music, QQ Music, Kugou Music, Kuwo or Migu.

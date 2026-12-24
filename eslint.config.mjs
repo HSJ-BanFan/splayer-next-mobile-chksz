@@ -74,10 +74,9 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/*.cjs"],
+    files: ["**/*.{cjs,mjs}"],
     rules: {
       "@typescript-eslint/no-require-imports": "off",
-      // CommonJS 鑴氭湰鏃犳硶鏍囨敞杩斿洖绫诲瀷锛岀敱 JSDoc 璇存槑
       "@typescript-eslint/explicit-function-return-type": "off",
     },
   },

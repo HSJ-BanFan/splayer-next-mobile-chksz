@@ -70,7 +70,7 @@ const BUILTIN_PLUGINS: readonly BuiltinPluginSpec[] = [
 ];
 
 /** 内置插件不可卸载时的提示 */
-const BUILTIN_PLUGIN_LOCKED = "内置插件随应用更新，不可卸载，可在插件列表中禁用它";
+const BUILTIN_PLUGIN_LOCKED = "内置插件不可卸载，可在插件列表中禁用它";
 
 /** 清单文件结构 */
 interface StoredRegistry {
@@ -80,6 +80,9 @@ interface StoredRegistry {
 
 /** 已安装插件 */
 const runtimes = new Map<string, PluginRuntime>();
+
+/** 已通过在线更新落盘覆盖的内置插件 id，卸载仍受保护，随包版本追上后自动清理 */
+const persistedBuiltins = new Set<string>();
 
 /** 偏好缓存，键形如 `plugins.<id>.enabled` */
 let prefs: Record<string, string> = {};
@@ -435,7 +438,9 @@ const writeRegistryFile = async (): Promise<void> => {
     version: 1,
     plugins: Object.fromEntries(
       [...runtimes]
-        .filter(([, runtime]) => runtime.manifest.origin !== "builtin")
+        .filter(
+          ([id, runtime]) => runtime.manifest.origin !== "builtin" || persistedBuiltins.has(id),
+        )
         .map(([id, runtime]) => [id, runtime.manifest]),
     ),
   };
@@ -563,16 +568,20 @@ const loadInstalled = async (): Promise<void> => {
       continue;
     }
 
+    const isKnownBuiltin = BUILTIN_PLUGINS.some((spec) => spec.id === id);
+    const origin = manifest.origin === "builtin" && isKnownBuiltin ? "builtin" : "user";
     const merged: PluginManifest = {
       ...script.manifest,
       id,
-      origin: "user",
+      origin,
+      updateUrl: script.manifest.updateUrl ?? manifest.updateUrl,
       installedAt: manifest.installedAt ?? script.manifest.installedAt,
       updatedAt: manifest.updatedAt,
     };
     const runtime = createRuntime(merged, script.source);
     runtime.enabled = prefs[enabledKey(id)] !== "0";
     runtimes.set(id, runtime);
+    if (origin === "builtin") persistedBuiltins.add(id);
   }
   if (pruned) await writeRegistryFile();
 };
@@ -580,10 +589,11 @@ const loadInstalled = async (): Promise<void> => {
 /**
  * 注入随应用内置分发的插件
  *
- * 已安装同 id 的用户版本时保留用户版本；内置版本升级只替换代码与清单，
- * 启用状态、权限、设置与插件存储目录保持不变
+ * 已安装同 id 的用户版本时保留用户版本；在线更新过的内置副本若仍比随包版本更新则继续保留，
+ * 随包版本追上或超过后自动切回随包版本并清理冗余落盘，启用状态、权限、设置与存储均保持不变
  */
 const seedBuiltinPlugins = async (): Promise<void> => {
+  let registryDirty = false;
   for (const spec of BUILTIN_PLUGINS) {
     let script: LoadedScript;
     try {
@@ -595,7 +605,19 @@ const seedBuiltinPlugins = async (): Promise<void> => {
     const existing = runtimes.get(script.manifest.id);
     // 用户自行安装了同 id 插件：以用户版本为准，不被内置版本覆盖
     if (existing && existing.manifest.origin !== "builtin") continue;
-    if (existing && existing.manifest.hash === script.manifest.hash) continue;
+    const isPersistedOverride = Boolean(existing && persistedBuiltins.has(existing.manifest.id));
+    if (existing && isPersistedOverride) {
+      if (isNewerVersion(existing.manifest.version, script.manifest.version)) continue;
+      persistedBuiltins.delete(existing.manifest.id);
+      registryDirty = true;
+      try {
+        await storePlugin.remove({ path: `${await scriptsDir()}/${existing.manifest.fileName}` });
+      } catch (error) {
+        console.warn("[plugins] 旧内置更新脚本删除失败", existing.manifest.fileName, error);
+      }
+    } else if (existing && existing.manifest.hash === script.manifest.hash) {
+      continue;
+    }
 
     const manifest: PluginManifest = {
       ...script.manifest,
@@ -618,6 +640,7 @@ const seedBuiltinPlugins = async (): Promise<void> => {
     }
     runtimes.set(manifest.id, runtime);
   }
+  if (registryDirty) await writeRegistryFile();
 };
 
 /**
@@ -795,6 +818,7 @@ export const installFromSource = async (
 
     const runtime = createRuntime(manifest, script.source);
     runtime.enabled = true;
+    persistedBuiltins.delete(manifest.id);
     runtimes.set(manifest.id, runtime);
     await writeRegistryFile();
     await writePref(enabledKey(manifest.id), "1");
@@ -932,9 +956,6 @@ export const checkPluginUpdate = async (
 ): Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo; error?: string }> => {
   const runtime = runtimes.get(pluginId);
   if (!runtime) return { ok: false, hasUpdate: false };
-  if (runtime.manifest.origin === "builtin") {
-    return { ok: false, hasUpdate: false, plugin: infoOf(runtime), error: BUILTIN_PLUGIN_LOCKED };
-  }
 
   const url = runtime.manifest.updateUrl;
   if (!url) return { ok: false, hasUpdate: false, plugin: infoOf(runtime) };
@@ -977,9 +998,6 @@ export const applyPluginUpdate = async (
 ): Promise<{ ok: boolean; plugin?: PluginInfo; error?: string; fallbackUrl?: string }> => {
   const runtime = runtimes.get(pluginId);
   if (!runtime) return { ok: false, error: "plugin not found" };
-  if (runtime.manifest.origin === "builtin") {
-    return { ok: false, error: BUILTIN_PLUGIN_LOCKED };
-  }
 
   const url = runtime.updateInfo?.updateUrl ?? runtime.manifest.updateUrl;
   if (!url) return { ok: false, error: "plugin has no update url" };
@@ -991,8 +1009,10 @@ export const applyPluginUpdate = async (
       return { ok: false, error: "plugin name changed, please reinstall manually" };
     }
 
+    await ensureDirs();
     const manifest: PluginManifest = {
       ...script.manifest,
+      origin: runtime.manifest.origin ?? "user",
       // 新脚本可能没写 @updateUrl，沿用旧值以便下次还能检查更新
       updateUrl: script.manifest.updateUrl ?? runtime.manifest.updateUrl,
       fileName: runtime.manifest.fileName,
@@ -1001,6 +1021,7 @@ export const applyPluginUpdate = async (
     };
     const scripts = await scriptsDir();
     await storePlugin.writeText({ path: `${scripts}/${manifest.fileName}`, text: script.source });
+    if (manifest.origin === "builtin") persistedBuiltins.add(pluginId);
 
     await stop(runtime);
     runtime.manifest = manifest;
