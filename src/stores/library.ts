@@ -76,6 +76,10 @@ export const useLibraryStore = defineStore("library", () => {
    * 收藏的权威数据在渲染层，原生只留一份待取清单，取走后立即清空
    */
   const mergeNativeLikeChanges = async (): Promise<void> => {
+    if (window.api.player.replayNativeFavoriteChanges) {
+      await window.api.player.replayNativeFavoriteChanges();
+      return;
+    }
     const changes = await window.api.player.drainNativeLikeChanges?.();
     if (!changes) return;
     for (const [trackId, liked] of Object.entries(changes)) setLiked(trackId, liked);

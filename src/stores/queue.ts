@@ -1,5 +1,6 @@
 import localforage from "localforage";
 import type { PlaybackContext, PlaybackQueueItem, Track } from "@shared/types/player";
+import { trackIdentity } from "@/utils/track/identity";
 
 /** 持久化存储实例 */
 const db = localforage.createInstance({ name: "splayer", storeName: "queue" });
@@ -21,8 +22,112 @@ const restoreQueueItem = (value: PersistedQueueItem): PlaybackQueueItem => {
   return { track: value as Track };
 };
 
-const createQueueItem = (track: Track, context?: PlaybackContext): PlaybackQueueItem =>
-  context ? { track, context } : { track };
+/** 只读比较播放上下文，用于区分同曲的不同来源 */
+const contextKey = (context?: PlaybackContext): string =>
+  context
+    ? [context.provider ?? "", context.originId, context.originType, context.originName ?? ""].join(
+        "|",
+      )
+    : "";
+
+/** 队列项内容指纹：曲目身份与播放上下文都一致时两次出现才可互换 */
+const entryKey = (item: PlaybackQueueItem): string =>
+  `${trackIdentity(item.track)}\u0000${contextKey(item.context)}`;
+
+/** 每个队列项对象的唯一 occurrence 标识，随对象重排复用 */
+let nextOccurrenceId = 1;
+const occurrenceIds = new WeakMap<PlaybackQueueItem, number>();
+
+/**
+ * 读取或分配队列项唯一 occurrence 标识
+ * @param item - 队列项
+ * @returns 唯一整数标识
+ */
+const ensureOccurrenceId = (item: PlaybackQueueItem): number => {
+  let id = occurrenceIds.get(item);
+  if (id === undefined) {
+    id = nextOccurrenceId++;
+    occurrenceIds.set(item, id);
+  }
+  return id;
+};
+
+const createQueueItem = (track: Track, context?: PlaybackContext): PlaybackQueueItem => {
+  const item = context ? { track, context } : { track };
+  ensureOccurrenceId(item);
+  return item;
+};
+
+/**
+ * 用新对象替换队列项时沿用原 occurrence 标识
+ * @param next - 新队列项
+ * @param source - 被替换的原队列项
+ * @returns 新队列项
+ */
+const inheritOccurrenceId = (
+  next: PlaybackQueueItem,
+  source: PlaybackQueueItem,
+): PlaybackQueueItem => {
+  const id = occurrenceIds.get(source);
+  if (id !== undefined) occurrenceIds.set(next, id);
+  else ensureOccurrenceId(next);
+  return next;
+};
+
+/**
+ * 对齐当前队列与洗牌备份的 occurrence 标识，恢复后内容相同的重复项按出现顺序配对
+ * @param entries - 当前队列项
+ * @param original - 洗牌备份队列项
+ */
+const alignOccurrences = (
+  entries: readonly PlaybackQueueItem[],
+  original: readonly PlaybackQueueItem[],
+): void => {
+  const used = new Set<number>();
+  for (const item of original) {
+    const id = occurrenceIds.get(item);
+    if (id !== undefined) used.add(id);
+  }
+  const available = new Map<string, number[]>();
+  for (const item of entries) {
+    const id = ensureOccurrenceId(item);
+    if (used.has(id)) continue;
+    const key = entryKey(item);
+    const list = available.get(key);
+    if (list) list.push(id);
+    else available.set(key, [id]);
+  }
+  for (const item of original) {
+    if (occurrenceIds.has(item)) continue;
+    const id = available.get(entryKey(item))?.shift() ?? nextOccurrenceId++;
+    occurrenceIds.set(item, id);
+  }
+};
+
+/**
+ * 在一组队列项中定位与目标项对应的唯一 occurrence
+ * 优先 occurrence 标识，其次内容指纹与曲目身份，最后才退回曲目 ID 兼容旧数据
+ * @param items - 待查找的队列项数组
+ * @param target - 目标队列项
+ * @returns 下标，未找到返回 -1
+ */
+const indexOfOccurrence = (
+  items: readonly PlaybackQueueItem[],
+  target: PlaybackQueueItem,
+): number => {
+  const id = occurrenceIds.get(target);
+  if (id !== undefined) {
+    const byOccurrence = items.findIndex((item) => occurrenceIds.get(item) === id);
+    if (byOccurrence !== -1) return byOccurrence;
+  }
+  const key = entryKey(target);
+  const byEntry = items.findIndex((item) => entryKey(item) === key);
+  if (byEntry !== -1) return byEntry;
+  const identity = trackIdentity(target.track);
+  const byTrack = items.findIndex((item) => trackIdentity(item.track) === identity);
+  if (byTrack !== -1) return byTrack;
+  return items.findIndex((item) => item.track.id === target.track.id);
+};
 
 /** 当前播放队列项 */
 export const queueEntries = shallowRef<PlaybackQueueItem[]>([]);
@@ -97,7 +202,11 @@ export const restorePreviousQueue = async (): Promise<number | null> => {
   if (queueGeneration.value !== generation) return null;
   clearPreviousQueue();
   if (!state) return null;
-  queueEntries.value = state.list.map(restoreQueueItem);
+  queueEntries.value = state.list.map((item) => {
+    const restored = restoreQueueItem(item);
+    ensureOccurrenceId(restored);
+    return restored;
+  });
   originalQueue.value = null;
   queueGeneration.value++;
   save();
@@ -112,7 +221,7 @@ export const markPlayedOnce = (index: number): void => {
   const item = queueEntries.value[index];
   if (!item || item.playedOnce) return;
   const next = [...queueEntries.value];
-  next[index] = { ...item, playedOnce: true };
+  next[index] = inheritOccurrenceId({ ...item, playedOnce: true }, item);
   queueEntries.value = next;
   save();
 };
@@ -173,6 +282,7 @@ export const restoreQueue = async (): Promise<void> => {
     if (!list?.length) return;
     queueEntries.value = list.map(restoreQueueItem);
     originalQueue.value = original?.map(restoreQueueItem) ?? null;
+    if (originalQueue.value) alignOccurrences(queueEntries.value, originalQueue.value);
   } catch (e) {
     console.error("[queue] 恢复持久化数据失败:", e);
   }
@@ -231,26 +341,29 @@ export const insertManyToQueue = (
 };
 
 /**
- * 按 id 替换队列中的曲目数据（标签编辑后同步显示）
+ * 按稳定曲目身份替换队列中的曲目数据（标签编辑后同步显示）
+ *
+ * 同 id 的跨源曲目或 CUE 分轨不能互相覆盖；相同身份的重复 occurrence 保留各自上下文一起更新
  * @param updates - 更新后的 Track 列表
  */
 export const updateQueueTracks = (updates: readonly Track[]): void => {
   if (updates.length === 0) return;
-  const byId = new Map(updates.map((item) => [item.id, item]));
-  const touched =
-    queueEntries.value.some((item) => byId.has(item.track.id)) ||
-    (originalQueue.value?.some((item) => byId.has(item.track.id)) ?? false);
-  if (!touched) return;
-  queueEntries.value = queueEntries.value.map((item) => ({
-    ...item,
-    track: byId.get(item.track.id) ?? item.track,
-  }));
-  if (originalQueue.value) {
-    originalQueue.value = originalQueue.value.map((item) => ({
-      ...item,
-      track: byId.get(item.track.id) ?? item.track,
-    }));
-  }
+  const byIdentity = new Map(updates.map((item) => [trackIdentity(item), item]));
+  const replace = (item: PlaybackQueueItem): PlaybackQueueItem => {
+    const track = byIdentity.get(trackIdentity(item.track));
+    if (!track) return item;
+    return inheritOccurrenceId({ ...item, track }, item);
+  };
+  const nextEntries = queueEntries.value.map(replace);
+  const currentOriginal = originalQueue.value;
+  const nextOriginal = currentOriginal?.map(replace) ?? null;
+  const changedEntries = nextEntries.some((item, index) => item !== queueEntries.value[index]);
+  const changedOriginal =
+    currentOriginal !== null &&
+    nextOriginal!.some((item, index) => item !== currentOriginal[index]);
+  if (!changedEntries && !changedOriginal) return;
+  queueEntries.value = nextEntries;
+  if (currentOriginal) originalQueue.value = nextOriginal;
   save(changedKeys());
 };
 
@@ -263,14 +376,17 @@ export const updateQueueTracks = (updates: readonly Track[]): void => {
 export const updateQueueItem = (index: number, track: Track, context?: PlaybackContext): void => {
   if (index < 0 || index >= queueEntries.value.length) return;
   const previous = queueEntries.value[index];
-  const replacement = createQueueItem(track, context);
+  const replacement = inheritOccurrenceId(createQueueItem(track, context), previous);
   const next = [...queueEntries.value];
   next[index] = replacement;
   queueEntries.value = next;
   if (originalQueue.value) {
-    originalQueue.value = originalQueue.value.map((item) =>
-      item.track.id === previous.track.id ? replacement : item,
-    );
+    const origIdx = indexOfOccurrence(originalQueue.value, previous);
+    if (origIdx !== -1) {
+      const nextOriginal = [...originalQueue.value];
+      nextOriginal[origIdx] = replacement;
+      originalQueue.value = nextOriginal;
+    }
   }
   save(changedKeys());
 };
@@ -286,7 +402,7 @@ export const removeMoreRcmdTracks = (
   const list = queueEntries.value;
   const current = list[playIndex];
   const retained = current?.track.moreRcmd
-    ? { ...current, track: { ...current.track, moreRcmd: false } }
+    ? inheritOccurrenceId({ ...current, track: { ...current.track, moreRcmd: false } }, current)
     : current;
   const next = list.flatMap((item, index) =>
     index === playIndex ? [retained!] : item.track.moreRcmd ? [] : [item],
@@ -299,8 +415,8 @@ export const removeMoreRcmdTracks = (
   queueEntries.value = next;
   originalQueue.value =
     originalQueue.value?.flatMap((item) =>
-      item.track.id === current?.track.id
-        ? [{ ...item, track: { ...item.track, moreRcmd: false } }]
+      current && indexOfOccurrence([item], current) !== -1
+        ? [inheritOccurrenceId({ ...item, track: { ...item.track, moreRcmd: false } }, item)]
         : item.track.moreRcmd
           ? []
           : [item],
@@ -331,7 +447,7 @@ export const removeServerTracks = (serverId: string): void => {
 };
 
 /**
- * 移除指定位置的歌曲，同时从 originalQueue 中移除同 ID 的歌
+ * 移除指定位置的歌曲，同时从 originalQueue 中移除同一个 occurrence
  * @param index - 要移除的位置，越界时静默忽略
  */
 export const removeFromQueue = (index: number): void => {
@@ -342,7 +458,7 @@ export const removeFromQueue = (index: number): void => {
   queueEntries.value = next;
   let originalChanged = false;
   if (originalQueue.value) {
-    const origIdx = originalQueue.value.findIndex((item) => item.track.id === removed.track.id);
+    const origIdx = indexOfOccurrence(originalQueue.value, removed);
     if (origIdx !== -1) {
       const nextOrig = [...originalQueue.value];
       nextOrig.splice(origIdx, 1);
@@ -390,7 +506,10 @@ export const shuffleQueue = (keepIndex: number): void => {
   // 仅首次洗牌时备份，避免重新洗牌时覆盖原始顺序
   const backupCreated = !originalQueue.value;
   if (backupCreated) {
+    for (const item of currentQueue) ensureOccurrenceId(item);
     originalQueue.value = [...currentQueue];
+  } else {
+    alignOccurrences(currentQueue, originalQueue.value!);
   }
   const keepTrack = currentQueue[safeIndex];
   const rest = currentQueue.filter((_, index) => index !== safeIndex);
@@ -401,15 +520,30 @@ export const shuffleQueue = (keepIndex: number): void => {
 
 /**
  * 取消洗牌：用 originalQueue 恢复队列顺序，清除备份
- * @param currentTrackId - 当前播放歌曲的 ID，用于在原始队列中定位
+ * @param currentTrackId - 当前播放歌曲的 ID，用于旧调用方与旧数据回退定位
+ * @param currentIndex - 当前播放项在洗牌队列中的下标，用于区分重复歌曲的 occurrence
  * @returns 该歌曲在原始队列中的新索引（供调用方更新播放位置）
  */
-export const unshuffleQueue = (currentTrackId: string): number => {
+export const unshuffleQueue = (currentTrackId: string, currentIndex?: number): number => {
   if (!originalQueue.value) return 0;
+  const currentEntries = queueEntries.value;
+  const current =
+    currentIndex !== undefined && currentIndex >= 0 && currentIndex < currentEntries.length
+      ? currentEntries[currentIndex]
+      : currentEntries.find((item) => item.track.id === currentTrackId);
+  const occurrence = current ? occurrenceIds.get(current) : undefined;
   queueEntries.value = [...originalQueue.value];
   originalQueue.value = null;
   save();
-  const idx = queueEntries.value.findIndex((item) => item.track.id === currentTrackId);
+  let idx =
+    occurrence !== undefined
+      ? queueEntries.value.findIndex((item) => occurrenceIds.get(item) === occurrence)
+      : -1;
+  if (idx === -1 && current) {
+    const key = entryKey(current);
+    idx = queueEntries.value.findIndex((item) => entryKey(item) === key);
+  }
+  if (idx === -1) idx = queueEntries.value.findIndex((item) => item.track.id === currentTrackId);
   return idx !== -1 ? idx : 0;
 };
 
@@ -438,4 +572,18 @@ export const getQueueItem = (index: number): PlaybackQueueItem | null => {
  */
 export const findTrackIndex = (trackId: string): number => {
   return queueEntries.value.findIndex((item) => item.track.id === trackId);
+};
+
+/**
+ * 按曲目身份与播放上下文定位同一队列项，供插入去重区分不同来源的重复 occurrence
+ * @param track - 目标曲目
+ * @param context - 播放来源上下文
+ * @returns 首个完全匹配的下标，未找到返回 -1
+ */
+export const findTrackOccurrenceIndex = (track: Track, context?: PlaybackContext): number => {
+  const identity = trackIdentity(track);
+  const key = contextKey(context);
+  return queueEntries.value.findIndex(
+    (item) => trackIdentity(item.track) === identity && contextKey(item.context) === key,
+  );
 };

@@ -1,11 +1,14 @@
 import type { Track } from "@shared/types/player";
+import { resolveTrackCover } from "@shared/utils/track";
 import { watch } from "vue";
 import { getNextTrackCandidate } from "@/core/player/candidate";
 import { resolveTrackSource } from "@/services/audioSource";
 import { queue, queueEntries } from "@/stores/queue";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { trackIdentity } from "@/utils/track/identity";
 import { playerPlugin, type NativeNextItemOptions } from "../plugins/player";
+import { getPlaybackOccurrenceKey, syncPlaybackOccurrenceQueue } from "./playbackOccurrence";
 import { resolveStreamingPlaybackSource } from "./streaming";
 
 /**
@@ -23,7 +26,7 @@ const LOCAL_WINDOW_SIZE = 10;
  * 在线源窗口上限
  *
  * Android WebView 退到后台后可能长时间挂起 JS 回调（实测未被 OEM 冻结也会停止补窗），
- * 原先 2 首仅够约 6-7 分钟；扩大到 6 首（约 18-24 分钟）并配合滚动补窗与原生看门狗，
+ * 扩大到 6 首（约 18-24 分钟）并配合滚动补窗与原生看门狗，
  * 避免后台连播两首后因窗口耗尽直接停播
  */
 const REMOTE_WINDOW_SIZE = 6;
@@ -34,14 +37,27 @@ const REMOTE_REFILL_THRESHOLD = 3;
 /** 已预置的窗口曲目标识，顺序与原生队列一致 */
 let armedIds: string[] = [];
 
-/** 已预置窗口的曲目 id 顺序，用于判断剩余窗口是否还够播 */
-let armedTrackIds: string[] = [];
-
 /** 已预置窗口是否覆盖完整一轮队列 */
 let armedLoop = false;
 
 /** 预置批次，异步解析返回时用于丢弃过期结果 */
 let armToken = 0;
+
+/** 当前预置窗口里已解析的曲目与歌词归属键，供通知栏预取时间轴 */
+let armedLyricItems: ArmedLyricItem[] = [];
+
+/** 等歌词时间轴的订阅方，窗口变化后通知它们重新预取 */
+const lyricWindowListeners = new Set<(items: readonly ArmedLyricItem[]) => void>();
+
+/** 预置窗口里的一个曲目：歌词归属键加曲目真值 */
+export interface ArmedLyricItem {
+  /** 与原生窗口项绑定的歌词归属键 */
+  lyricKey: string;
+  /** 原生窗口项的播放身份（occurrence mediaId） */
+  trackId: string;
+  /** 曲目 */
+  track: Track;
+}
 
 /** 是否已安装队列联动 */
 let bound = false;
@@ -52,6 +68,12 @@ interface PlayableSource {
   headers?: Record<string, string>;
   /** 在线源地址带时效，需要限制预置深度 */
   remote: boolean;
+}
+
+/** 窗口候选：曲目与其在队列里的准确位置 */
+interface NextWindowEntry {
+  track: Track;
+  index: number;
 }
 
 /**
@@ -86,29 +108,66 @@ const resolvePlayable = async (track: Track): Promise<PlayableSource | null> => 
  * 把曲目转成原生窗口项
  * @param track - 曲目
  * @param source - 已解析的可播放地址
+ * @param lyricKey - 歌词归属键
+ * @param mediaId - 队列位置的唯一播放身份
+ * @param queueIndex - 曲目在队列里的下标
  * @returns 原生窗口项
  */
-const toNextItem = (track: Track, source: PlayableSource): NativeNextItemOptions => ({
+const toNextItem = (
+  track: Track,
+  source: PlayableSource,
+  lyricKey: string,
+  mediaId: string,
+  queueIndex: number,
+): NativeNextItemOptions => ({
   url: source.url,
   headers: source.headers,
-  mediaId: track.id,
+  mediaId,
   title: track.title,
   artist: track.artists.map((artist) => artist.name).join(" / "),
   album: track.album?.name ?? "",
   duration: track.duration ?? 0,
-  coverUrl: nativeCoverUrl(track.cover),
+  coverUrl: nativeCoverUrl(resolveTrackCover(track)),
   trackId: track.id,
   source: track.source,
+  lyricKey,
+  queueIndex,
 });
+
+/** 把当前窗口快照通知给歌词时间轴订阅方 */
+const notifyLyricWindow = (): void => {
+  const snapshot = armedLyricItems.slice();
+  for (const listener of lyricWindowListeners) listener(snapshot);
+};
+
+/**
+ * 读取最近一次预置成功的歌词窗口快照
+ * @returns 窗口内曲目、歌词归属键与播放身份的副本
+ */
+export const getArmedLyricWindow = (): ArmedLyricItem[] => armedLyricItems.slice();
+
+/**
+ * 订阅原生预置窗口变化
+ * @param listener - 收到窗口内曲目与歌词归属键快照的回调
+ * @returns 取消订阅函数
+ */
+export const subscribeArmedLyricWindow = (
+  listener: (items: readonly ArmedLyricItem[]) => void,
+): (() => void) => {
+  lyricWindowListeners.add(listener);
+  return () => {
+    lyricWindowListeners.delete(listener);
+  };
+};
 
 /**
  * 按当前播放模式走出后续曲目序列
  *
- * 复用 core 的候选语义处理跳过关键词、顺序与随机；走出队首说明绕回了一圈，
+ * 复用 core 的候选语义处理跳过关键词、心动模式、顺序与随机；走出队首说明绕回了一圈，
  * 此时窗口覆盖完整队列，原生可以按整表循环
- * @returns 后续曲目、窗口是否覆盖完整一轮队列
+ * @returns 后续曲目及其队列下标、窗口是否覆盖完整一轮队列
  */
-const collectWindow = (): { items: Track[]; loop: boolean } => {
+const collectWindow = (): { items: NextWindowEntry[]; loop: boolean } => {
   const status = useStatusStore();
   const settings = useSettingsStore();
   const list = queue.value;
@@ -122,7 +181,7 @@ const collectWindow = (): { items: Track[]; loop: boolean } => {
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
   };
-  const items: Track[] = [];
+  const items: NextWindowEntry[] = [];
   const visited = new Set<number>([status.playIndex]);
   let index = status.playIndex;
   let covered = false;
@@ -134,12 +193,14 @@ const collectWindow = (): { items: Track[]; loop: boolean } => {
       break;
     }
     visited.add(next.index);
-    items.push(next.track);
+    items.push({ track: next.track, index: next.index });
     index = next.index;
   }
   const loop = covered && status.repeatMode === "list";
   // 绕回起点时整轮循环已经成立，把当前这首补在窗口末尾，循环才不会跳过它
-  if (loop && list[status.playIndex]) items.push(list[status.playIndex]);
+  if (loop && list[status.playIndex]) {
+    items.push({ track: list[status.playIndex], index: status.playIndex });
+  }
   return { items, loop };
 };
 
@@ -149,8 +210,11 @@ const collectWindow = (): { items: Track[]; loop: boolean } => {
 export const clearNativeNextItem = async (): Promise<void> => {
   armToken += 1;
   armedIds = [];
-  armedTrackIds = [];
   armedLoop = false;
+  if (armedLyricItems.length > 0) {
+    armedLyricItems = [];
+    notifyLyricWindow();
+  }
   try {
     await playerPlugin.clearNextItem();
   } catch (error) {
@@ -186,25 +250,38 @@ export const armNativeNextItem = async (): Promise<void> => {
     await clearNativeNextItem();
     return;
   }
-  const signature = items.map((track) => track.id).join("|");
+  // 队列结构变化时刷新位置身份；元数据变化不改身份，原生窗口也不需要重建
+  syncPlaybackOccurrenceQueue(
+    queue.value.map((track) => trackIdentity(track)),
+    status.playIndex,
+  );
+  const itemKeys = items.map((entry) => getPlaybackOccurrenceKey(entry.index));
+  if (itemKeys.some((key) => !key)) {
+    await clearNativeNextItem();
+    return;
+  }
+  const signature = itemKeys.join("|");
   if (signature === armedIds.join("|") && loop === armedLoop) return;
   // 已预置窗口仍足够覆盖后台连播且队列尾未变化时不重复解析，避免切歌时频繁请求直链
-  const upcomingId = items[0]?.id;
-  const tailIndex = upcomingId ? armedTrackIds.indexOf(upcomingId) : -1;
-  const remaining = tailIndex >= 0 ? armedTrackIds.length - tailIndex - 1 : -1;
+  const upcomingKey = itemKeys[0];
+  const tailIndex = upcomingKey ? armedIds.indexOf(upcomingKey) : -1;
+  const remaining = tailIndex >= 0 ? armedIds.length - tailIndex - 1 : -1;
   const ringAlreadyArmed =
-    loop && armedLoop && tailIndex >= 0 && armedTrackIds.length === items.length;
+    loop && armedLoop && tailIndex >= 0 && armedIds.length === itemKeys.length;
   const canSkipRefill =
     ringAlreadyArmed ||
-    (loop === armedLoop &&
+    (!armedLoop &&
       tailIndex >= 0 &&
-      (remaining >= REMOTE_REFILL_THRESHOLD || armedTrackIds.length - tailIndex >= items.length));
+      (remaining >= REMOTE_REFILL_THRESHOLD ||
+        (!loop && armedIds.length - tailIndex >= itemKeys.length)));
   if (canSkipRefill) return;
 
   const token = ++armToken;
   const window: NativeNextItemOptions[] = [];
   let remoteCount = 0;
-  for (const track of items) {
+  for (let index = 0; index < items.length; index += 1) {
+    const { track, index: queueIndex } = items[index];
+    const mediaId = itemKeys[index];
     let source: PlayableSource | null = null;
     try {
       source = await resolvePlayable(track);
@@ -214,11 +291,12 @@ export const armNativeNextItem = async (): Promise<void> => {
     if (token !== armToken) return;
     if (!source) break;
     if (source.remote) {
-      // 在线源地址会过期，预置过深会在夜里失效，剩余曲目留给渲染层醒来后重解析
+      // 在线源地址会过期，限制窗口深度并配合滚动补窗避免耗尽
       if (remoteCount >= REMOTE_WINDOW_SIZE) break;
       remoteCount += 1;
     }
-    window.push(toNextItem(track, source));
+    // 静态歌词属于同一首曲，规范曲目身份在多次预置间保持不变，沿用的旧媒体项也仍然对得上
+    window.push(toNextItem(track, source, trackIdentity(track), mediaId, queueIndex));
   }
   if (window.length === 0 && !loop) {
     await clearNativeNextItem();
@@ -226,14 +304,32 @@ export const armNativeNextItem = async (): Promise<void> => {
   }
   // 有曲目解析失败时窗口不完整，整表循环会跳过没预置的曲目，此时退回不循环
   const canLoop = loop && window.length === items.length;
-  armedIds = window.map((item) => item.mediaId);
-  armedTrackIds = window.map((_, index) => items[index].id);
-  armedLoop = canLoop;
   try {
-    await playerPlugin.setNextItems({ items: window, loop: canLoop });
+    const result = await playerPlugin.setNextItems({ items: window, loop: canLoop });
+    if (token === armToken) {
+      armedIds = window.map((item) => item.mediaId);
+      armedLoop = canLoop;
+      // 沿用的旧媒体项仍带上一次的归属键，必须用原生返回的实际键与曲目配对
+      const armed: ArmedLyricItem[] = [];
+      let cursor = 0;
+      for (const entry of result?.entries ?? []) {
+        while (cursor < window.length && window[cursor].mediaId !== entry.mediaId) cursor += 1;
+        if (cursor >= window.length) break;
+        const track = items[cursor]?.track;
+        if (entry.lyricKey && track) {
+          armed.push({ lyricKey: entry.lyricKey, trackId: entry.mediaId, track });
+        }
+        cursor += 1;
+      }
+      armedLyricItems = armed;
+      notifyLyricWindow();
+    }
   } catch (error) {
+    if (token !== armToken) return;
     armedIds = [];
     armedLoop = false;
+    armedLyricItems = [];
+    notifyLyricWindow();
     console.warn("[android:player] 预置原生播放窗口失败", error);
   }
 };

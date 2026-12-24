@@ -35,7 +35,9 @@ export const useFavorite = () => {
     if (!settings.system.lastfm.enabled || !settings.system.lastfm.loveSync) return;
     const artist = track.artists?.[0]?.name ?? "";
     if (!artist || !track.title) return;
-    void window.api.lastfm.love(artist, track.title, loved).catch(() => {});
+    void window.api.lastfm
+      .love(artist, track.title, loved)
+      .catch((error: unknown) => console.warn("[Lastfm] 同步喜欢失败", error));
   };
 
   /**

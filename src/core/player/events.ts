@@ -7,11 +7,10 @@ import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
 import { useFavorite } from "@/composables/useFavorite";
 import * as playback from "@/services/playback";
-import * as autoClose from "@/services/autoClose";
 import * as abLoop from "@/services/abLoop";
 import * as cacheScheduler from "@/services/cacheScheduler";
 import { setDeviceVolume } from "@/services/deviceVolume";
-import * as playStats from "./stats";
+import { settleTrackEnd } from "./settlement";
 import {
   adoptNativeAdvance,
   applySavedVolumeForActiveDevice,
@@ -48,7 +47,6 @@ let endingGeneration: number | null | undefined;
  * @param generation - 原生曲尾所属代次
  */
 const finishCurrentTrack = async (generation?: number): Promise<void> => {
-  const status = useStatusStore();
   if (!shouldContinuePlayback()) return;
   if (
     endingGeneration !== undefined &&
@@ -58,11 +56,8 @@ const finishCurrentTrack = async (generation?: number): Promise<void> => {
   const round = generation ?? null;
   endingGeneration = round;
   try {
-    const stopByTimer = autoClose.onTrackEnded();
-    // FM / 心动模式跳过单曲循环
-    const repeatOne = status.repeatMode === "one" && !status.fmMode && !status.heartMode;
-    // 结算播放统计
-    playStats.onTrackEnded(repeatOne && !stopByTimer);
+    // 与原生自动前进共用同一套曲尾结算：定时关闭与统计
+    const { stopByTimer, repeatOne } = settleTrackEnd();
     // 定时关闭"等本曲结束"模式
     if (stopByTimer) return;
     if (repeatOne) {
@@ -165,13 +160,18 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       playback.setFftFrame(event.data.ldata, event.data.rdata);
       break;
     case "ended": {
-      if (status.trackLoading) deferTrackEnd(event.generation);
-      else if (!isSmartTransitionActive()) await finishCurrentTrack(event.generation);
+      if (status.trackLoading || isSmartTransitionActive()) deferTrackEnd(event.generation);
+      else await finishCurrentTrack(event.generation);
       break;
     }
     case "trackAdvanced":
       // 冻结点上原生已自行前进一格，这里只对齐状态，不能再发起装载
-      await adoptNativeAdvance(event.data.mediaId, event.data.repeat === true);
+      await adoptNativeAdvance(
+        event.data.mediaId,
+        event.data.repeat === true,
+        event.data.queueIndex,
+        event.data.trackId,
+      );
       break;
     case "sourceError":
       // 音源失效（网络中断 / URL 过期）
