@@ -9,7 +9,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
@@ -50,9 +49,6 @@ public class MainActivity extends BridgeActivity {
     /** 快照遮罩的兜底移除延时，渲染层信号丢失时也要把界面露出来 */
     private static final long STARTUP_MASK_TIMEOUT_MS = 8_000L;
 
-    /** 快照按屏幕一半分辨率保存，过渡帧不需要细节，也避免后台长期占着整屏内存 */
-    private static final int SNAPSHOT_SCALE = 2;
-
     /** 深色界面底色，与 index.html 内置启动层的底色一致 */
     private static final int SURFACE_DARK = 0xFF101014;
 
@@ -62,9 +58,6 @@ public class MainActivity extends BridgeActivity {
     /** 参与安全区计算的插入类型：系统栏加刘海，沉浸式下刘海仍需让开 */
     private static final int SAFE_AREA_INSETS =
         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
-
-    /** 退到后台时抓下的界面快照，界面重建后先盖住首帧白屏，进程存活即跟着保留 */
-    private static Bitmap startupSnapshot;
 
     /** 渲染层是否要求隐藏系统栏，退到后台时临时恢复但保留这个要求 */
     private boolean immersive;
@@ -83,6 +76,9 @@ public class MainActivity extends BridgeActivity {
 
     /** 当前挂着的快照遮罩 */
     private ImageView startupMask;
+
+    /** 启动快照抓取与保存控制器，快照本身跨 Activity 实例保留 */
+    private StartupSnapshotController snapshotController;
 
     /** 主线程延时队列，快照抓取回调与遮罩兜底都走这里 */
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -103,6 +99,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SplayerWindowPlugin.class);
         registerPlugin(SplayerUpdatePlugin.class);
         super.onCreate(savedInstanceState);
+        this.snapshotController = StartupSnapshotController.android(
+            this::getWindow,
+            this.handler,
+            () -> !isDestroyed() && !isFinishing(),
+            () -> this.startupMask != null);
         // 内容视图已经装好，这里设底色才不会被主题的 windowBackground 覆盖
         applySurfaceBackdrop();
         attachStartupMask();
@@ -145,41 +146,9 @@ public class MainActivity extends BridgeActivity {
      * 遮罩还挂着时屏幕上是上一次的快照，重复抓没有意义
      */
     private void captureStartupSnapshot() {
-        if (this.startupMask != null) {
-            return;
+        if (this.snapshotController != null) {
+            this.snapshotController.capture();
         }
-        WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
-        if (webView == null || webView.getWidth() == 0 || webView.getHeight() == 0) {
-            return;
-        }
-        View decor = getWindow().getDecorView();
-        Bitmap frame = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
-        PixelCopy.request(getWindow(), frame, result -> {
-            if (result == PixelCopy.SUCCESS) {
-                storeStartupSnapshot(frame);
-                return;
-            }
-            // 抓不到就丢掉旧快照，省得下次重建拿一张过期画面冒充界面
-            Log.w(TAG, "界面快照抓取失败 result=" + result);
-            frame.recycle();
-            recycleStartupSnapshot();
-        }, this.handler);
-    }
-
-    /**
-     * 缩小并保存快照
-     * 说明：整屏 ARGB 在后台要占十几 MB，而这张位图只在重建时顶一瞬，先缩到一半再顶替旧快照
-     * @param frame - PixelCopy 抓到的整屏画面，本方法负责回收
-     */
-    private void storeStartupSnapshot(Bitmap frame) {
-        Bitmap scaled = Bitmap.createScaledBitmap(
-            frame,
-            frame.getWidth() / SNAPSHOT_SCALE,
-            frame.getHeight() / SNAPSHOT_SCALE,
-            true);
-        frame.recycle();
-        recycleStartupSnapshot();
-        startupSnapshot = scaled;
     }
 
     /**
@@ -188,11 +157,17 @@ public class MainActivity extends BridgeActivity {
      * 遮罩不设点击也不取焦点，触摸照旧落到下面的 WebView 上
      */
     private void attachStartupMask() {
-        Bitmap snapshot = startupSnapshot;
-        if (snapshot == null || this.bridge == null) {
+        Bitmap snapshot = this.snapshotController != null
+            ? this.snapshotController.currentBitmap()
+            : null;
+        WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
+        if (snapshot == null || snapshot.isRecycled() || webView == null) {
             return;
         }
-        ViewGroup container = (ViewGroup) this.bridge.getWebView().getParent();
+        if (!(webView.getParent() instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup container = (ViewGroup) webView.getParent();
         ImageView mask = new ImageView(this);
         mask.setImageBitmap(snapshot);
         // 横竖屏切换后快照比例会和当前窗口不同，居中显示不拉伸
@@ -214,20 +189,14 @@ public class MainActivity extends BridgeActivity {
         ImageView mask = this.startupMask;
         if (mask != null) {
             this.startupMask = null;
-            ((ViewGroup) mask.getParent()).removeView(mask);
+            if (mask.getParent() instanceof ViewGroup) {
+                ((ViewGroup) mask.getParent()).removeView(mask);
+            }
             mask.setImageDrawable(null);
         }
-        recycleStartupSnapshot();
-    }
-
-    /** 释放快照位图，内存纪律要求这类整屏位图用完立刻回收 */
-    private static void recycleStartupSnapshot() {
-        Bitmap snapshot = startupSnapshot;
-        if (snapshot == null) {
-            return;
+        if (this.snapshotController != null) {
+            this.snapshotController.recycleStartupSnapshot();
         }
-        startupSnapshot = null;
-        snapshot.recycle();
     }
 
     /**
