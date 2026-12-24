@@ -22,6 +22,22 @@ pnpm build:native         # Rust only; add `--dev` for debug
 
 `audio-engine` static-links FFmpeg via the `ffmpeg_audio` crate (vendor zip + cc-built at compile time). Zero environment dependency — no `FFMPEG_DIR` / `PKG_CONFIG_PATH`, no system FFmpeg required.
 
+## Android (Capacitor)
+
+This repository also includes the Capacitor Android app under `android/`:
+
+- Kotlin/Java sources: `android/app/src/main/java/com/splayer/next/`
+- JVM unit tests: `android/app/src/test/java/com/splayer/next/`
+
+```bash
+pnpm android:build                                              # Build Android web assets (vite build --config vite.config.android.ts)
+# Run Gradle commands from android/
+.\gradlew.bat :app:testDebugUnitTest                            # Windows JVM unit tests
+./gradlew :app:testDebugUnitTest                                # POSIX JVM unit tests
+bash gradlew :app:testDebugUnitTest --no-daemon --console=plain # CI JVM unit tests
+.\gradlew.bat :app:assembleDebug                                # Windows debug APK (POSIX: ./gradlew :app:assembleDebug)
+```
+
 ## Shell
 
 The development shell is Git Bash on Windows. Write all terminal commands in bash syntax (`&&`, `cd`, etc.) — no PowerShell-only constructs. File paths remain in Windows format (backslashes).
