@@ -69,6 +69,8 @@ const toggleLyric = (): void => {
   <!-- 收起把手 -->
   <div
     class="app-no-drag absolute top-[calc(1rem_+_var(--safe-top))] left-1/2 -translate-x-1/2 z-20"
+    @mouseenter="onBarEnter"
+    @mouseleave="onBarLeave"
   >
     <SButton
       type="cover"
@@ -87,7 +89,7 @@ const toggleLyric = (): void => {
   >
     <!-- 左侧封面与控制-->
     <div :class="coverColumnClass" :style="coverColumnStyle">
-      <div :class="coverBoxClass">
+      <div :class="coverBoxClass" @mouseenter="onBarEnter" @mouseleave="onBarLeave">
         <PlayerCover
           class="w-full aspect-square rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.3)] transition-shadow duration-500 ease-out"
         />

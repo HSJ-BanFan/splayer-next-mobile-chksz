@@ -101,7 +101,7 @@ const saveEqualizer = async (changes: Partial<EqualizerSettings>): Promise<void>
   pendingEqualizer.value = next;
   try {
     const persisted = settings.system.player.equalizer;
-    const writes: Promise<void>[] = [];
+    const writes: Promise<unknown>[] = [];
     if (next.enabled !== persisted.enabled) {
       writes.push(settings.setSystem("player.equalizer.enabled", next.enabled));
     }

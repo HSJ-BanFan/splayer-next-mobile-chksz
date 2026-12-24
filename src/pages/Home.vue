@@ -96,7 +96,7 @@ const openAlbum = (item: CoverItem): void => {
 </script>
 
 <template>
-  <div class="s-safe-page s-page-scroll h-full overflow-y-auto [scrollbar-gutter:stable]">
+  <div class="s-safe-page min-h-full">
     <div
       class="mx-auto flex max-w-[1400px] flex-col gap-6 px-6 pt-6 lt-compact:gap-4 lt-compact:px-4 lt-compact:pt-3"
       :class="isFloatingBar ? 'pb-28' : 'pb-10'"

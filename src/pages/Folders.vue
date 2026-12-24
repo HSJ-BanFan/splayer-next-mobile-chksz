@@ -28,7 +28,8 @@ const { t } = useI18n();
 const router = useRouter();
 const libraryStore = useLibraryStore();
 const playlistStore = usePlaylistStore();
-const { tracks, initialized, folderTree, folderCount } = storeToRefs(libraryStore);
+const { tracks, initialized, folderTree, folderCount, scanning, scanDirs } =
+  storeToRefs(libraryStore);
 
 const trackCount = computed(() => tracks.value.filter((tr) => !!tr.path).length);
 
@@ -36,6 +37,7 @@ const expanded = ref<string[]>([]);
 const selectedFolder = shallowRef<FolderNode | null>(null);
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 const createOpen = ref(false);
+const searchQuery = ref("");
 /** 文件夹列表视图与文件夹内音乐视图的切换 */
 const viewMode = ref<"tree" | "songs">("tree");
 
@@ -95,6 +97,14 @@ const selectedTracks = computed<Track[]>(() => {
   const folder = selectedFolder.value;
   return folder ? toRaw(folder.tracks) : [];
 });
+
+// 刷新曲库会替换节点对象，仅在实际切换目录时清空搜索
+watch(
+  () => selectedFolder.value?.path,
+  () => {
+    searchQuery.value = "";
+  },
+);
 
 const handlePlayAll = (): void => {
   if (selectedTracks.value.length === 0) return;
@@ -179,9 +189,7 @@ const getKey = (node: FolderNode): string => node.path;
 const getChildren = (node: FolderNode): FolderNode[] | undefined =>
   node.children.length > 0 ? node.children : undefined;
 
-onMounted(async () => {
-  if (!initialized.value) await libraryStore.load();
-});
+onActivated(libraryStore.loadAndScan);
 </script>
 
 <template>
@@ -224,6 +232,19 @@ onMounted(async () => {
           >
             <template #icon><IconLucidePlay /></template>
             <span class="lt-compact:sr-only">{{ t("common.playAll") }}</span>
+          </SButton>
+          <SButton
+            variant="secondary"
+            circle
+            size="small"
+            :disabled="scanning || scanDirs.length === 0"
+            :aria-label="t('library.scanAll')"
+            :title="t('library.scanAll')"
+            @click="libraryStore.startScan(true)"
+          >
+            <template #icon>
+              <IconLucideRefreshCw :class="{ 'animate-spin': scanning }" />
+            </template>
           </SButton>
           <SButton
             v-if="viewMode === 'songs'"
@@ -329,11 +350,26 @@ onMounted(async () => {
       </div>
       <!-- 该文件夹内的音乐 -->
       <div v-else class="flex min-h-0 flex-1 flex-col">
+        <div class="flex shrink-0 items-center justify-end px-3 mb-1.5">
+          <SInput
+            v-model="searchQuery"
+            :placeholder="t('common.search')"
+            clearable
+            round
+            class="w-48 min-w-0 focus-within:w-64 lt-compact:flex-1 lt-compact:max-w-56"
+            data-search-input
+          >
+            <template #prefix>
+              <IconLucideSearch class="size-4 text-on-surface-variant/40 shrink-0" />
+            </template>
+          </SInput>
+        </div>
         <div class="min-h-0 flex-1 min-w-0">
           <SongList
             v-if="selectedTracks.length > 0"
             ref="songListRef"
             :items="selectedTracks"
+            :search-query="searchQuery"
             show-album
             show-duration
             sort-key="folders"

@@ -10,10 +10,23 @@ const props = defineProps<{
 
 const { t } = useI18n();
 
-const model = props.item.binding ? useSettingModel(props.item.binding) : ref<any>();
+const { model, setValue } = useSettingModel(props.item.binding);
+const usesSystemConfig =
+  props.item.binding?.store === "settings" && props.item.binding.path.startsWith("system.");
+const inputVersion = ref(0);
+const pendingPreview = shallowRef<{ value: number | string }>();
+let submission = 0;
 
-/** 应用变更 */
+/**
+ * 保存成功后执行设置项附带的操作
+ * @param next - 控件提交的新值
+ */
 const applyChange = async (next: unknown): Promise<void> => {
+  const request = ++submission;
+  if (props.item.type === "number" && next === null && typeof model.value === "number") {
+    inputVersion.value++;
+    return;
+  }
   const cfg = props.item.confirm;
   if (cfg && (!cfg.when || cfg.when(next))) {
     const confirmed = await dialog.confirm({
@@ -23,10 +36,30 @@ const applyChange = async (next: unknown): Promise<void> => {
       confirmText: cfg.confirmTextKey ? t(cfg.confirmTextKey) : undefined,
       cancelText: cfg.cancelTextKey ? t(cfg.cancelTextKey) : undefined,
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      if (request === submission) inputVersion.value++;
+      return;
+    }
   }
-  model.value = next;
-  await props.item.action?.(next);
+  if (await setValue(next)) {
+    await props.item.action?.(next);
+  } else if (request === submission) {
+    inputVersion.value++;
+  }
+};
+
+/**
+ * 保留交互控件的最新预览，直到对应的保存结束
+ * @param value - 控件确认提交的值
+ */
+const commitPreview = async (value: number | string): Promise<void> => {
+  const pending = { value };
+  pendingPreview.value = pending;
+  try {
+    await applyChange(value);
+  } finally {
+    if (pendingPreview.value === pending) pendingPreview.value = undefined;
+  }
 };
 
 // 选项既可以是静态数组，也可以是函数，后者用于插件语言这类运行时才确定的动态选项
@@ -123,7 +156,7 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
         />
         <SSlider
           v-else-if="item.type === 'slider'"
-          :model-value="model"
+          :model-value="pendingPreview?.value ?? model"
           :min="item.min ?? 0"
           :max="item.max ?? 100"
           :step="item.step ?? 1"
@@ -134,7 +167,8 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
           :track-height="4"
           always-show-thumb
           show-popover
-          @change="applyChange($event)"
+          @change="!usesSystemConfig && applyChange($event)"
+          @update:model-value="usesSystemConfig && commitPreview($event)"
         >
           <template #popover="{ value }">
             {{ item.unit ? `${value} ${item.unit}` : value }}
@@ -142,14 +176,16 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
         </SSlider>
         <SColor
           v-else-if="item.type === 'color'"
-          :model-value="model"
+          :model-value="pendingPreview?.value ?? model"
           :disabled="isDisabled"
           :show-alpha="item.showAlpha"
           :format="item.colorFormat"
-          @update:model-value="applyChange($event)"
+          @change="!usesSystemConfig && applyChange($event)"
+          @update:model-value="usesSystemConfig ? commitPreview($event) : applyChange($event)"
         />
         <SNumberInput
           v-else-if="item.type === 'number'"
+          :key="'number-' + inputVersion"
           :model-value="model"
           :min="item.min"
           :max="item.max"
@@ -163,6 +199,7 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
         />
         <SInput
           v-else-if="item.type === 'text'"
+          :key="'text-' + inputVersion"
           :model-value="model"
           :placeholder="item.placeholderKey ? t(item.placeholderKey) : ''"
           :disabled="isDisabled"
@@ -176,7 +213,7 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
           v-else-if="item.type === 'custom' && item.component"
           v-bind="item.componentProps"
           :model-value="model"
-          @update:model-value="model = $event"
+          @update:model-value="setValue"
         />
       </div>
     </component>

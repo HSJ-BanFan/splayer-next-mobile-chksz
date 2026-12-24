@@ -43,8 +43,7 @@ const generalCategory: SettingCategory = {
             type: "warning",
             confirmTextKey: "common.saveAndRelaunch",
           },
-          action: async (next) => {
-            await window.api.config.set("system.borderlessWindow", next);
+          action: async () => {
             await window.api.system.relaunch();
           },
         },

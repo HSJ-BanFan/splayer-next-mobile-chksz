@@ -432,7 +432,9 @@ const { inset: keyboardInset } = useKeyboardInset();
         class="mt-2 mb-4 flex items-end justify-between gap-4 lt-compact:mt-1 lt-compact:mb-2 lt-compact:flex-col lt-compact:items-stretch lt-compact:gap-2"
       >
         <h1 class="min-w-0 flex items-baseline pr-3">
-          <span class="min-w-0 truncate text-3xl font-bold text-on-surface lt-compact:text-2xl">
+          <span
+            class="min-w-0 overflow-x-clip overflow-y-visible whitespace-nowrap text-ellipsis text-3xl font-bold text-on-surface lt-compact:text-2xl"
+          >
             {{ keyword || t("search.title") }}
           </span>
           <span
