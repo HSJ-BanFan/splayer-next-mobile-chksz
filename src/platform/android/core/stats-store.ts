@@ -9,7 +9,8 @@ import type {
   TopArtist,
   TopTrack,
 } from "@shared/types/stats";
-import { readJsonFile, writeJsonFile } from "./json-file";
+import { storePlugin } from "../plugins/store";
+import { writeJsonFile } from "./json-file";
 import { dataPath } from "./paths";
 
 /** 统计文件相对数据根目录的路径 */
@@ -20,6 +21,8 @@ const SAVE_DEBOUNCE_MS = 1000;
 const PLAY_WINDOW = 2000;
 /** 保留的收藏记录条数上限 */
 const FAVORITE_WINDOW = 1000;
+/** 读取失败后的最大尝试次数，避免持续损坏时无限重试 */
+const MAX_LOAD_ATTEMPTS = 5;
 
 /** 单条播放记录 */
 interface PlayRecord {
@@ -53,7 +56,10 @@ interface StatsFile {
   favorites: FavoriteRecord[];
 }
 
-/** 内存中的统计状态，首次访问时装载 */
+/** 装载状态，readonly 表示已确认无法安全覆盖原文件 */
+type LoadStatus = "idle" | "loading" | "ready" | "readonly";
+
+/** 内存中的统计状态，仅在成功读取后设置 */
 let state: StatsFile | null = null;
 /** 装载中的 Promise，避免并发首读重复解析 */
 let loading: Promise<StatsFile> | null = null;
@@ -61,6 +67,10 @@ let loading: Promise<StatsFile> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** 进行中的播放会话快照，只并入读取结果，不落盘 */
 let livePlay: PlayRecord | null = null;
+/** 统计文件装载状态 */
+let status: LoadStatus = "idle";
+/** 连续失败的装载次数，达到上限后保持只读 */
+let loadAttempts = 0;
 
 /**
  * 空统计结构
@@ -73,11 +83,167 @@ const emptyState = (): StatsFile => ({
   favorites: [],
 });
 
+/** 尚未并入已落盘状态的待记统计，成功恢复读取后一次性合并 */
+let pending: StatsFile = emptyState();
+
+/**
+ * 判断值是否为普通对象
+ * @param value - 待检查的值
+ * @returns 是否为普通对象
+ */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * 判断值是否为有限数字
+ * @param value - 待检查的值
+ * @returns 是否为有限数字
+ */
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/**
+ * 判断曲目快照是否可参与统计聚合
+ * @param value - 待检查的值
+ * @returns 是否为可用的曲目快照
+ */
+const isTrackSnapshot = (value: unknown): value is Track =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.source === "string" &&
+  Array.isArray(value.artists);
+
+/**
+ * 判断单条播放记录是否完整
+ * @param value - 待检查的值
+ * @returns 是否为播放记录
+ */
+const isPlayRecord = (value: unknown): value is PlayRecord =>
+  isRecord(value) &&
+  isTrackSnapshot(value.track) &&
+  isFiniteNumber(value.startedAt) &&
+  isFiniteNumber(value.listenedMs);
+
+/**
+ * 判断单条收藏记录是否完整
+ * @param value - 待检查的值
+ * @returns 是否为收藏记录
+ */
+const isFavoriteRecord = (value: unknown): value is FavoriteRecord =>
+  isRecord(value) &&
+  isTrackSnapshot(value.track) &&
+  isFiniteNumber(value.at) &&
+  (value.action === "add" || value.action === "remove");
+
+/**
+ * 判断统计文件结构是否可用
+ * @param value - 解析后的文件内容
+ * @returns 是否符合当前版本结构
+ */
+const isStatsFile = (value: unknown): value is StatsFile => {
+  if (!isRecord(value) || value.version !== 1) return false;
+  const { totals, plays, favorites } = value;
+  return (
+    isRecord(totals) &&
+    isFiniteNumber(totals.playCount) &&
+    isFiniteNumber(totals.listenedMs) &&
+    Array.isArray(plays) &&
+    plays.every(isPlayRecord) &&
+    Array.isArray(favorites) &&
+    favorites.every(isFavoriteRecord)
+  );
+};
+
+/**
+ * 将一条播放记录计入统计
+ * @param target - 目标统计状态
+ * @param record - 播放记录
+ */
+const applyPlay = (target: StatsFile, record: PlayRecord): void => {
+  target.totals.playCount += 1;
+  target.totals.listenedMs += record.listenedMs;
+  target.plays.push(record);
+  if (target.plays.length > PLAY_WINDOW) {
+    target.plays.splice(0, target.plays.length - PLAY_WINDOW);
+  }
+};
+
+/**
+ * 将一条收藏记录计入统计
+ * @param target - 目标统计状态
+ * @param record - 收藏记录
+ */
+const applyFavorite = (target: StatsFile, record: FavoriteRecord): void => {
+  target.favorites.push(record);
+  if (target.favorites.length > FAVORITE_WINDOW) {
+    target.favorites.splice(0, target.favorites.length - FAVORITE_WINDOW);
+  }
+};
+
+/**
+ * 将待记统计合并进成功读取的状态，合并后清空避免重复计入
+ * @param target - 成功读取的统计状态
+ * @returns 是否合并了待记统计
+ */
+const mergePending = (target: StatsFile): boolean => {
+  if (pending.totals.playCount === 0 && pending.favorites.length === 0) return false;
+  target.totals.playCount += pending.totals.playCount;
+  target.totals.listenedMs += pending.totals.listenedMs;
+  target.plays.push(...pending.plays);
+  if (target.plays.length > PLAY_WINDOW) {
+    target.plays.splice(0, target.plays.length - PLAY_WINDOW);
+  }
+  target.favorites.push(...pending.favorites);
+  if (target.favorites.length > FAVORITE_WINDOW) {
+    target.favorites.splice(0, target.favorites.length - FAVORITE_WINDOW);
+  }
+  pending = emptyState();
+  return true;
+};
+
+/** 统计文件读取结果，retryable 区分瞬态错误与确认无效 */
+type StatsReadResult = { ok: true; state: StatsFile } | { ok: false; retryable: boolean };
+
+/**
+ * 读取统计文件，缺失时允许创建，失败时禁止覆盖原文件
+ * @param path - 统计文件完整路径
+ * @returns 读取结果，瞬态错误或可能半写的 JSON 标记为可重试
+ */
+const readStats = async (path: string): Promise<StatsReadResult> => {
+  let exists: boolean;
+  try {
+    ({ exists } = await storePlugin.exists({ path }));
+  } catch (error) {
+    console.warn("[android] 读取统计文件状态失败，已停止写入以保留原文件", error);
+    return { ok: false, retryable: true };
+  }
+  if (!exists) return { ok: true, state: emptyState() };
+  let text: string;
+  try {
+    ({ text } = await storePlugin.readText({ path }));
+  } catch (error) {
+    console.warn("[android] 读取统计文件失败，已停止写入以保留原文件", error);
+    return { ok: false, retryable: true };
+  }
+  let stored: unknown;
+  try {
+    stored = JSON.parse(text);
+  } catch (error) {
+    console.warn("[android] 统计文件损坏，已停止写入以保留原文件", error);
+    return { ok: false, retryable: true };
+  }
+  if (!isStatsFile(stored)) {
+    console.warn("[android] 统计文件结构无效，已停止写入以保留原文件");
+    return { ok: false, retryable: false };
+  }
+  return { ok: true, state: stored };
+};
+
 /**
  * 立即落盘
  */
 const flush = (): void => {
-  if (!state) return;
+  if (!state || status !== "ready") return;
   const snapshot = state;
   void dataPath(STATS_FILE).then((path) => writeJsonFile(path, snapshot));
 };
@@ -86,6 +252,7 @@ const flush = (): void => {
  * 安排一次防抖落盘
  */
 const scheduleSave = (): void => {
+  if (status !== "ready" || !state) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
@@ -94,18 +261,41 @@ const scheduleSave = (): void => {
 };
 
 /**
- * 装载统计文件
- * @returns 统计状态
+ * 装载统计文件，瞬态失败时允许后续读取或记录触发有界重试
+ * @returns 统计状态，未成功装载或确认只读时为空状态
  */
 const load = async (): Promise<StatsFile> => {
-  if (state) return state;
+  if (status === "ready" && state) return state;
+  if (status === "readonly") return emptyState();
   if (!loading) {
-    loading = dataPath(STATS_FILE)
-      .then((path) => readJsonFile<StatsFile>(path))
-      .then((stored) => stored ?? emptyState());
+    status = "loading";
+    const run = async (): Promise<StatsFile> => {
+      try {
+        const path = await dataPath(STATS_FILE);
+        const result = await readStats(path);
+        if (result.ok) {
+          const merged = mergePending(result.state);
+          state = result.state;
+          status = "ready";
+          loadAttempts = 0;
+          if (merged) scheduleSave();
+          return state;
+        }
+        loadAttempts += 1;
+        status = !result.retryable || loadAttempts >= MAX_LOAD_ATTEMPTS ? "readonly" : "idle";
+        return emptyState();
+      } catch (error) {
+        console.warn("[android] 读取统计文件失败，已停止写入以保留原文件", error);
+        loadAttempts += 1;
+        status = loadAttempts >= MAX_LOAD_ATTEMPTS ? "readonly" : "idle";
+        return emptyState();
+      }
+    };
+    loading = run().finally(() => {
+      loading = null;
+    });
   }
-  state = await loading;
-  return state;
+  return loading;
 };
 
 // 页面被系统回收前尽量把未落盘的记录写出去
@@ -227,18 +417,18 @@ const groupByName = (
  * @param event - 播放事件
  */
 export const recordPlay = (event: PlayEventInput): void => {
-  void load().then((current) => {
-    current.totals.playCount += 1;
-    current.totals.listenedMs += event.listenedMs;
-    current.plays.push({
-      track: event.track,
-      startedAt: event.startedAt,
-      listenedMs: event.listenedMs,
-    });
-    if (current.plays.length > PLAY_WINDOW)
-      current.plays.splice(0, current.plays.length - PLAY_WINDOW);
+  const record: PlayRecord = {
+    track: event.track,
+    startedAt: event.startedAt,
+    listenedMs: event.listenedMs,
+  };
+  if (status === "ready" && state) {
+    applyPlay(state, record);
     scheduleSave();
-  });
+    return;
+  }
+  applyPlay(pending, record);
+  void load();
 };
 
 /**
@@ -246,13 +436,14 @@ export const recordPlay = (event: PlayEventInput): void => {
  * @param event - 收藏事件
  */
 export const recordFavorite = (event: FavoriteEventInput): void => {
-  void load().then((current) => {
-    current.favorites.push({ track: event.track, at: Date.now(), action: event.action });
-    if (current.favorites.length > FAVORITE_WINDOW) {
-      current.favorites.splice(0, current.favorites.length - FAVORITE_WINDOW);
-    }
+  const record: FavoriteRecord = { track: event.track, at: Date.now(), action: event.action };
+  if (status === "ready" && state) {
+    applyFavorite(state, record);
     scheduleSave();
-  });
+    return;
+  }
+  applyFavorite(pending, record);
+  void load();
 };
 
 /**

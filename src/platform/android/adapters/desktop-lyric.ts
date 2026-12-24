@@ -34,6 +34,16 @@ const setOverlayOpen = (next: boolean): void => {
 };
 
 /**
+ * 把原生锁定态同步到设置并落盘
+ * @param locked - 原生浮窗当前是否锁定
+ */
+const applyLockedState = (locked: boolean): void => {
+  void window.api.config.set("desktopLyric.locked", locked);
+  const patch: Partial<DesktopLyricSettings> = { locked };
+  for (const listener of configListeners) listener(patch as DesktopLyricSettings);
+};
+
+/**
  * 绑定原生浮窗事件
  *
  * 权限、锁定与关闭都由原生浮窗发起，这里统一转成渲染层状态并落盘
@@ -47,9 +57,7 @@ const bindOverlayEvents = (): void => {
     void toggleDesktopLyric().catch(() => {});
   });
   onLyricOverlayEvent<{ locked: boolean }>("lockChanged", ({ locked }) => {
-    void window.api.config.set("desktopLyric.locked", locked);
-    const patch: Partial<DesktopLyricSettings> = { locked };
-    for (const listener of configListeners) listener(patch as DesktopLyricSettings);
+    applyLockedState(locked);
   });
   onLyricOverlayEvent<{ vertical: boolean }>("orientationChanged", ({ vertical }) => {
     const orientation: DesktopLyricOrientation = vertical ? "vertical" : "horizontal";
@@ -72,6 +80,9 @@ export const showDesktopLyricOverlay = async (): Promise<OverlayShowResult> => {
   const result = await lyricOverlayPlugin.show();
   if (result.ok) {
     pendingEnable = false;
+    // 原生 show() 成功必然已解锁；先同步设置再启动推送，避免 lockChanged 事件晚于
+    // show 返回时，同步器读到旧的 locked=true 又把浮窗锁回去
+    applyLockedState(false);
     setOverlayOpen(true);
     return result;
   }

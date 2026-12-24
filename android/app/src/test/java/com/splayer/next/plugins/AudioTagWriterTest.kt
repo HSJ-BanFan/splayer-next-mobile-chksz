@@ -81,6 +81,34 @@ class AudioTagWriterTest {
     }
 
     /**
+     * UTF-16 歌词的空描述符与正文各自带 BOM，供标准标签解析器识别
+     */
+    @Test
+    fun writesUtf16BomForEmptyLyricsDescriptor() {
+        val file = folder.newFile("lyrics.mp3")
+        file.writeBytes(audioPayload)
+
+        val result = AudioTagWriter.write(file, TagFields(lyrics = "[00:00.00]歌词"))
+
+        assertTrue(result.message, result.ok)
+        val payload = parseId3(file.readBytes()).frames.first { it.id == "USLT" }.payload
+        val expectedHead = byteArrayOf(
+            1,
+            'u'.code.toByte(),
+            'n'.code.toByte(),
+            'd'.code.toByte(),
+            0xFF.toByte(),
+            0xFE.toByte(),
+            0,
+            0,
+            0xFF.toByte(),
+            0xFE.toByte(),
+        )
+        assertArrayEquals(expectedHead, payload.copyOfRange(0, expectedHead.size))
+        assertEquals("[00:00.00]歌词", usltOf(parseId3(file.readBytes())))
+    }
+
+    /**
      * 重复写入不会叠加帧，旧值被新值替换
      */
     @Test
@@ -457,8 +485,14 @@ class AudioTagWriterTest {
      */
     private fun usltOf(tag: Id3Tag): String? {
         val payload = tag.frames.firstOrNull { it.id == "USLT" }?.payload ?: return null
-        if (payload.size <= 8) return null
-        return String(payload, 8, payload.size - 8, Charsets.UTF_16LE)
+        if (payload.size < 8) return null
+        var end = 4
+        while (end + 1 < payload.size && (payload[end].toInt() != 0 || payload[end + 1].toInt() != 0)) {
+            end += 2
+        }
+        if (end + 1 >= payload.size) return null
+        val start = end + 2
+        return String(payload, start, payload.size - start, Charsets.UTF_16)
     }
 
     /**

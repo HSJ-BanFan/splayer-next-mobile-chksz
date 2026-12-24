@@ -9,7 +9,9 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.splayer.next.overlay.CachedOverlayTimeline
 import com.splayer.next.overlay.LyricOverlayView
+import com.splayer.next.overlay.LyricOverlayCache
 import com.splayer.next.overlay.OverlayLine
 import com.splayer.next.overlay.OverlayStyle
 
@@ -28,6 +30,12 @@ class SplayerLyricOverlayPlugin : Plugin() {
 
     /** 浮窗实例，惰性创建，隐藏后保留样式与位置 */
     private var overlay: LyricOverlayView? = null
+
+    /** 按媒体项归属键保存当前曲与预置窗口的未来歌词 */
+    private val timelines = LyricOverlayCache()
+
+    /** 原生切歌监听，插件销毁时注销 */
+    private var removePlaybackObserver: (() -> Unit)? = null
 
     /** 上一次上报的悬浮窗权限状态，用于回到前台时判断是否变化 */
     private var permissionGranted = false
@@ -85,6 +93,7 @@ class SplayerLyricOverlayPlugin : Plugin() {
                 return@executeOnMainThread
             }
             val added = ensureOverlay().show()
+            applyCurrentTimeline()
             if (!added) {
                 // show() 失败后权限可能刚被系统回收，此时仍报 window-rejected 会让渲染层
                 // 跳过授权引导（那条分支没有任何提示），所以按最新权限状态决定失败原因
@@ -125,39 +134,130 @@ class SplayerLyricOverlayPlugin : Plugin() {
     }
 
     /**
-     * 下发整首歌词
-     * @param call - 当前调用，参数 lines 为歌词行数组，title 与 artist 用于无歌词占位
+     * 下发当前曲歌词
+     *
+     * 带 itemKey 时按原生当前归属校验，迟到的旧曲快照只进入有界缓存而不覆盖浮窗；
+     * 旧版调用未带 itemKey 时保持直接更新
+     * @param call - 当前调用，lines 为歌词行数组，itemKey 为归属键，title 与 artist 用于无歌词占位
      */
     @PluginMethod
     fun setLines(call: PluginCall) {
         bridge.executeOnMainThread {
-            val view = overlay ?: run {
+            val timeline = readTimeline(call)
+            val itemKey = call.getString("itemKey").orEmpty()
+            if (itemKey.isEmpty()) {
+                overlay?.updateLines(
+                    next = timeline.lines,
+                    songTitle = timeline.title,
+                    songArtist = timeline.artist,
+                )
                 call.resolve()
                 return@executeOnMainThread
             }
-            val raw = call.getArray("lines")
-            val parsed = mutableListOf<OverlayLine>()
-            if (raw != null) {
-                for (index in 0 until raw.length()) {
-                    val item = raw.optJSONObject(index) ?: continue
-                    val text = item.optString("text").trim()
-                    if (text.isEmpty()) continue
-                    parsed.add(
-                        OverlayLine(
-                            startTime = item.optLong("start", 0L),
-                            endTime = item.optLong("end", 0L),
-                            text = text,
-                            translation = item.optString("translation").trim(),
-                        ),
-                    )
-                }
+            timelines.put(itemKey, timeline)
+            val currentKey = SplayerPlayerBridge.playbackItemSnapshot()?.itemKey.orEmpty()
+            if (currentKey.isNotEmpty() && currentKey != itemKey) {
+                call.resolve()
+                return@executeOnMainThread
             }
-            view.updateLines(
-                next = parsed.sortedBy { it.startTime },
-                songTitle = call.getString("title").orEmpty(),
-                songArtist = call.getString("artist").orEmpty(),
-            )
+            overlay?.updateLines(timeline.lines, timeline.title, timeline.artist)
             call.resolve()
+        }
+    }
+
+    /**
+     * 预取未来曲目的歌词
+     *
+     * 只写缓存；若原生已切到该曲目则立即更新浮窗，避免预取回包晚于后台切歌
+     * @param call - 当前调用，itemKey 为窗口项归属键，lines/title/artist 为完整时间轴
+     */
+    @PluginMethod
+    fun prefetchLines(call: PluginCall) {
+        bridge.executeOnMainThread {
+            val itemKey = call.getString("itemKey").orEmpty().ifEmpty {
+                call.resolve()
+                return@executeOnMainThread
+            }
+            val timeline = readTimeline(call)
+            timelines.put(itemKey, timeline)
+            if (SplayerPlayerBridge.playbackItemSnapshot()?.itemKey == itemKey) {
+                overlay?.updateLines(timeline.lines, timeline.title, timeline.artist)
+            }
+            call.resolve()
+        }
+    }
+
+    /**
+     * 清空歌词缓存
+     *
+     * 歌词格式、翻译等偏好变化或停止桌面歌词时调用，下一次下发会重新建立当前曲时间轴
+     * @param call - 当前调用
+     */
+    @PluginMethod
+    fun clearLyricCache(call: PluginCall) {
+        bridge.executeOnMainThread {
+            timelines.clear()
+            overlay?.updateLines(emptyList(), "", "")
+            call.resolve()
+        }
+    }
+
+    /**
+     * 把原生请求里的歌词字段解析成时间轴快照
+     * @param call - 包含 lines、title 与 artist 的插件调用
+     * @returns 按起始时间排序的歌词快照
+     */
+    private fun readTimeline(call: PluginCall): CachedOverlayTimeline {
+        val raw = call.getArray("lines")
+        val parsed = mutableListOf<OverlayLine>()
+        if (raw != null) {
+            for (index in 0 until raw.length()) {
+                val item = raw.optJSONObject(index) ?: continue
+                val text = item.optString("text").trim()
+                if (text.isEmpty()) continue
+                parsed.add(
+                    OverlayLine(
+                        startTime = item.optLong("start", 0L),
+                        endTime = item.optLong("end", 0L),
+                        text = text,
+                        translation = item.optString("translation").trim(),
+                    ),
+                )
+            }
+        }
+        return CachedOverlayTimeline(
+            lines = parsed.sortedBy { it.startTime },
+            title = call.getString("title").orEmpty(),
+            artist = call.getString("artist").orEmpty(),
+        )
+    }
+
+    /**
+     * 按原生当前媒体项的归属键刷新浮窗
+     *
+     * 当前项没有预取时间轴时清空上一首的歌词，保留现有曲名展示
+     */
+    private fun applyCurrentTimeline() {
+        val itemKey = SplayerPlayerBridge.playbackItemSnapshot()?.itemKey.orEmpty()
+        if (itemKey.isEmpty()) return
+        val view = overlay ?: return
+        val timeline = timelines.get(itemKey)
+        if (timeline == null) {
+            view.updateLines(
+                next = emptyList(),
+                songTitle = "",
+                songArtist = "",
+            )
+            return
+        }
+        view.updateLines(timeline.lines, timeline.title, timeline.artist)
+    }
+
+    override fun load() {
+        super.load()
+        removePlaybackObserver?.invoke()
+        removePlaybackObserver = SplayerPlayerBridge.addPlaybackItemObserver {
+            bridge.executeOnMainThread { applyCurrentTimeline() }
         }
     }
 
@@ -254,6 +354,9 @@ class SplayerLyricOverlayPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        removePlaybackObserver?.invoke()
+        removePlaybackObserver = null
+        timelines.clear()
         overlay?.release()
         super.handleOnDestroy()
     }

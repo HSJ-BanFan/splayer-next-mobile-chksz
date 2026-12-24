@@ -15,16 +15,6 @@ import { getAppPaths, joinUnder } from "./paths";
 /** 空操作，用于需要保持 Promise 形状的桌面专属方法 */
 const noop = (): void => {};
 
-/** 无法读取系统字体时的回退集合，保证设置页字体下拉可用 */
-const FALLBACK_FONTS = [
-  "sans-serif",
-  "serif",
-  "monospace",
-  "Noto Sans CJK SC",
-  "Source Han Sans SC",
-  "Roboto",
-];
-
 /**
  * 由 UA 推断进程架构
  * @returns 架构标识，与桌面 `osInfo.arch` 取值风格一致
@@ -83,8 +73,7 @@ const subscribeIntent = <T>(eventName: string, handler: (payload: T) => void): (
  */
 const listFonts = async (): Promise<string[]> => {
   const result = await callStoreExtension<{ fonts: string[] }>("listFonts");
-  const fonts = result.value?.fonts ?? [];
-  return fonts.length > 0 ? fonts : [...FALLBACK_FONTS];
+  return result.value?.fonts ?? [];
 };
 
 /**
@@ -221,7 +210,8 @@ const buildSystemApi = (osInfo: SystemApi["osInfo"]): AndroidSystemApi => ({
   fetchRemoteBytes,
   saveFile,
   relaunch,
-  testNetworkProxy: async () => true,
+  // Android 网络栈不读取桌面代理配置，不虚报连通
+  testNetworkProxy: async () => false,
   onProtocolUrl: (callback) =>
     subscribeIntent<{ url: string }>("protocolUrl", (payload) => callback(payload.url)),
   consumePendingProtocolUrl: async () => {

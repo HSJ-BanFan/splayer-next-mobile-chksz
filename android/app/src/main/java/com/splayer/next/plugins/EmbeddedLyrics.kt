@@ -293,11 +293,12 @@ internal object EmbeddedLyrics {
     private fun unsynchronisedLyricText(payload: ByteArray): String {
         if (payload.size < 4) return ""
         val encoding = payload[0].toInt() and 0xFF
-        // 1 字节编码 + 3 字节语言之后是内容描述符与正文
-        val body = decodeText(payload.copyOfRange(4, payload.size), encoding)
-        val separator = body.indexOf('\u0000')
-        val text = if (separator >= 0) body.substring(separator + 1) else body
-        return cleanLyric(text)
+        // 描述符和正文各自带 BOM，按终止符切出正文后再解码，避免空描述符的终止符被误当成正文
+        val descriptorEnd = findTerminated(payload, 4, encoding)
+        if (descriptorEnd < 0) return ""
+        val textStart = descriptorEnd + terminatorLength(encoding)
+        if (textStart >= payload.size) return ""
+        return cleanLyric(decodeText(payload.copyOfRange(textStart, payload.size), encoding))
     }
 
     /**

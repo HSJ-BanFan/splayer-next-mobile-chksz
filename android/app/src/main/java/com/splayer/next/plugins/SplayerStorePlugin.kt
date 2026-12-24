@@ -432,6 +432,20 @@ class SplayerStorePlugin : Plugin() {
     }
 
     /**
+     * 重建当前 Activity 以重新加载界面与设置
+     * @param call - 原生调用，用于回传是否成功发起重建
+     */
+    @PluginMethod
+    fun relaunch(call: PluginCall) {
+        if (bridge.activity == null) {
+            call.reject("当前没有可重建的 Activity")
+            return
+        }
+        call.resolve()
+        bridge.activity?.recreate()
+    }
+
+    /**
      * 读取系统栏安全区，单位 dp
      * 说明：Android WebView 的 env(safe-area-inset-*) 多数机型恒为 0，
      * 渲染层启动时取真实值写入 --safe-top / --safe-bottom，避免内容顶到状态栏下

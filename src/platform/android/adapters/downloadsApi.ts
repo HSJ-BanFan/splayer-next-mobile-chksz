@@ -42,6 +42,12 @@ const FILE_VERSION = 1;
 /** 文件名最大长度，避免超出文件系统限制 */
 const MAX_NAME_LENGTH = 120;
 
+/** 默认文件名模板，与设置默认值一致 */
+const DEFAULT_FILE_TEMPLATE = "{artist} - {title}";
+
+/** 下载重名处理策略 */
+type OverwritePolicy = "rename" | "overwrite" | "skip";
+
 /** 外部目录条目的固定前缀，与普通应用私有路径区分开 */
 const STORAGE_PATH_PREFIX = "tree:";
 
@@ -193,8 +199,26 @@ const currentDownloadDir = (): string => configuredDownloadDir() ?? DEFAULT_DOWN
  * @returns 分类方案，非法值按不分文件夹处理
  */
 const folderScheme = (): DownloadFolderScheme => {
-  const value = getConfigValue("system.download.folderScheme");
+  const value = getConfigValue("download.folderScheme");
   return value === "artist" || value === "artist-album" ? value : "none";
+};
+
+/**
+ * 取下载文件名模板
+ * @returns 配置的模板，未配置或为空时使用默认模板
+ */
+const fileTemplate = (): string => {
+  const value = getConfigValue("download.fileTemplate");
+  return typeof value === "string" && value.trim() ? value : DEFAULT_FILE_TEMPLATE;
+};
+
+/**
+ * 取下载重名处理策略
+ * @returns 重名策略，非法值按加序号处理
+ */
+const overwritePolicy = (): OverwritePolicy => {
+  const value = getConfigValue("download.overwritePolicy");
+  return value === "overwrite" || value === "skip" ? value : "rename";
 };
 
 /**
@@ -329,82 +353,191 @@ const sanitizeSegment = (name: string): string => {
   /** 控制字符用码点构造，避免在正则字面量里写转义序列 */
   const controlChars = new RegExp(`[${String.fromCharCode(0)}-${String.fromCharCode(31)}]`, "g");
   return name
-    .replace(/[\\/:*?"<>|]/g, "_")
-    .replace(controlChars, "_")
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(controlChars, " ")
+    .replace(/\s+/g, " ")
     .trim()
-    .slice(0, MAX_NAME_LENGTH);
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, MAX_NAME_LENGTH)
+    .replace(/^\.+|\.+$/g, "")
+    .trim();
 };
 
 /**
- * 生成安全的下载文件名
- * @param track - 目标曲目
- * @returns 不含路径分隔符的文件名
+ * 填充文件名模板里的占位符
+ * @param template - 文件名模板
+ * @param vars - 占位符取值
+ * @returns 填充后的原始文件名
  */
-const safeFileName = (track: Track): string => {
-  const artist = track.artists
-    .map((item) => item.name)
-    .filter(Boolean)
-    .join(", ");
-  const raw = artist ? `${artist} - ${track.title}` : track.title;
-  return sanitizeSegment(raw) || track.id;
-};
+const fillTemplate = (
+  template: string,
+  vars: Record<"artist" | "title" | "album", string>,
+): string =>
+  template
+    .replace(/\{artist\}/g, vars.artist)
+    .replace(/\{title\}/g, vars.title)
+    .replace(/\{album\}/g, vars.album);
 
-/** 从 URL 推断扩展名 */
+/**
+ * 从 URL 推断扩展名
+ * @param url - 音频地址
+ * @returns 扩展名（不含点），无法识别时为 undefined
+ */
 const extensionOf = (url: string): string | undefined => {
   const match = /\.([a-z0-9]{2,5})(?:$|\?)/i.exec(url.split("/").pop() ?? "");
   return match ? match[1].toLowerCase() : undefined;
 };
 
 /**
- * 拼出下载文件名，声明格式优先
+ * 取下载音频扩展名，声明格式优先并校验格式字符
  * @param req - 下载请求
- * @returns 带扩展名的文件名
+ * @returns 扩展名（不含点）
  */
-const downloadFileName = (req: DownloadRequest): string => {
-  const format = req.declaredFormat || extensionOf(req.url ?? "") || "mp3";
-  return `${safeFileName(req.track)}.${format}`;
+const audioFormat = (req: DownloadRequest): string => {
+  const declared = req.declaredFormat?.replace(/^\./, "").toLowerCase();
+  if (declared && /^[a-z0-9]{2,5}$/.test(declared)) return declared;
+  return extensionOf(req.url ?? "") || "mp3";
+};
+
+/**
+ * 渲染安全的音频基础文件名
+ * @param req - 下载请求
+ * @returns 不含扩展名与路径分隔符的文件名
+ */
+const baseFileName = (req: DownloadRequest): string => {
+  const vars = {
+    artist: req.track.artists
+      .map((item) => item.name)
+      .filter(Boolean)
+      .join(", "),
+    title: req.track.title,
+    album: req.track.album?.name ?? "",
+  };
+  return (
+    sanitizeSegment(fillTemplate(fileTemplate(), vars)) ||
+    sanitizeSegment(req.track.title) ||
+    "untitled"
+  );
 };
 
 /**
  * 拼出目标目录下的相对路径
  *
- * 智能分类生效时把歌手、专辑拼成子目录，文件名本身不再拆分
+ * 文件名整段视作单一名称，内部非法字符清洗掉；子目录只由智能分类决定
  * @param req - 下载请求
  * @returns 形如 `歌手/专辑/歌手 - 歌名.mp3` 的相对路径
  */
 const downloadRelativePath = (req: DownloadRequest): string => {
   const scheme = folderScheme();
-  if (scheme === "none") return downloadFileName(req);
-  const artist = req.track.artists.map((item) => item.name).join(", ");
+  const fileName = `${baseFileName(req)}.${audioFormat(req)}`;
+  if (scheme === "none") return fileName;
+  const artist = req.track.artists
+    .map((item) => item.name)
+    .filter(Boolean)
+    .join(", ");
   const album = req.track.album?.name ?? "";
   const segments = (scheme === "artist" ? [artist] : [artist, album])
     .map(sanitizeSegment)
     .filter(Boolean);
-  return [...segments, downloadFileName(req)].join("/");
+  return [...segments, fileName].join("/");
 };
 
 /**
- * 把文件名换成同名歌词文件
- * @param path - 音频文件路径
- * @returns 同一位置下的 .lrc 路径
+ * 拼出应用私有目录下的绝对路径
+ * @param dir - 目录地址
+ * @param relativePath - 目录内相对路径
+ * @returns 绝对路径
  */
-const lyricPath = (path: string): string => path.replace(/\.[^./]+$/, ".lrc");
+const joinPrivatePath = (dir: string, relativePath: string): string =>
+  `${dir.replace(/\/+$/, "")}/${relativePath.replace(/^\/+/, "")}`;
 
 /**
- * 在同目录写出同名歌词文件
- * @param audioPath - 任务记录里的音频路径
- * @param lyrics - 歌词文本
+ * 把文件路径的扩展名换成歌词扩展名
+ * @param path - 音频文件路径或编码路径
+ * @param extension - 目标扩展名，含点
+ * @returns 同位置的歌词路径；没有扩展名时直接追加
  */
-const writeLyricFile = async (audioPath: string, lyrics: string): Promise<void> => {
+const sidecarPath = (path: string, extension: string): string => {
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") ? `${path.slice(0, dot)}${extension}` : `${path}${extension}`;
+};
+
+/**
+ * 判断下载目录内是否已有指定文件
+ * @param dir - 目录地址
+ * @param relativePath - 目录内相对路径
+ * @returns 文件是否存在
+ */
+const targetExists = async (dir: string, relativePath: string): Promise<boolean> => {
+  if (isExternalDir(dir)) return (await resolveStorageEntry(dir, relativePath)) !== null;
+  const { exists } = await storePlugin.exists({ path: joinPrivatePath(dir, relativePath) });
+  return exists;
+};
+
+/**
+ * 删除下载目录内的指定文件
+ * @param dir - 目录地址
+ * @param relativePath - 目录内相对路径
+ */
+const removeTarget = async (dir: string, relativePath: string): Promise<void> => {
+  if (isExternalDir(dir)) await removeStorageEntry(dir, relativePath);
+  else await storePlugin.remove({ path: joinPrivatePath(dir, relativePath) });
+};
+
+/**
+ * 重名时按序号生成不冲突的相对路径
+ * @param dir - 目录地址
+ * @param relativePath - 期望的相对路径
+ * @returns 可用的相对路径，形如 `歌手/歌名 (2).mp3`
+ */
+const dedupeRelativePath = async (dir: string, relativePath: string): Promise<string> => {
+  if (!(await targetExists(dir, relativePath))) return relativePath;
+  const dot = relativePath.lastIndexOf(".");
+  const slash = relativePath.lastIndexOf("/");
+  const stem = dot > slash ? relativePath.slice(0, dot) : relativePath;
+  const ext = dot > slash ? relativePath.slice(dot) : "";
+  for (let seq = 2; ; seq++) {
+    const candidate = `${stem} (${seq})${ext}`;
+    if (!(await targetExists(dir, candidate))) return candidate;
+  }
+};
+
+/**
+ * 在同目录写出同名歌词或 TTML 文件
+ * @param audioPath - 任务记录里的音频路径
+ * @param extension - 歌词扩展名，含点
+ * @param text - 文件文本
+ */
+const writeSidecarFile = async (
+  audioPath: string,
+  extension: string,
+  text: string,
+): Promise<void> => {
   const storage = decodeStoragePath(audioPath);
   try {
     if (storage) {
-      await writeStorageText(storage.dir, lyricPath(storage.relativePath), lyrics);
+      await writeStorageText(storage.dir, sidecarPath(storage.relativePath, extension), text);
       return;
     }
-    await storePlugin.writeText({ path: lyricPath(audioPath), text: lyrics });
+    await storePlugin.writeText({ path: sidecarPath(audioPath, extension), text });
   } catch (error) {
     console.warn("[download] 歌词写入失败", error);
+  }
+};
+
+/**
+ * 清理目标音频已有的同名歌词文件，避免覆盖下载后残留旧歌词
+ * @param dir - 目录地址
+ * @param relativePath - 音频相对路径
+ */
+const removeSidecars = async (dir: string, relativePath: string): Promise<void> => {
+  for (const extension of [".lrc", ".ttml"]) {
+    try {
+      await removeTarget(dir, sidecarPath(relativePath, extension));
+    } catch (error) {
+      console.warn("[download] 旧歌词清理失败", error);
+    }
   }
 };
 
@@ -459,6 +592,10 @@ const runRequest = async (req: DownloadRequest, record: DownloadTask): Promise<v
   replaceTask(downloading);
   emitProgress({ taskId: req.taskId, received: 0, total: downloading.total });
   const dir = currentDownloadDir();
+  const policy = overwritePolicy();
+  const desiredPath = downloadRelativePath(req);
+  const storedPath = (relativePath: string): string =>
+    isExternalDir(dir) ? encodeStoragePath(dir, relativePath) : joinPrivatePath(dir, relativePath);
   let errorCode: ErrorCode = ErrorCode.NETWORK_ERROR;
   try {
     // 旧系统写公共音乐目录要先拿到存储权限，拿不到时给出可读的失败原因
@@ -466,9 +603,20 @@ const runRequest = async (req: DownloadRequest, record: DownloadTask): Promise<v
       errorCode = ErrorCode.PERMISSION_DENIED;
       throw new Error("DOWNLOAD_NO_STORAGE_ACCESS");
     }
+    if (policy === "skip" && (await targetExists(dir, desiredPath))) {
+      const skipped: DownloadTask = {
+        ...downloading,
+        status: "done",
+        filePath: storedPath(desiredPath),
+        finishedAt: Date.now(),
+      };
+      replaceTask(skipped);
+      await persist();
+      return;
+    }
     const response = await httpPlugin.request({
       url: req.url,
-      saveTo: { filename: downloadFileName(req) },
+      saveTo: { filename: desiredPath.split("/").pop() ?? desiredPath, suffix: "" },
     });
     if (canceled.has(req.taskId)) {
       canceled.delete(req.taskId);
@@ -478,9 +626,19 @@ const runRequest = async (req: DownloadRequest, record: DownloadTask): Promise<v
     if (!response.savedPath) throw new Error("DOWNLOAD_SAVE_FAILED");
     // 标签就地写进临时文件，随后的目录提交只会复制已带标签的文件，不必回读音频
     const tagsWritten = await writeDownloadTags(response.savedPath, req);
-    const filePath = await commitDownload(dir, downloadRelativePath(req), response.savedPath);
+    let targetPath = desiredPath;
+    if (policy === "overwrite") {
+      if (await targetExists(dir, targetPath)) await removeTarget(dir, targetPath);
+      await removeSidecars(dir, targetPath);
+    } else if (policy === "rename") {
+      targetPath = await dedupeRelativePath(dir, targetPath);
+    }
+    const filePath = await commitDownload(dir, targetPath, response.savedPath);
     if (req.tagOptions.writeLrc && req.lyricText) {
-      await writeLyricFile(filePath, req.lyricText);
+      await writeSidecarFile(filePath, ".lrc", req.lyricText);
+    }
+    if (req.tagOptions.saveTtml && req.ttmlText) {
+      await writeSidecarFile(filePath, ".ttml", req.ttmlText);
     }
     const finished: DownloadTask = {
       ...downloading,
@@ -604,7 +762,8 @@ export const createDownloadApi = (): DownloadApi => ({
     if (!task) return;
     if (task.filePath) {
       await removeFile(task.filePath);
-      await removeFile(task.filePath.replace(/\.[^./]+$/, ".lrc"));
+      await removeFile(sidecarPath(task.filePath, ".lrc"));
+      await removeFile(sidecarPath(task.filePath, ".ttml"));
     }
     tasks = (tasks ?? []).filter((item) => item.taskId !== taskId);
     await persist();

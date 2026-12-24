@@ -10,7 +10,7 @@ import android.graphics.Path
 import android.os.SystemClock
 import android.text.Layout
 import android.util.Log
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.max
@@ -28,11 +28,8 @@ internal class ProgressTextView(context: Context) : TextView(context) {
         /** 播放边缘走到视口这个比例就开始滚动，让下一段在贴到边界之前先露出来 */
         private const val SCROLL_TRIGGER_RATIO = 0.62f
 
-        /** 滚动位移动画时长，跨多拍缓动完成，短了会追不上换行、长了像硬跳 */
-        private const val SCROLL_ANIM_MS = 280L
-
-        /** 滚动距离小于该像素值时直接贴合目标，避免连续小幅推进打断动画 */
-        private const val SCROLL_SNAP_PX = 16f
+        /** 停止跟滚后落位到整字边界的过渡时长 */
+        private const val SCROLL_SETTLE_MS = 160L
 
         /** 截断处的省略号，只在被钳制且不滚动的横排里出现 */
         private const val ELLIPSIS = "…"
@@ -42,9 +39,6 @@ internal class ProgressTextView(context: Context) : TextView(context) {
 
         /** 跑马灯停在行首的时长，留出看清开头的时间 */
         private const val MARQUEE_START_HOLD_MS = 700L
-
-        /** 跑马灯停在行尾的时长，末尾几个字要能完整看住 */
-        private const val MARQUEE_END_HOLD_MS = 700L
 
         /** 偏移变化不到该像素值就不重绘，行首行尾的停顿期间不空转 */
         private const val MARQUEE_REDRAW_PX = 0.5f
@@ -94,13 +88,30 @@ internal class ProgressTextView(context: Context) : TextView(context) {
     /** 当前滚动偏移，横排是 x、竖排是 y，单位 px */
     private var scrollOffset = 0f
 
-    /** 滚动目标值，只在推进到视口边缘时增大，避免来回抖 */
+    /** 滚动目标值，跟随播放时与连续偏移一致，暂停后落在整字边界上 */
     private var scrollTarget = 0f
 
-    /** 复用的滚动动画，换句或跨过视口才重启，逐帧推进里不会新建 */
-    private val scrollAnimator = ValueAnimator.ofFloat(0f, 0f).apply {
-        duration = SCROLL_ANIM_MS
-        interpolator = DecelerateInterpolator()
+    /** 播放中为 true：纵向偏移连续跟随已播放边缘；暂停后落位到整字边界 */
+    var scrollPlaying: Boolean = false
+        private set
+
+    /** 静止时是否吸附到整字边界，切句叠层复制的是运动中画面，需要保持原偏移 */
+    var settleToGlyphWhenIdle: Boolean = true
+
+    /** 暂停落位后重新起播时保留的偏移下限，避免起播瞬间回跳到落位前的连续偏移 */
+    private var resumeFloor = 0f
+
+    /** 起播时落位造成的偏差幅度，连续偏移跌出这个范围视为向后拖动定位 */
+    private var resumeSpan = 0f
+
+    /** 滚动动画的起止偏移，过渡期间按纯逻辑插值函数计算当前偏移 */
+    private var scrollAnimStart = 0f
+    private var scrollAnimTarget = 0f
+
+    /** 复用的滚动动画，只负责推进 0-1 的线性进度，具体偏移由策略函数插值 */
+    private val scrollAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = SCROLL_SETTLE_MS
+        interpolator = LinearInterpolator()
     }
 
     /** 滚动动画的起始时刻，动画结束时用来算这一段的时长 */
@@ -139,7 +150,11 @@ internal class ProgressTextView(context: Context) : TextView(context) {
 
     init {
         scrollAnimator.addUpdateListener { animation ->
-            scrollOffset = animation.animatedValue as Float
+            scrollOffset = LyricScrollPolicy.interpolate(
+                scrollAnimStart,
+                scrollAnimTarget,
+                animation.animatedValue as Float,
+            )
             invalidate()
         }
         scrollAnimator.addListener(object : AnimatorListenerAdapter() {
@@ -158,39 +173,131 @@ internal class ProgressTextView(context: Context) : TextView(context) {
         scrollAnimator.cancel()
         scrollOffset = 0f
         scrollTarget = 0f
+        clearResumeFloor()
         marqueeElapsed = 0L
         drawnOffset = 0f
         invalidate()
     }
 
     /**
-     * 让正在唱的位置提前留在视口内
+     * 切换滚动跟随状态
+     * @param playing - 播放中为 true，暂停或停止为 false
+     */
+    fun setScrollPlaying(playing: Boolean) {
+        if (scrollPlaying == playing) return
+        scrollPlaying = playing
+        if (playing) rememberResumeFloor() else clearResumeFloor()
+        if (!playing && scrollEnabled) invalidate()
+    }
+
+    /** 记录起播瞬间落位边界比连续偏移多出的距离，作为重新跟滚前的下限 */
+    private fun rememberResumeFloor() {
+        val layout = layout
+        val viewport = verticalViewport()
+        if (!scrollEnabled || layout == null || viewport <= 0f || totalLength <= viewport) {
+            clearResumeFloor()
+            return
+        }
+        val bounds = glyphBounds(layout)
+        val rawNow = LyricScrollPolicy.followOffset(
+            (ratio * totalLength).toInt().toFloat(),
+            viewport,
+            SCROLL_TRIGGER_RATIO,
+            LyricScrollPolicy.maxAlignedOffset(bounds, viewport),
+        )
+        resumeFloor = scrollOffset
+        resumeSpan = (scrollOffset - rawNow).coerceAtLeast(0f)
+    }
+
+    /** 清除起播下限，暂停、换行或重置时调用 */
+    private fun clearResumeFloor() {
+        resumeFloor = 0f
+        resumeSpan = 0f
+    }
+
+    /**
+     * 停止跟滚后把偏移对齐到整字边界
      *
-     * 触发点从"贴到视口边缘"前移到视口 62%，演唱推进到该位置就开始滚动，下一段在进入
-     * 边界之前先露出来；动画没走完时再次推进从当前偏移续接，只抬高目标值，不回退
-     * @param edge - 已播放像素长度，横排为 x 方向、竖排为 y 方向
+     * 只对纵向滚动生效；落位动画途中仍按连续偏移绘制，结束后上下边缘只剩完整字形
+     */
+    fun settleScroll() {
+        if (!scrollEnabled || !isAttachedToWindow) return
+        val layout = layout ?: return
+        val viewport = verticalViewport()
+        if (viewport <= 0f) return
+        val bounds = glyphBounds(layout)
+        val target = LyricScrollPolicy.snapUp(scrollOffset, bounds)
+            .coerceAtMost(LyricScrollPolicy.maxAlignedOffset(bounds, viewport))
+        if (abs(target - scrollOffset) < MARQUEE_REDRAW_PX) {
+            scrollAnimator.cancel()
+            scrollOffset = target
+            scrollTarget = target
+            invalidate()
+            return
+        }
+        startScrollAnimation(target)
+    }
+
+    /**
+     * 从当前偏移平滑过渡到对齐后的目标偏移
+     * @param target - 目标偏移，px，必须落在字形边界上
+     */
+    private fun startScrollAnimation(target: Float) {
+        scrollAnimator.cancel()
+        scrollAnimStart = scrollOffset
+        scrollAnimTarget = target
+        scrollTarget = target
+        scrollAnimator.start()
+    }
+
+    /** 纵向滚动的可视高度，扣掉上下内边距 */
+    private fun verticalViewport(): Float =
+        (height - compoundPaddingTop - compoundPaddingBottom).coerceAtLeast(0).toFloat()
+
+    /**
+     * 跟随已播放边缘推进纵向滚动
+     *
+     * 播放中偏移按像素连续增长，不再吸附到整字边界，逐帧只改平移量；暂停或拖动定位时
+     * 直接落位到整字边界，保证静止画面上下都只出现完整字形
+     * @param edge - 已播放像素长度，纵向为 y 方向
      */
     private fun followPlayedEdge(edge: Int) {
         if (!scrollEnabled) return
-        val viewport = if (vertical) height.toFloat() else width.toFloat()
+        val layout = layout ?: return
+        val viewport = verticalViewport()
         if (viewport <= 0f || totalLength <= viewport) return
-        val trigger = viewport * SCROLL_TRIGGER_RATIO
-        if (edge <= trigger) return
-        val next = snapToGlyph((edge - trigger).coerceAtMost(totalLength - viewport), layout ?: return)
-        if (next <= scrollTarget) return
-        val from = scrollOffset.toInt()
-        scrollTarget = next.coerceAtLeast(0f)
-        // 距目标只差几个像素时直接贴上去，目标频繁小幅推进时不会反复重启动画
-        if (scrollTarget - scrollOffset < SCROLL_SNAP_PX) {
-            scrollOffset = scrollTarget
+        val bounds = glyphBounds(layout)
+        val maxOffset = LyricScrollPolicy.maxAlignedOffset(bounds, viewport)
+        val raw = LyricScrollPolicy.followOffset(
+            edge.toFloat(),
+            viewport,
+            SCROLL_TRIGGER_RATIO,
+            maxOffset,
+        )
+        if (scrollPlaying) {
+            scrollAnimator.cancel()
+            var next = raw
+            if (resumeFloor > 0f) {
+                // 连续偏移追上落位边界前先停在原地，跌出落位偏差说明是向后定位，立即放开
+                if (raw >= resumeFloor || raw < resumeFloor - resumeSpan - 1f) {
+                    clearResumeFloor()
+                } else {
+                    next = resumeFloor
+                }
+            }
+            scrollTarget = next
+            // 不足半像素的推进先不重绘，差值在后续帧累计后再一起画出来
+            if (abs(next - scrollOffset) < MARQUEE_REDRAW_PX) return
+            scrollOffset = next
             invalidate()
-            Log.d("LyricOverlay", "autoscroll snap from=$from to=${scrollTarget.toInt()}")
             return
         }
+        val aligned = LyricScrollPolicy.snapUp(raw, bounds).coerceAtMost(maxOffset)
+        if (abs(aligned - scrollOffset) < MARQUEE_REDRAW_PX && !scrollAnimator.isRunning) return
         scrollAnimator.cancel()
-        scrollAnimator.setFloatValues(scrollOffset, scrollTarget)
-        scrollAnimator.start()
-        Log.d("LyricOverlay", "autoscroll from=$from to=${scrollTarget.toInt()} trigger=threshold")
+        scrollOffset = aligned
+        scrollTarget = aligned
+        invalidate()
     }
 
     /**
@@ -229,25 +336,15 @@ internal class ProgressTextView(context: Context) : TextView(context) {
     /**
      * 跑马灯的偏移
      *
-     * 行首停顿 → 滚到行尾 → 行尾停顿 → 滚回行首，一环接一环；单程时长由距离与速度决定，
-     * 于是同一句歌词的偏移只跟已经唱过的时长有关，回算不累积误差
+     * 行首停顿后单向滚到行尾并一直停住，换句时随滚动基准清零；时长由距离与速度决定，
+     * 于是同一句歌词的偏移只跟已经唱过的时长有关，回算不累积误差且不会中途弹回
      * @param elapsed - 当前行已播放的时长，毫秒
      * @param distance - 需要滚动的距离，px
      * @returns 横向偏移，px
      */
     private fun marqueeOffsetAt(elapsed: Long, distance: Float): Float {
-        if (elapsed <= 0L || distance <= 0f) return 0f
         val speedPx = MARQUEE_SPEED_DP_PER_SEC * resources.displayMetrics.density
-        val legMs = max(1L, (distance / speedPx * 1000f).toLong())
-        val backwardStart = MARQUEE_START_HOLD_MS + legMs + MARQUEE_END_HOLD_MS
-        val period = backwardStart + legMs
-        val t = elapsed % period
-        return when {
-            t < MARQUEE_START_HOLD_MS -> 0f
-            t < MARQUEE_START_HOLD_MS + legMs -> distance * ((t - MARQUEE_START_HOLD_MS).toFloat() / legMs)
-            t < backwardStart -> distance
-            else -> distance * (1f - (t - backwardStart).toFloat() / legMs)
-        }
+        return LyricScrollPolicy.marqueeOffset(elapsed, distance, speedPx, MARQUEE_START_HOLD_MS)
     }
 
     /**
@@ -259,12 +356,8 @@ internal class ProgressTextView(context: Context) : TextView(context) {
      * @param layout - 当前排版
      * @returns 不小于 `offset` 的最小字形边界
      */
-    private fun snapToGlyph(offset: Float, layout: Layout): Float {
-        if (offset <= 0f) return 0f
-        val bounds = glyphBounds(layout)
-        for (bound in bounds) if (bound >= offset) return bound
-        return bounds[bounds.size - 1]
-    }
+    private fun snapToGlyph(offset: Float, layout: Layout): Float =
+        LyricScrollPolicy.snapUp(offset, glyphBounds(layout))
 
     /**
      * 整字边界表，同一份排版只算一次
@@ -359,19 +452,31 @@ internal class ProgressTextView(context: Context) : TextView(context) {
         val previousColor = paint.color
         // 和 TextView 自身一样把排版坐标平移到内容区左上角，padding 与 gravity 的偏移才不会让裁剪错位；
         // 横排装不下时走跑马灯、竖排超长时走进度滚动，两者互斥，共用同一份平移量；
-        // 平移量只在停顿时取整字边界，滚动途中按像素平移，否则动画会被量化成一格一格
+        // 运动中按像素平移，只有静止或停顿落位时才对齐到整字边界
         val distance = if (marqueeEnabled) marqueeDistanceOf(layout) else 0f
         val marquee = marqueeOffsetAt(marqueeElapsed, distance)
-        val settled = marquee <= 0f || marquee >= distance
-        val offset = if (distance > 0f) {
-            if (settled) snapToGlyph(marquee, layout) else marquee
-        } else if (scrollEnabled) {
-            snapToGlyph(scrollOffset, layout)
-        } else {
-            0f
+        val marqueeSettled = marquee <= 0f || marquee >= distance
+        val boundaries = if (distance > 0f || scrollEnabled) glyphBounds(layout) else null
+        val scrollAnimating = scrollEnabled && scrollAnimator.isRunning
+        val scrollIdleSnap = scrollEnabled && !scrollAnimating && !scrollPlaying && settleToGlyphWhenIdle
+        val offset = when {
+            distance > 0f && boundaries != null ->
+                if (marqueeSettled) LyricScrollPolicy.snapUp(marquee, boundaries) else marquee
+            scrollEnabled && boundaries != null ->
+                if (scrollIdleSnap) {
+                    LyricScrollPolicy.snapDown(scrollOffset, boundaries)
+                } else {
+                    scrollOffset.coerceAtLeast(0f)
+                }
+            else -> 0f
         }
         drawnOffset = offset
-        val moving = distance > 0f && !settled
+        // 运动中的帧按视口矩形裁切，允许字形从边缘滚进滚出；静止后按完整字形边界收边
+        val moving = (distance > 0f && !marqueeSettled) ||
+            (
+                scrollEnabled && boundaries != null && !scrollIdleSnap &&
+                    abs(offset - LyricScrollPolicy.snapDown(offset, boundaries)) > 0.01f
+                )
         val cut = if (moving) null else truncateCut(layout, offset)
         canvas.save()
         canvas.translate(
@@ -379,9 +484,13 @@ internal class ProgressTextView(context: Context) : TextView(context) {
             extendedPaddingTop.toFloat() - if (vertical) offset else 0f,
         )
         if (moving) {
-            // 滚动途中两端允许半个字滚出视口，按视口矩形裁切；停顿时才按字形边界收边
-            val usable = (width - compoundPaddingLeft - compoundPaddingRight).toFloat()
-            canvas.clipRect(offset, 0f, offset + usable, layout.height.toFloat())
+            if (vertical) {
+                // 纵向滚动途中上下允许半个字滚出视口，按纵向视口矩形裁切
+                canvas.clipRect(0f, offset, layout.width.toFloat(), offset + verticalViewport())
+            } else {
+                val usable = (width - compoundPaddingLeft - compoundPaddingRight).toFloat()
+                canvas.clipRect(offset, 0f, offset + usable, layout.height.toFloat())
+            }
         } else if (cut != null) {
             // 内容被视口切掉时按字形边界裁剪，半个字不留在边界上
             canvas.clipPath(truncateClip(layout, cut))
@@ -422,19 +531,12 @@ internal class ProgressTextView(context: Context) : TextView(context) {
         if (vertical) {
             val usable = (height - compoundPaddingTop - compoundPaddingBottom).toFloat()
             if (usable <= 0f) return null
-            val limit = offset + usable
-            var acc = 0f
-            var kept = 0
-            for (line in 0 until layout.lineCount) {
-                val lineHeight =
-                    (layout.getLineBottom(line) - layout.getLineTop(line)).toFloat()
-                if (acc + lineHeight > limit) break
-                acc += lineHeight
-                kept++
-            }
-            if (kept >= layout.lineCount) return null
-            logClip(acc, limit)
-            return TruncateCut(layout.width.toFloat(), acc, false, 0f)
+            val bounds = glyphBounds(layout)
+            // 上下边界都落在字形边界上，视口高度不是字高整数倍时底部留白而不是露半个字
+            val window = LyricScrollPolicy.visibleGlyphWindow(bounds, offset, usable)
+            if (window.end >= bounds[bounds.size - 1]) return null
+            logClip(window.end, offset + usable)
+            return TruncateCut(layout.width.toFloat(), window.end, false, 0f)
         }
         val usable = (width - compoundPaddingLeft - compoundPaddingRight).toFloat()
         if (usable <= 0f) return null

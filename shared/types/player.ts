@@ -142,11 +142,21 @@ export interface Track {
   year?: number;
   /** 流派/风格 */
   genre?: string;
+  /** 综合评分，详情接口可能返回数字、字符串或对象 */
+  rating?: number | string | Record<string, unknown>;
+  /** 评分上限，缺省时由归一化逻辑推断 */
+  ratingMax?: number;
+  /** 参与评分的人数 */
+  ratingCount?: number;
+  /** 列表或详情返回的分面属性，键为分类名，值为分类内容 */
+  facets?: Record<string, unknown> | unknown[];
+  /** 歌曲标签，用于派生风格、情绪等分面 */
+  tags?: string[];
   /** 时长（毫秒） */
   duration: number;
-  /** 封面 */
+  /** 歌曲自身封面缩略图，不含所属专辑的封面 */
   cover?: string;
-  /** 原始封面 */
+  /** 歌曲自身封面原图，不含所属专辑的封面 */
   coverOriginal?: string;
   /** 文件大小（字节） */
   fileSize?: number;
@@ -242,6 +252,40 @@ export interface PlayerStatus {
   volume: number;
   speed: number;
   isFinished: boolean;
+  /** 原生实际播放倍率 */
+  playbackSpeed?: number;
+  /** 原生实际音调倍率 */
+  effectivePitch?: number;
+  /** 当前独立移调的半音数 */
+  pitchSemitones?: number;
+  /** 音调是否随速度同步 */
+  pitchSync?: boolean;
+  /** 用户请求的均衡器开关 */
+  equalizerRequested?: boolean;
+  /** 均衡器是否真实生效 */
+  equalizerActive?: boolean;
+  /** 系统效果器实际收到的设备频段增益 dB */
+  equalizerBands?: number[];
+  /** 当前前置增益 dB */
+  equalizerPreamp?: number;
+  /** 系统效果器的真实能力 */
+  equalizerCapabilities?: EqualizerCapabilities;
+}
+
+/** 系统均衡器与前置增益能力范围 */
+export interface EqualizerCapabilities {
+  /** 设备真实频段数 */
+  bandCount: number;
+  /** 设备支持的最小频段增益 dB */
+  minGainDb: number;
+  /** 设备支持的最大频段增益 dB */
+  maxGainDb: number;
+  /** 前置增益下限 dB */
+  preampMinDb: number;
+  /** 前置增益上限 dB */
+  preampMaxDb: number;
+  /** 与设备频段一一对应的中心频率 Hz */
+  centerFrequenciesHz: number[];
 }
 
 /** 音频输出设备 */
@@ -267,7 +311,17 @@ export type PlayerEvent =
   | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
   | { type: "seekTo"; data: { position: number; requestId?: string } }
   | { type: "ended"; generation?: number }
-  | { type: "trackAdvanced"; data: { mediaId: string; repeat?: boolean } }
+  | {
+      type: "trackAdvanced";
+      data: {
+        mediaId: string;
+        repeat?: boolean;
+        /** 原生回传的队列下标，用于区分重复曲目 */
+        queueIndex?: number;
+        /** 原生回传的曲目 id，用于校验队列下标 */
+        trackId?: string;
+      };
+    }
   | { type: "sourceError"; data: PlaybackFailure }
   | { type: "play" }
   | { type: "pause" }
@@ -330,6 +384,12 @@ export interface AudioStreamInfo {
   isResampling: boolean;
   /** 均衡器是否启用 */
   isEqualizerActive: boolean;
+  /** 设备实际频段增益 dB */
+  equalizerBands?: number[];
+  /** 当前前置增益 dB */
+  equalizerPreamp?: number;
+  /** 设备效果器实际能力 */
+  equalizerCapabilities?: EqualizerCapabilities;
   /** 变速变调是否激活 */
   isTempoActive: boolean;
   /** 当前播放倍速 */
@@ -345,6 +405,14 @@ export interface PreparedTrackResult {
   ready: boolean;
   /** 当前曲展示时间轴上的计划入场点，仅在 AutoMix 就绪时返回 */
   autoMixStartMs?: number;
+}
+
+/** 通知栏收藏在原生侧排队的一次幂等意图 */
+export interface NativeFavoriteChange {
+  requestId: string;
+  trackId: string;
+  source: string;
+  liked: boolean;
 }
 
 /** 播放器 API */
@@ -432,6 +500,24 @@ export interface PlayerApi {
     next: string;
     asTitle?: boolean;
   }) => Promise<void>;
+  /**
+   * 下发通知栏歌词时间轴给 Android 原生，由原生按播放位置推进歌词
+   * @param payload - 归属键、时间轴行、偏移、歌词开关与译文偏好，空行数组表示该播放项无歌词
+   * @returns 下发结果
+   */
+  setNotificationLyricTimeline?: (payload: {
+    itemKey: string;
+    lines: {
+      startTime: number;
+      endTime: number;
+      text: string;
+      translatedText: string;
+      isBackground: boolean;
+    }[];
+    offsetMs: number;
+    asTitle: boolean;
+    showTranslation: boolean;
+  }) => Promise<void>;
   /** 获取当前真实的音频流与输出参数 */
   getStreamInfo: () => Promise<IpcResponse<AudioStreamInfo>>;
   /** 设置 FFT 频谱推送 */
@@ -462,6 +548,12 @@ export interface PlayerApi {
   setPitch: (semitones: number) => Promise<IpcResponse>;
   /** 设置"音调同步"开关（true = 变速保音调） */
   setPitchSync: (sync: boolean) => Promise<IpcResponse>;
+  /** 原子设置原生速度、移调与音调同步模式 */
+  setPlaybackParameters?: (
+    speed: number,
+    semitones: number,
+    pitchSync: boolean,
+  ) => Promise<IpcResponse>;
   /** 获取所有音频输出设备 */
   getOutputDevices: () => Promise<IpcResponse<AudioDevice[]>>;
   /** 获取系统默认输出设备名称 */
@@ -484,6 +576,8 @@ export interface PlayerApi {
    * @returns 曲目 id 到收藏状态的映射，桌面端没有原生记录时为 null
    */
   drainNativeLikeChanges?: () => Promise<Record<string, boolean> | null>;
+  /** 重放原生持久化的收藏意图，Android 返回前台或恢复时调用 */
+  replayNativeFavoriteChanges?: () => Promise<void>;
   /** 广播播放控制事件 */
   dispatch: (type: string) => void;
   /**
