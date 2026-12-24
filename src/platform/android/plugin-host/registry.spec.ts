@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import builtinChkszSource from "../builtin-plugins/chksz.splayer-source.js?raw";
 
 const state = vi.hoisted(() => ({
   prefs: new Map<string, string>(),
   files: new Map<string, string>(),
   writes: [] as { path: string; text: string }[],
+}));
+
+const net = vi.hoisted(() => ({
+  fetchMarket: vi.fn(),
+  fetchScript: vi.fn(),
 }));
 
 const sandbox = vi.hoisted(() => {
@@ -64,7 +70,7 @@ vi.mock("./sandbox", () => ({
 
 vi.mock("./dispatch", () => ({ dispatchHostCall: vi.fn() }));
 vi.mock("./metadata", () => ({ matchPluginCover: vi.fn(), matchPluginLyric: vi.fn() }));
-vi.mock("./net", () => ({ fetchMarket: vi.fn(), fetchScript: vi.fn() }));
+vi.mock("./net", () => ({ fetchMarket: net.fetchMarket, fetchScript: net.fetchScript }));
 vi.mock("./search", () => ({ searchPluginSource: vi.fn() }));
 vi.mock("./storage", () => ({ storageDrop: vi.fn(async () => undefined) }));
 vi.mock("@/i18n/plugin-locales", () => ({
@@ -73,6 +79,7 @@ vi.mock("@/i18n/plugin-locales", () => ({
 }));
 
 const BUILTIN_ID = "chksz.splayer-source";
+const BUILTIN_VERSION = /^\s*\*\s*@version\s+([^\s]+)\s*$/m.exec(builtinChkszSource)?.[1] ?? "";
 
 /**
  * 构造带插件头的脚本源码
@@ -106,6 +113,8 @@ beforeEach(() => {
   state.prefs.clear();
   state.files.clear();
   state.writes.length = 0;
+  net.fetchMarket.mockReset();
+  net.fetchScript.mockReset();
   for (const key of Object.keys(sandbox.callbacks)) delete sandbox.callbacks[key];
   sandbox.loadPlugin.mockReset().mockImplementation(async () => ({}));
   sandbox.isPluginReady.mockReset().mockReturnValue(false);
@@ -127,8 +136,9 @@ describe("内置插件种子", () => {
     await initAndWait(registry);
 
     const plugin = registry.listPlugins().find((item) => item.manifest.id === BUILTIN_ID);
+    expect(BUILTIN_VERSION).toMatch(/^\d+\.\d+\.\d+/);
     expect(plugin?.manifest.origin).toBe("builtin");
-    expect(plugin?.manifest.version).toBe("0.10.1");
+    expect(plugin?.manifest.version).toBe(BUILTIN_VERSION);
     expect(plugin?.enabled).toBe(true);
 
     const loadSpec = sandbox.loadPlugin.mock.calls.find(
@@ -153,7 +163,14 @@ describe("内置插件种子", () => {
     ).toBe(false);
   });
 
-  it("内置插件不可卸载、不可更新，并给出明确提示", async () => {
+  it("内置插件不可卸载，但支持通过 @updateUrl 在线检查并应用更新", async () => {
+    state.prefs.set(
+      `plugins.${BUILTIN_ID}.settings`,
+      JSON.stringify({ apiKey: "keep-me", thirdPartyFallback: true }),
+    );
+    const remoteSource = `/**\n * @name ChKSz 音源\n * @id ${BUILTIN_ID}\n * @version 9.9.9\n * @grant network\n * @updateUrl https://raw.githubusercontent.com/HSJ-BanFan/splayer-chksz-plugin/main/dist/chksz.splayer-source.js\n * @changelog 测试在线更新\n */\nsplayer.register({}); // remote-9.9.9`;
+    net.fetchScript.mockResolvedValue(remoteSource);
+
     const registry = await loadRegistry();
     await initAndWait(registry);
 
@@ -161,16 +178,83 @@ describe("内置插件种子", () => {
       ok: false,
       error: expect.stringContaining("内置插件"),
     });
-    await expect(registry.checkPluginUpdate(BUILTIN_ID)).resolves.toMatchObject({
+
+    const check = await registry.checkPluginUpdate(BUILTIN_ID);
+    expect(check.ok).toBe(true);
+    expect(check.hasUpdate).toBe(true);
+    expect(check.plugin?.updateInfo?.version).toBe("9.9.9");
+    expect(check.plugin?.updateInfo?.log).toBe("测试在线更新");
+
+    const applied = await registry.applyPluginUpdate(BUILTIN_ID);
+    expect(applied.ok).toBe(true);
+    expect(applied.plugin?.manifest.origin).toBe("builtin");
+    expect(applied.plugin?.manifest.version).toBe("9.9.9");
+    const reloadSpec = sandbox.loadPlugin.mock.calls
+      .filter((call) => (call[0] as { pluginId: string }).pluginId === BUILTIN_ID)
+      .at(-1)?.[0] as { userSettings: Record<string, unknown>; source: string };
+    expect(reloadSpec.source).toBe(remoteSource);
+    expect(reloadSpec.userSettings).toEqual({
+      apiKey: "keep-me",
+      thirdPartyFallback: true,
+    });
+    expect(state.files.get(`/app/data/plugins/scripts/${BUILTIN_ID}.js`)).toBe(remoteSource);
+    const stored = JSON.parse(state.files.get("/app/data/plugins/registry.json")!) as {
+      plugins: Record<string, { origin: string; version: string }>;
+    };
+    expect(stored.plugins[BUILTIN_ID]).toMatchObject({ origin: "builtin", version: "9.9.9" });
+    // 在线更新后的内置副本依然不可卸载
+    await expect(registry.uninstallPlugin(BUILTIN_ID)).resolves.toMatchObject({
       ok: false,
-      hasUpdate: false,
       error: expect.stringContaining("内置插件"),
     });
-    await expect(registry.applyPluginUpdate(BUILTIN_ID)).resolves.toMatchObject({
-      ok: false,
-      error: expect.stringContaining("内置插件"),
-    });
-    expect(registry.listPlugins().some((item) => item.manifest.id === BUILTIN_ID)).toBe(true);
+  });
+
+  it("冷启动时保留比随包版本更新的内置在线更新副本", async () => {
+    const newerSource = scriptOf(BUILTIN_ID, "9.9.9", "splayer.register({}); // online-newer");
+    state.files.set(
+      "/app/data/plugins/registry.json",
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          [BUILTIN_ID]: { fileName: `${BUILTIN_ID}.js`, origin: "builtin", installedAt: 1 },
+        },
+      }),
+    );
+    state.files.set(`/app/data/plugins/scripts/${BUILTIN_ID}.js`, newerSource);
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    const plugin = registry.listPlugins().find((item) => item.manifest.id === BUILTIN_ID);
+    expect(plugin?.manifest.origin).toBe("builtin");
+    expect(plugin?.manifest.version).toBe("9.9.9");
+    expect(state.files.get(`/app/data/plugins/scripts/${BUILTIN_ID}.js`)).toBe(newerSource);
+  });
+
+  it("随包内置版本追上或超过在线更新副本时自动切回随包版本并清理冗余落盘", async () => {
+    const olderSource = scriptOf(BUILTIN_ID, "0.1.0", "splayer.register({}); // stale-online");
+    state.files.set(
+      "/app/data/plugins/registry.json",
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          [BUILTIN_ID]: { fileName: `${BUILTIN_ID}.js`, origin: "builtin", installedAt: 1 },
+        },
+      }),
+    );
+    state.files.set(`/app/data/plugins/scripts/${BUILTIN_ID}.js`, olderSource);
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    const plugin = registry.listPlugins().find((item) => item.manifest.id === BUILTIN_ID);
+    expect(plugin?.manifest.origin).toBe("builtin");
+    expect(plugin?.manifest.version).toBe(BUILTIN_VERSION);
+    expect(state.files.has(`/app/data/plugins/scripts/${BUILTIN_ID}.js`)).toBe(false);
+    const stored = JSON.parse(state.files.get("/app/data/plugins/registry.json")!) as {
+      plugins: Record<string, unknown>;
+    };
+    expect(stored.plugins[BUILTIN_ID]).toBeUndefined();
   });
 
   it("内置插件不写入 registry.json，用户插件正常落盘", async () => {

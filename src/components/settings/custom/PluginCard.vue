@@ -55,22 +55,24 @@ const settings = computed(() =>
 );
 
 const menuItems = computed<DropdownMenuItem[]>(() => {
-  if (isBuiltin.value) return [];
-  return [
-    {
+  const items: DropdownMenuItem[] = [];
+  if (props.info.manifest.updateUrl) {
+    items.push({
       key: "check",
       label: t("settings.plugins.checkUpdate"),
       icon: markRaw(IconRefreshCw),
-      show: !!props.info.manifest.updateUrl,
       disabled: props.checking,
-    },
-    {
+    });
+  }
+  if (!isBuiltin.value) {
+    items.push({
       key: "uninstall",
       label: t("settings.plugins.uninstall"),
       icon: markRaw(IconTrash2),
-      separator: !!props.info.manifest.updateUrl,
-    },
-  ];
+      separator: items.length > 0,
+    });
+  }
+  return items;
 });
 
 const onMenuSelect = (key: string): void => {
