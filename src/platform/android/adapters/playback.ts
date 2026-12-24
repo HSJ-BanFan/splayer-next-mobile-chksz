@@ -395,6 +395,10 @@ const emitNativeError = (payload: {
   emit({ type: "sourceError", data: failure });
 };
 
+/** 判断适配器或核心层当前是否正处于装载新曲阶段 */
+const isPlaybackLoading = (): boolean =>
+  currentState === "loading" || useStatusStore().trackLoading;
+
 /**
  * 用原生快照校正渲染层状态，必要时补发被丢失的曲尾或错误事件
  *
@@ -403,6 +407,12 @@ const emitNativeError = (payload: {
  * 并把冻结期间漏掉的曲尾补成 ended、把因断流停在 idle 的错误补成 sourceError，让恢复逻辑接上
  */
 const resyncFromNative = async (): Promise<void> => {
+  // 核心层 loadTrack 发起时会同步置位 trackLoading，此时适配器 currentState 可能尚未切到 loading；
+  // 若仍回读旧快照并触发 handleNativeAdvance，会误把正在加载的新曲回滚取消并清空播放器
+  if (isPlaybackLoading()) return;
+  const genBefore = generation;
+  const tokenBefore = activeToken;
+  const metaIdBefore = currentMeta?.id;
   let native: NativePlayerStatus;
   try {
     native = await playerPlugin.getStatus();
@@ -410,7 +420,15 @@ const resyncFromNative = async (): Promise<void> => {
     console.warn("[android:player] 回到前台读取原生状态失败", error);
     return;
   }
-  if (!native || currentState === "loading") return;
+  if (
+    !native ||
+    isPlaybackLoading() ||
+    generation !== genBefore ||
+    activeToken !== tokenBefore ||
+    currentMeta?.id !== metaIdBefore
+  ) {
+    return;
+  }
   // 冻结期间可能已在原生侧前进一格，此时原生 currentToken 会切到新曲的 mediaId（与旧 activeToken 不同）；
   // 必须先识别曲目切换再判 stale，否则这里永远被 isStale(native.token) 提前拦截，
   // 导致漏收 trackAdvanced 后无法对齐当前曲、也无法补发新曲在后台发生的 lastError 或 ended

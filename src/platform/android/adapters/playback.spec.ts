@@ -482,4 +482,84 @@ describe("页面重建后接管原生会话", () => {
       window.removeEventListener("online", onOnline);
     }
   });
+
+  it("回前台对账遇到 loadTrack 进行中（trackLoading=true）或快照在途代次已变时，不得回滚取消新曲", async () => {
+    const nextTrack: Track = {
+      ...queueTrack,
+      id: "track-2",
+      title: "Second Song",
+      duration: 210_000,
+    };
+    const api = await createAdoptApi([queueTrack, nextTrack]);
+    const { useStatusStore } = await import("@/stores/status");
+    const status = useStatusStore();
+    await api.load("https://m/song-1.mp3", { meta: queueTrack });
+
+    const events: unknown[] = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced" || event.type === "ended" || event.type === "status") {
+        events.push(event);
+      }
+    });
+
+    // 场景 1：getStatus 发起前核心层已进入 trackLoading，直接跳过对账
+    status.trackLoading = true;
+    playerPlugin.getStatus.mockClear();
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    expect(playerPlugin.getStatus).not.toHaveBeenCalled();
+
+    // 场景 2：getStatus 在途时核心层切入 trackLoading，返回旧曲 stopped 快照必须被丢弃
+    status.trackLoading = false;
+    playerPlugin.getStatus.mockClear();
+    let resolveStatus!: (value: Record<string, unknown>) => void;
+    playerPlugin.getStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(playerPlugin.getStatus).toHaveBeenCalled();
+
+    status.trackLoading = true;
+    resolveStatus({
+      state: "stopped",
+      position: 200_000,
+      duration: 200_000,
+      volume: 1,
+      token: "track-1",
+      currentMediaId: "track-1",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual([]);
+
+    // 场景 3：getStatus 在途时已完成一次原生切歌（代次变化），迟到旧快照同样不得回滚
+    status.trackLoading = false;
+    playerPlugin.getStatus.mockClear();
+    playerPlugin.getStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(playerPlugin.getStatus).toHaveBeenCalled();
+
+    nativeHandlers.get("trackAdvanced")?.({ mediaId: "track-2", reason: "auto" });
+    events.length = 0;
+    resolveStatus({
+      state: "stopped",
+      position: 200_000,
+      duration: 200_000,
+      volume: 1,
+      token: "track-1",
+      currentMediaId: "track-1",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual([]);
+  });
 });
