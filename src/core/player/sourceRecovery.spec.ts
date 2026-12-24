@@ -45,8 +45,8 @@ vi.mock("@/services/lyric/loader", () => ({
   watchLyricPreference: vi.fn(),
 }));
 vi.mock("@/services/coverLoader", () => ({ loadCoverForTrack: vi.fn() }));
-vi.mock("@/services/abLoop", () => ({ reset: vi.fn() }));
-vi.mock("@/services/cacheScheduler", () => ({ cancel: vi.fn(), schedule: vi.fn() }));
+vi.mock("@/services/abLoop", () => ({ reset: vi.fn(), checkLoop: vi.fn() }));
+vi.mock("@/services/cacheScheduler", () => ({ cancel: vi.fn(), schedule: vi.fn(), tick: vi.fn() }));
 vi.mock("@/services/deviceVolume", () => ({ getDeviceVolume: vi.fn(), setDeviceVolume: vi.fn() }));
 vi.mock("@/composables/useFavorite", () => ({ useFavorite: vi.fn() }));
 vi.mock("@/composables/useToast", () => ({ toast: { error: mocks.toast } }));
@@ -405,5 +405,59 @@ describe("在线歌曲暂停后地址失效恢复", () => {
       expect.objectContaining({ autoPlay: true, startPosition: 65000 }),
     );
     expect(respond).toHaveBeenCalledExactlyOnceWith("seek-1", true);
+  });
+
+  it.each(["NETWORK_ERROR", "NETWORK_TIMEOUT"])(
+    "播放在途遇到 %s 时重取地址并从断流位置续播，进度未推进时不无限重试",
+    async (errorCode) => {
+      await player.play();
+      await events.handleEvent({
+        type: "sourceError",
+        data: { error: errorCode, position: resumePosition, generation: 1 },
+      });
+
+      expect(mocks.request).toHaveBeenCalledOnce();
+      expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+        newUrl,
+        expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+      );
+      expect(status.state).toBe("playing");
+      expect(mocks.toast).not.toHaveBeenCalled();
+
+      // 同一位置再次断流（未推进进度）不再循环重试，提示后停下
+      await events.handleEvent({
+        type: "sourceError",
+        data: { error: errorCode, position: resumePosition, generation: 2 },
+      });
+      expect(mocks.request).toHaveBeenCalledOnce();
+      expect(mocks.toast).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("在途断流恢复并继续推进进度后，后续再次断流仍可重新恢复", async () => {
+    await player.play();
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: resumePosition, generation: 1 },
+    });
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+
+    // 恢复后正常推进进度，清除上一次恢复记录
+    await events.handleEvent({
+      type: "position",
+      data: { position: resumePosition + 15000, duration: 180000 },
+    });
+
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_TIMEOUT", position: resumePosition + 20000, generation: 2 },
+    });
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition + 20000 }),
+    );
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 });

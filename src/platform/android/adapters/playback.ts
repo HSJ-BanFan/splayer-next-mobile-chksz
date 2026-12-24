@@ -120,6 +120,8 @@ let liked = false;
 let lastFft: FftData = { ldata: [], rdata: [] };
 let pendingPrepared: { id: string; source: string } | null = null;
 let eventsBound = false;
+/** 已派发过的原生错误指纹，防止回前台对账把同一报错重复投递给恢复流程 */
+let lastReportedErrorKey = "";
 /**
  * 播放/暂停后等待原生收尾再回读的余量
  *
@@ -182,14 +184,30 @@ const HTTP_STATUS_IN_MESSAGE = /\[HttpStatus:(\d{3})\]/;
 const classifyNativeError = (message: string, httpStatus?: number): string => {
   const text = message.toLowerCase();
   const rejectedStatus = httpStatus ?? Number(HTTP_STATUS_IN_MESSAGE.exec(message)?.[1]);
-  // 401/403 表示服务端拒绝取流，多为会员或版权受限，需要换源或跳曲而不是当成网络抖动
-  if (rejectedStatus === 401 || rejectedStatus === 403) return ErrorCode.MEDIA_URL_REJECTED;
-  if (text.includes("timeout") || text.includes("timed out")) return ErrorCode.NETWORK_TIMEOUT;
-  if (text.includes("404") || text.includes("not found")) return ErrorCode.FILE_NOT_FOUND;
+  // 401/403/410 表示服务端拒绝取流或直链失效，需要刷新地址或换源而不是当成普通网络抖动
+  if (rejectedStatus === 401 || rejectedStatus === 403 || rejectedStatus === 410) {
+    return ErrorCode.MEDIA_URL_REJECTED;
+  }
+  if (text.includes("timeout") || text.includes("timed out") || text.includes("超时")) {
+    return ErrorCode.NETWORK_TIMEOUT;
+  }
+  if (rejectedStatus === 404 || text.includes("404") || text.includes("not found")) {
+    return ErrorCode.FILE_NOT_FOUND;
+  }
   if (text.includes("decode") || text.includes("codec") || text.includes("unsupported")) {
     return ErrorCode.FILE_DECODE_ERROR;
   }
-  if (httpStatus !== undefined || text.includes("http") || text.includes("network")) {
+  if (
+    httpStatus !== undefined ||
+    Number.isFinite(rejectedStatus) ||
+    text.includes("http") ||
+    text.includes("network") ||
+    text.includes("io_unspecified") ||
+    text.includes("socket") ||
+    text.includes("eof") ||
+    text.includes("connection") ||
+    text.includes("reset")
+  ) {
     return ErrorCode.NETWORK_ERROR;
   }
   if (text.includes("permission") || text.includes("denied")) return ErrorCode.PERMISSION_DENIED;
@@ -327,11 +345,62 @@ const toPlayerStatus = (native: NativePlayerStatus): PlayerStatus => ({
 });
 
 /**
- * 用原生快照校正渲染层状态，必要时补发被丢失的曲尾事件
+ * 把原生播放报错投影成渲染层 sourceError 并做同错误去重
+ *
+ * 实时 error 事件与回前台 resyncFromNative 共用这一出口，确保冻结期间漏掉的报错只补发一次
+ * @param payload - 原生报错负载
+ */
+const emitNativeError = (payload: {
+  message?: string;
+  httpStatus?: number;
+  position?: number;
+  token?: string;
+}): void => {
+  const token = payload.token ?? activeToken;
+  const position =
+    typeof payload.position === "number" &&
+    Number.isFinite(payload.position) &&
+    payload.position >= 0
+      ? Math.round(payload.position)
+      : lastPosition;
+  const errorKey = `${token}:${payload.message ?? ""}:${payload.httpStatus ?? ""}:${position}`;
+  if (errorKey === lastReportedErrorKey) return;
+  lastReportedErrorKey = errorKey;
+  endStreaming();
+  const failure: PlaybackFailure = {
+    error: classifyNativeError(payload.message ?? "", payload.httpStatus),
+    position,
+    generation: toGeneration(token),
+    ...(payload.httpStatus !== undefined ? { httpStatus: payload.httpStatus } : {}),
+  };
+  applyStatus({
+    state: "stopped",
+    position,
+    duration: lastDuration,
+    volume: currentVolume,
+    token,
+  });
+  emit({
+    type: "status",
+    data: {
+      state: "stopped",
+      position,
+      duration: lastDuration,
+      volume: currentVolume,
+      speed: currentSpeed,
+      isFinished: false,
+    },
+    terminal: true,
+  });
+  emit({ type: "sourceError", data: failure });
+};
+
+/**
+ * 用原生快照校正渲染层状态，必要时补发被丢失的曲尾或错误事件
  *
  * 后台期间渲染层可能被系统冻结或丢弃，错过曲尾、停止或错误推送；
  * 回到前台先对齐原生真值，避免出现"界面显示还在播、实际已停"的假状态，
- * 并把冻结期间漏掉的曲尾补成 ended，让队列推进逻辑照常接上
+ * 并把冻结期间漏掉的曲尾补成 ended、把因断流停在 idle 的错误补成 sourceError，让恢复逻辑接上
  */
 const resyncFromNative = async (): Promise<void> => {
   let native: NativePlayerStatus;
@@ -351,6 +420,10 @@ const resyncFromNative = async (): Promise<void> => {
     : -1;
   if (advancedIndex >= 0 && currentMeta?.id && native.currentMediaId !== currentMeta.id) {
     handleNativeAdvance({ mediaId: native.currentMediaId ?? "", reason: "auto" });
+    return;
+  }
+  if (native.state === "idle" && native.lastError && !isStale(native.lastError.token)) {
+    emitNativeError(native.lastError);
     return;
   }
   const missedEnding = native.state === "stopped" && currentState === "playing" && lastDuration > 0;
@@ -401,6 +474,7 @@ const confirmNativeState = (): void => {
 const handleNativeAdvance = (payload: { mediaId: string; reason?: string }): void => {
   generation += 1;
   activeToken = payload.mediaId;
+  lastReportedErrorKey = "";
   const index = queue.value.findIndex((item) => item.id === payload.mediaId);
   const track = index >= 0 ? queue.value[index] : null;
   currentMeta = track;
@@ -607,36 +681,13 @@ const bindNativeEvents = (): void => {
     emit({ type: "ended", generation: toGeneration(payload.token) });
   });
 
-  onPlayerEvent<{ message?: string; httpStatus?: number; token?: string }>("error", (payload) => {
-    if (!payload || isStale(payload.token)) return;
-    endStreaming();
-    const failure: PlaybackFailure = {
-      error: classifyNativeError(payload.message ?? "", payload.httpStatus),
-      position: lastPosition,
-      generation: toGeneration(payload.token),
-      ...(payload.httpStatus !== undefined ? { httpStatus: payload.httpStatus } : {}),
-    };
-    applyStatus({
-      state: "stopped",
-      position: lastPosition,
-      duration: lastDuration,
-      volume: currentVolume,
-      token: payload.token ?? activeToken,
-    });
-    emit({
-      type: "status",
-      data: {
-        state: "stopped",
-        position: lastPosition,
-        duration: lastDuration,
-        volume: currentVolume,
-        speed: currentSpeed,
-        isFinished: false,
-      },
-      terminal: true,
-    });
-    emit({ type: "sourceError", data: failure });
-  });
+  onPlayerEvent<{ message?: string; httpStatus?: number; position?: number; token?: string }>(
+    "error",
+    (payload) => {
+      if (!payload || isStale(payload.token)) return;
+      emitNativeError(payload);
+    },
+  );
 
   onPlayerEvent<FftData>("fftData", (payload) => {
     if (!payload) return;
@@ -680,6 +731,7 @@ const loadSource = async (
   generation += 1;
   const token = String(generation);
   activeToken = token;
+  lastReportedErrorKey = "";
   currentState = "loading";
   lastPosition = Math.round(options.startPosition ?? 0);
   lastDuration = 0;
@@ -898,6 +950,7 @@ export const createPlayerApi = (): PlayerApi => {
       endStreaming();
       generation += 1;
       activeToken = String(generation);
+      lastReportedErrorKey = "";
       pendingPrepared = null;
       currentState = "stopped";
       lastPosition = 0;

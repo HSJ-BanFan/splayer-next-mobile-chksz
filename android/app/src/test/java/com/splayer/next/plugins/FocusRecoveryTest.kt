@@ -78,4 +78,89 @@ class FocusRecoveryTest {
         assertTrue(foreground < permanentBackground)
         assertTrue(permanentBackground < transientBackground)
     }
+
+    /**
+     * 对方静音占焦或短于停稳窗口时，后台持续静默达到兜底阈值后允许恢复焦点
+     */
+    @Test
+    fun armsUnarmedResumeAfterSilenceTimeout() {
+        assertFalse(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = true,
+                silentForMs = FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS - 1L,
+                hardSideInterruption = false,
+                appInForeground = false,
+            ),
+        )
+        assertTrue(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = true,
+                silentForMs = FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS,
+                hardSideInterruption = false,
+                appInForeground = false,
+            ),
+        )
+        assertFalse(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = false,
+                silentForMs = FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS - 1L,
+                hardSideInterruption = false,
+                appInForeground = false,
+            ),
+        )
+        assertTrue(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = false,
+                silentForMs = FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS,
+                hardSideInterruption = false,
+                appInForeground = false,
+            ),
+        )
+    }
+
+    /**
+     * 通话、录音或闹钟等硬中断进行中，无论静默多久或回到前台都不得抢回焦点
+     */
+    @Test
+    fun neverArmsUnarmedResumeDuringHardSideInterruption() {
+        assertFalse(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = true,
+                silentForMs = 60_000L,
+                hardSideInterruption = true,
+                appInForeground = false,
+            ),
+        )
+        assertFalse(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = false,
+                silentForMs = 0L,
+                hardSideInterruption = true,
+                appInForeground = true,
+            ),
+        )
+    }
+
+    /**
+     * 无硬中断时回到前台立即放行续播，覆盖未归还 GAIN 的短暂焦点丢失
+     */
+    @Test
+    fun armsUnarmedResumeImmediatelyInForegroundWhenSafe() {
+        assertTrue(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = true,
+                silentForMs = 0L,
+                hardSideInterruption = false,
+                appInForeground = true,
+            ),
+        )
+        assertTrue(
+            shouldArmUnarmedFocusResume(
+                permanentLoss = false,
+                silentForMs = 0L,
+                hardSideInterruption = false,
+                appInForeground = true,
+            ),
+        )
+    }
 }
