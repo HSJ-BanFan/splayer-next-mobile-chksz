@@ -112,7 +112,7 @@ const restoreDefaults = (): void => {
       <div
         v-for="(key, idx) in visibleKeys"
         :key="key"
-        class="flex items-center gap-3 rounded-lg bg-on-surface/4 px-3 py-2.5 cursor-grab active:cursor-grabbing"
+        class="drag-sort-row flex items-center gap-3 rounded-lg bg-on-surface/4 px-3 py-2.5 cursor-grab active:cursor-grabbing"
       >
         <span class="w-5 shrink-0 text-center text-xs text-on-surface-variant/60 font-medium">
           {{ idx + 1 }}

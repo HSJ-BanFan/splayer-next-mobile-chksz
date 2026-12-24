@@ -5,6 +5,7 @@ import type { TopAlbum, TopArtist, TopTrack } from "@shared/types/stats";
 import * as player from "@/core/player";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import { formatCompact } from "@/utils/format";
+import { resolveTrackCover } from "@shared/utils/track";
 import { useLibraryStore } from "@/stores/library";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
@@ -52,7 +53,7 @@ const libraryStore = useLibraryStore();
 /** 歌曲榜：保留 track 供点击播放 */
 const songItems = computed<RankItem[]>(() =>
   props.songs.map((item) => ({
-    cover: item.track.cover,
+    cover: resolveTrackCover(item.track),
     title: item.track.title,
     subtitle: item.track.artists.map((artist) => artist.name).join(" / "),
     plays: item.playCount,
@@ -76,8 +77,10 @@ const artistItems = computed<RankItem[]>(() =>
   props.artists.map((item) => ({
     cover:
       item.track.source === "local"
-        ? (libraryStore.getArtistAvatar(item.artist.name) ?? item.artist.avatar ?? item.track.cover)
-        : (item.artist.avatar ?? item.track.cover),
+        ? (libraryStore.getArtistAvatar(item.artist.name) ??
+          item.artist.avatar ??
+          resolveTrackCover(item.track))
+        : (item.artist.avatar ?? resolveTrackCover(item.track)),
     title: item.artist.name,
     plays: item.playCount,
     track: item.track,

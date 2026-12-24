@@ -181,6 +181,7 @@ export const defaultSystemConfig: SystemConfig = {
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",
     notificationLyricAsTitle: false,
+    notificationLyricShowTranslation: false,
     registerOrpheusProtocol: false,
   },
   windowStates: {

@@ -12,8 +12,8 @@ export const updateSection: SettingSection = {
     {
       key: "updateChannel",
       type: "select",
-      // Android 目前只跟进 GitHub 正式 Release，不提供桌面端的多通道切换
-      visible: () => platform !== "android",
+      // Android 只跟进 GitHub 正式 Release，不提供桌面端的多通道切换
+      visible: () => platform !== "android" && !IS_APPX && can("autoUpdate"),
       disabled: () => useUpdateStore().phase === "installing",
       binding: { store: "settings", path: "system.update.channel" },
       options: UPDATE_CHANNELS.map((channel) => ({

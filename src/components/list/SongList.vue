@@ -18,6 +18,8 @@ import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
 import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
+import { useSongDisplayIndex } from "@/composables/useSongDisplay";
+import { songDisplayKey } from "@/services/songDisplayIndex";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import * as player from "@/core/player";
 
@@ -81,6 +83,7 @@ const media = useMediaStore();
 const status = useStatusStore();
 const settings = useSettingsStore();
 const downloadStore = useDownloadStore();
+const songDisplayIndex = useSongDisplayIndex();
 const fav = useFavorite();
 
 const { isFloatingBar: isFloatingPlayerBar, PLAYER_BAR_GAP } = useFloatingPlayerBar();
@@ -608,7 +611,10 @@ defineExpose({
       <template #header>
         <div v-if="contextTrack">
           <div class="flex items-center gap-1.5 px-1 py-1">
-            <SImg :src="contextTrack.cover" class="size-9 rounded-md shrink-0" />
+            <SImg
+              :src="songDisplayIndex.getDisplay(contextTrack).cover"
+              class="size-9 rounded-md shrink-0"
+            />
             <div class="flex-1 min-w-0">
               <div class="text-xs font-medium truncate">
                 {{ contextTrack.title }}
@@ -627,7 +633,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="(isFloatingPlayerBar ? PLAYER_BAR_GAP : 80) + keyboardInset"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="(item: Track) => songDisplayKey(item)"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -985,7 +991,7 @@ defineExpose({
               <!-- 信息 -->
               <div class="flex-1 min-w-0 flex items-center gap-3">
                 <SImg
-                  :src="item.cover"
+                  :src="songDisplayIndex.getDisplay(item).cover"
                   :class="['shrink-0', isDenseRow ? 'size-9 rounded-md' : 'size-12 rounded-lg']"
                 />
                 <div class="flex-1 min-w-0">

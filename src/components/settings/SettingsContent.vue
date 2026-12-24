@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { settingsSchema } from "@/settings/schema";
+import { getVisibleSettingsCategories } from "@/settings/visibility";
 import PageTitleBar from "@/components/layout/PageTitleBar.vue";
 import { isSettingsEnteredDirectly, resolveSettingsBack } from "./back-target";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
@@ -7,12 +8,16 @@ import { useSettingsStore } from "@/stores/settings";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { openExternal } from "@/utils/url";
 import { detectPlatform } from "@/platform/detect";
+import { compactButtonKey } from "@/components/ui/buttonDensity";
 import { REPO_URL, REPO_NAME, APP_VERSION, IS_APPX } from "@/utils/config";
 
 const props = defineProps<{
   /** 分类列表页的返回动作，由承载页面传入，缺省时回退历史 */
   backHandler?: () => void;
 }>();
+
+// 只收拢 Android 设置组件树内的按钮，播放器和其它页面的弹窗保持原触控尺寸
+provide(compactButtonKey, detectPlatform() === "android");
 
 const { initialCategory, initialHighlight, initialParentKeys, rememberCategory } =
   useSettingsDialog();
@@ -53,8 +58,8 @@ watch(
   },
 );
 
-/** 按平台能力过滤后的分类，缺失 visible 表示始终显示 */
-const categories = computed(() => settingsSchema.filter((cat) => cat.visible?.() ?? true));
+/** 仅展示自定义页面或非空可见分区，避免进入没有可操作内容的分类 */
+const categories = computed(() => getVisibleSettingsCategories(settingsSchema));
 
 const activeCategory = computed(() => categories.value.find((c) => c.id === activeId.value));
 

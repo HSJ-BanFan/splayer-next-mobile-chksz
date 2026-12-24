@@ -7,6 +7,13 @@ import SidebarCustomizeConfig from "@/components/settings/custom/SidebarCustomiz
 import UiZoomControl from "@/components/settings/custom/UiZoomControl.vue";
 import { can } from "@/platform/capabilities";
 import IconLucidePalette from "~icons/lucide/palette";
+import { getAppearanceAvailability } from "@/settings/appearanceAvailability";
+
+/** 读取当前视口、布局与平台下可用的外观设置 */
+const currentAvailability = () => {
+  const settings = useSettingsStore();
+  return getAppearanceAvailability(settings.appearance.layoutMode, settings.player.layout);
+};
 
 const appearanceCategory: SettingCategory = {
   id: "appearance",
@@ -144,6 +151,7 @@ const appearanceCategory: SettingCategory = {
           key: "layoutMode",
           type: "select",
           binding: { store: "settings", path: "appearance.layoutMode" },
+          visible: () => currentAvailability().layoutMode,
           options: [
             { value: "default", labelKey: "settings.layoutMode.default" },
             { value: "sidebar-full", labelKey: "settings.layoutMode.sidebarFull" },
@@ -155,6 +163,7 @@ const appearanceCategory: SettingCategory = {
           key: "songListStyle",
           type: "select",
           binding: { store: "settings", path: "appearance.songListStyle" },
+          visible: () => currentAvailability().songListStyle,
           options: [
             { value: "comfortable", labelKey: "settings.songListStyle.comfortable" },
             { value: "compact", labelKey: "settings.songListStyle.compact" },
@@ -165,6 +174,7 @@ const appearanceCategory: SettingCategory = {
           key: "sidebarCollapsed",
           type: "switch",
           binding: { store: "settings", path: "appearance.sidebarCollapsed" },
+          visible: () => currentAvailability().sidebarCollapsed,
           defaultValue: false,
         },
         {
@@ -182,6 +192,7 @@ const appearanceCategory: SettingCategory = {
           key: "showQualitySwitch",
           type: "switch",
           binding: { store: "settings", path: "appearance.showQualitySwitch" },
+          visible: () => currentAvailability().showQualitySwitch,
           defaultValue: false,
         },
       ],
@@ -222,6 +233,7 @@ const appearanceCategory: SettingCategory = {
           key: "showLyricInBar",
           type: "switch",
           binding: { store: "settings", path: "player.showLyricInBar" },
+          visible: () => currentAvailability().showLyricInBar,
           defaultValue: true,
           children: [
             {
@@ -241,6 +253,7 @@ const appearanceCategory: SettingCategory = {
           key: "showProgressTooltip",
           type: "switch",
           binding: { store: "settings", path: "player.showProgressTooltip" },
+          visible: () => currentAvailability().showProgressTooltip,
           defaultValue: true,
           children: [
             {
@@ -278,6 +291,7 @@ const appearanceCategory: SettingCategory = {
           key: "playerLayout",
           type: "select",
           binding: { store: "settings", path: "player.layout" },
+          visible: () => currentAvailability().playerLayout,
           options: [
             { value: "classic", labelKey: "settings.playerLayout.classic" },
             { value: "fullCover", labelKey: "settings.playerLayout.fullCover" },
@@ -285,7 +299,7 @@ const appearanceCategory: SettingCategory = {
             { value: "apple", labelKey: "settings.playerLayout.apple" },
           ],
           defaultValue: "classic",
-          // 封面占比只作用于经典布局；自动居中在手机播放页同样生效，两者共用这一组显示条件
+          // 封面占比只作用于经典布局
           childrenCondition: () => useSettingsStore().player.layout === "classic",
           hideChildren: true,
           children: [
@@ -299,18 +313,20 @@ const appearanceCategory: SettingCategory = {
               defaultValue: 0.45,
               marks: { 0.3: "30%", 0.45: "45%", 0.6: "60%" },
             },
-            {
-              key: "autoCenterCover",
-              type: "switch",
-              binding: { store: "settings", path: "player.autoCenterCover" },
-              defaultValue: true,
-            },
           ],
+        },
+        {
+          key: "autoCenterCover",
+          type: "switch",
+          binding: { store: "settings", path: "player.autoCenterCover" },
+          visible: () => currentAvailability().autoCenterCover,
+          defaultValue: true,
         },
         {
           key: "showPlaybackSource",
           type: "switch",
           binding: { store: "settings", path: "player.showPlaybackSource" },
+          visible: () => currentAvailability().showPlaybackSource,
           defaultValue: false,
         },
         {
@@ -338,12 +354,14 @@ const appearanceCategory: SettingCategory = {
           key: "autoImmersive",
           type: "switch",
           binding: { store: "settings", path: "player.autoImmersive" },
-          defaultValue: false,
+          visible: () => currentAvailability().autoImmersive,
+          defaultValue: true,
         },
         {
           key: "keepScreenAwake",
           type: "switch",
           binding: { store: "settings", path: "system.player.keepScreenAwake" },
+          visible: () => currentAvailability().keepScreenAwake,
           defaultValue: false,
         },
       ],

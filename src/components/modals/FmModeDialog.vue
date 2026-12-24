@@ -4,9 +4,19 @@
  */
 
 import type { PersonalFmMode, PersonalFmSubMode } from "@shared/types/platform/netease";
+import type { Platform } from "@shared/types/platform";
 import * as player from "@/core/player";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
+import { useOnlineFeatures } from "@/composables/useOnlineFeatures";
+
+/**
+ * 解析平台是否具备当前可用的私人 FM 提供方
+ * @param target - 实际承接能力的底层平台
+ * @returns 可用的提供方，其余平台为 null
+ */
+const resolvePersonalFmProvider = (target: Platform | null | undefined): "netease" | null =>
+  target === "netease" ? "netease" : null;
 
 const props = defineProps<{
   /** 是否打开对话框 */
@@ -20,6 +30,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const status = useStatusStore();
+const { availability, suppressUpsellCards } = useOnlineFeatures();
 
 /** 主模式定义 */
 interface ModeItem {
@@ -124,14 +135,39 @@ const activeSubMode = ref<PersonalFmSubMode>("EXERCISE");
 /** 是否处于切换中 */
 const switching = ref(false);
 
+/** 当前私人 FM 能力的真实提供方，缺少后端时为空 */
+const fmProvider = computed(() =>
+  resolvePersonalFmProvider(availability.value.personalFm.providerPlatform),
+);
+/** 是否允许切换 FM 模式与场景 */
+const fmAvailable = computed(
+  () => availability.value.personalFm.state === "available" && fmProvider.value !== null,
+);
+/** 是否支持平台专属的高级模式与场景 */
+const supportsAdvancedModes = computed(() => fmProvider.value === "netease");
+/** 当前提供方可见的模式列表，非网易云只保留默认模式 */
+const visibleModes = computed(() =>
+  supportsAdvancedModes.value ? MODES : MODES.filter((item) => item.key === "DEFAULT"),
+);
+/** 不可用时的内联原因，不触发 toast 或弹窗 */
+const unavailableReason = computed(() => {
+  if (fmAvailable.value) return "";
+  // 账号呈现策略抑制引导时只说明路由现状，不做登录引导
+  if (suppressUpsellCards.value) return "当前所选平台未提供私人 FM";
+  if (fmProvider.value && availability.value.personalFm.state === "loginRequired") {
+    return t("player.fm.needLogin");
+  }
+  return "当前所选平台未提供私人 FM";
+});
+
 /** 打开对话框时同步当前正在生效的配置 */
 watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return;
     const currentOpt = status.fmOptions;
-    activeMode.value = currentOpt?.mode ?? "DEFAULT";
-    if (currentOpt?.submode) {
+    activeMode.value = supportsAdvancedModes.value ? (currentOpt?.mode ?? "DEFAULT") : "DEFAULT";
+    if (supportsAdvancedModes.value && currentOpt?.submode) {
       activeSubMode.value = currentOpt.submode;
     }
   },
@@ -143,7 +179,8 @@ watch(
  * @param mode - 目标模式
  */
 const selectMode = async (mode: PersonalFmMode): Promise<void> => {
-  if (switching.value) return;
+  if (switching.value || !fmAvailable.value) return;
+  if (mode !== "DEFAULT" && !supportsAdvancedModes.value) return;
   activeMode.value = mode;
 
   if (mode !== "SCENE_RCMD") {
@@ -171,7 +208,7 @@ const selectMode = async (mode: PersonalFmMode): Promise<void> => {
  * @param label - 场景中文名
  */
 const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise<void> => {
-  if (switching.value) return;
+  if (switching.value || !fmAvailable.value) return;
   activeMode.value = "SCENE_RCMD";
   activeSubMode.value = submode;
 
@@ -203,17 +240,27 @@ const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-5 py-1">
+      <p
+        v-if="!fmAvailable"
+        class="rounded-lg bg-on-surface/5 px-3 py-2 text-xs text-on-surface-variant"
+        role="status"
+      >
+        {{ unavailableReason }}
+      </p>
       <div class="flex flex-col gap-2">
         <span class="text-xs font-medium text-on-surface-variant">推荐模式</span>
         <div class="grid grid-cols-2 gap-2.5">
           <SCard
-            v-for="item in MODES"
+            v-for="item in visibleModes"
             :key="item.key"
             size="small"
             variant="settings"
-            hoverable
             :selected="activeMode === item.key"
+            :hoverable="fmAvailable"
+            :title="fmAvailable ? undefined : unavailableReason"
+            :aria-disabled="!fmAvailable"
             class="flex flex-col gap-0.5"
+            :class="fmAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'"
             @click="selectMode(item.key)"
           >
             <div
@@ -230,7 +277,7 @@ const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise
       </div>
 
       <!-- 场景分类与标签 -->
-      <div class="flex flex-col gap-3">
+      <div v-if="supportsAdvancedModes" class="flex flex-col gap-3">
         <span class="text-xs font-medium text-on-surface-variant">场景与风格</span>
 
         <div class="flex flex-col gap-4 max-h-[300px] overflow-y-auto pr-1">
@@ -250,8 +297,15 @@ const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise
                 :variant="
                   activeMode === 'SCENE_RCMD' && activeSubMode === sub.key ? 'filled' : 'soft'
                 "
-                class="cursor-pointer"
-                :class="switching ? 'opacity-70 pointer-events-none' : ''"
+                :title="fmAvailable ? undefined : unavailableReason"
+                :aria-disabled="!fmAvailable || switching"
+                :class="
+                  !fmAvailable
+                    ? 'cursor-not-allowed opacity-50'
+                    : switching
+                      ? 'opacity-70 pointer-events-none'
+                      : 'cursor-pointer'
+                "
                 @click="selectSubMode(sub.key, sub.label)"
               >
                 {{ sub.label }}

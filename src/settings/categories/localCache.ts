@@ -2,7 +2,7 @@ import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import FileCacheManager from "@/components/settings/custom/FileCacheManager.vue";
 import DbCacheManager from "@/components/settings/custom/DbCacheManager.vue";
-import { can } from "@/platform/capabilities";
+import { can, platform } from "@/platform/capabilities";
 import IconLucideHardDrive from "~icons/lucide/hard-drive";
 
 const localCacheCategory: SettingCategory = {
@@ -54,6 +54,7 @@ const localCacheCategory: SettingCategory = {
                 50: "50G",
               },
               defaultValue: 10,
+              visible: () => platform !== "android",
             },
           ],
           childrenCondition: () => useSettingsStore().system.cache?.songCache?.enabled === true,

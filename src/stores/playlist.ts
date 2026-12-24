@@ -2,6 +2,7 @@ import localforage from "localforage";
 import type { Track } from "@shared/types/player";
 import type { LegacyPlaylistRecord, PlaylistSummary } from "@shared/types/playlist";
 import type { Collection } from "@/types/collection";
+import { resolveTrackCover } from "@shared/utils/track";
 
 const legacyDb = localforage.createInstance({ name: "splayer", storeName: "playlists" });
 
@@ -99,7 +100,8 @@ export const usePlaylistStore = defineStore("playlist", () => {
       tracks.map((track) => track.id),
     );
     if (count > 0) {
-      const cover = tracks.find((track) => track.cover)?.cover;
+      const firstCovered = tracks.find((track) => resolveTrackCover(track));
+      const cover = resolveTrackCover(firstCovered);
       playlists.value = playlists.value.map((playlist) =>
         playlist.id === id
           ? {

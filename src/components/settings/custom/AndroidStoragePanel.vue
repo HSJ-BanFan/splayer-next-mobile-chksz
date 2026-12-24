@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <SButton
-          class="shrink-0 min-h-11"
+          class="shrink-0"
           variant="secondary"
           :loading="pending === 'clear'"
           :disabled="pending !== ''"
@@ -201,7 +201,6 @@ onBeforeUnmount(() => {
       </div>
       <div class="flex gap-2">
         <SButton
-          class="min-h-11"
           variant="secondary"
           :loading="pending === 'cachePick'"
           :disabled="pending !== ''"
@@ -210,7 +209,6 @@ onBeforeUnmount(() => {
           {{ t("settings.cacheDir.change") }}
         </SButton>
         <SButton
-          class="min-h-11"
           variant="secondary"
           :loading="pending === 'cacheReset'"
           :disabled="pending !== ''"
@@ -236,7 +234,6 @@ onBeforeUnmount(() => {
       </div>
       <div class="flex gap-2">
         <SButton
-          class="min-h-11"
           variant="secondary"
           :loading="pending === 'downloadPick'"
           :disabled="pending !== ''"
@@ -245,7 +242,6 @@ onBeforeUnmount(() => {
           {{ t("settings.downloadDir.change") }}
         </SButton>
         <SButton
-          class="min-h-11"
           variant="secondary"
           :loading="pending === 'downloadReset'"
           :disabled="pending !== ''"

@@ -10,7 +10,7 @@ import {
   SIDEBAR_GROUP_SUBSCRIBED,
 } from "@/types/settings";
 import { SIDEBAR_NAV_META, applySavedOrder, isNavFeatureOff } from "@/utils/sidebarNav";
-import { sortableOptions } from "@/utils/sortable";
+import { discardSortableDragArtifacts, sortableOptions } from "@/utils/sortable";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
@@ -78,7 +78,12 @@ watch(open, (val) => {
 
 let sortables: Sortable[] = [];
 
+/**
+ * 销毁所有排序实例
+ * 销毁前先清掉进行中的拖拽克隆体，实例 destroy 不会触发 end 事件
+ */
 const destroySortables = (): void => {
+  discardSortableDragArtifacts();
   for (const instance of sortables) instance.destroy();
   sortables = [];
 };
@@ -342,7 +347,7 @@ const handleReset = async (): Promise<void> => {
         >
           <div class="flex items-center gap-2 px-1 min-h-6.5">
             <IconLucideGripVertical
-              class="group-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
+              class="sortable-handle group-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
             />
             <SInput
               :model-value="group.name"
@@ -383,10 +388,10 @@ const handleReset = async (): Promise<void> => {
               v-for="row in group.rows"
               :key="row.key"
               :data-nav-key="row.key"
-              class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
+              class="drag-sort-row flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
             >
               <IconLucideGripVertical
-                class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
+                class="sortable-handle item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
               />
               <component
                 :is="row.icon"
@@ -504,10 +509,10 @@ const handleReset = async (): Promise<void> => {
                 v-for="row in myRows"
                 :key="row.key"
                 :data-playlist-key="row.key"
-                class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
+                class="drag-sort-row flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
               >
                 <IconLucideGripVertical
-                  class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
+                  class="sortable-handle item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
                 />
                 <span
                   class="text-sm flex-1 min-w-0 truncate"
@@ -576,10 +581,10 @@ const handleReset = async (): Promise<void> => {
                 v-for="row in subscribedRows"
                 :key="row.key"
                 :data-playlist-key="row.key"
-                class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
+                class="drag-sort-row flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
               >
                 <IconLucideGripVertical
-                  class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
+                  class="sortable-handle item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
                 />
                 <span
                   class="text-sm flex-1 min-w-0 truncate"

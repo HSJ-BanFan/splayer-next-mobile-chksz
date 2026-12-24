@@ -269,15 +269,45 @@ html[data-appearance-style="image"] [role="alertdialog"] .bg-field {
   transform: scale(1.02);
 }
 
-/* 拖拽中的克隆体沿用卡片原位尺寸与样式，不做放大、发光与半透明 */
-.sortable-drag {
-  opacity: 1 !important;
+/*
+ * 拖拽排序不显示任何悬浮副本：sortablejs 的 fallback 克隆仍需保留在布局中跟随指针，
+ * 但完全隐藏，用户只看到原位占位槽与行内插入位置
+ */
+.sortable-fallback {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
   box-shadow: none !important;
-  cursor: grabbing;
 }
 
-/* 拖拽起点用淡底占位，只提示落点，不额外描边 */
+/* 被拖起的原节点留在列表里充当占位槽，只保留主题色描边，内容隐藏避免看起来是两份 */
 .sortable-placeholder {
-  background-color: rgb(var(--s-on-surface) / 0.08) !important;
+  background-color: rgb(var(--s-primary) / 0.1) !important;
+  outline: 2px solid rgb(var(--s-primary) / 0.85);
+  outline-offset: -2px;
   box-shadow: none !important;
+  transition: none !important;
+  cursor: grabbing;
+}
+.sortable-placeholder > * {
+  visibility: hidden;
+}
+
+/* 拖拽排序的卡片与行禁止长按选中和系统图片拖拽，避免 WebView 生成原生拖拽阴影 */
+.drag-sort-row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 拖拽把手禁用浏览器手势接管与长按菜单，保证 WebView 里触控笔和手指都能持续拖动 */
+.sortable-handle {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.drag-sort-row img,
+.queue-row img {
+  -webkit-user-drag: none;
+  pointer-events: none;
 }

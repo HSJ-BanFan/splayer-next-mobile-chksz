@@ -2,6 +2,7 @@
 import type { SettingItem } from "@/types/settings-schema";
 import { useSettingModel } from "@/settings/useSettingModel";
 import { dialog } from "@/composables/useDialog";
+import { compactButtonKey } from "@/components/ui/buttonDensity";
 
 const props = defineProps<{
   item: SettingItem;
@@ -9,6 +10,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const isCompactButton = inject(compactButtonKey, false);
 
 const { model, setValue } = useSettingModel(props.item.binding);
 const usesSystemConfig =
@@ -110,8 +112,9 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
       :is="isRowButton ? 'button' : 'div'"
       v-else
       :type="isRowButton ? 'button' : undefined"
-      class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 lt-md:px-3 transition-all duration-300"
+      class="flex items-center justify-between rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 lt-md:px-3 transition-all duration-300"
       :class="[
+        isRowButton && isCompactButton ? 'gap-2.5 py-2' : 'gap-4 py-3.5',
         highlightKey === item.key ? 'animate-highlight-pulse' : '',
         isRowButton
           ? 'w-full text-left outline-none hover:bg-on-surface/4 focus-visible:ring-2 focus-visible:ring-primary/40'

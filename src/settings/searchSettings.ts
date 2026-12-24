@@ -1,4 +1,5 @@
 import { settingsSchema } from "@/settings/schema";
+import { getVisibleSettingsCategories } from "@/settings/visibility";
 import type { SettingItem } from "@/types/settings-schema";
 
 /** 设置搜索结果 */
@@ -26,8 +27,7 @@ export const searchSettings = (
   const keyword = query.trim().toLowerCase();
   if (!keyword) return [];
   const out: SettingSearchResult[] = [];
-  for (const cat of settingsSchema) {
-    if (cat.visible && !cat.visible()) continue;
+  for (const cat of getVisibleSettingsCategories(settingsSchema)) {
     /**
      * 检索设置项及子项
      * @param items - 当前层设置项

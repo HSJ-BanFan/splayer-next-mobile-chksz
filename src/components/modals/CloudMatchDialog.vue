@@ -3,6 +3,7 @@ import type { Track } from "@shared/types/player";
 import { songsByIds } from "@/apis/song/netease";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
+import { resolveTrackCover } from "@shared/utils/track";
 
 const props = defineProps<{
   open: boolean;
@@ -157,7 +158,7 @@ const handleConfirm = async (): Promise<void> => {
         class="flex items-center gap-3 p-3 rounded-xl bg-on-surface/5 border border-on-surface/8"
       >
         <SImg
-          :src="matchedTrack.cover"
+          :src="resolveTrackCover(matchedTrack)"
           :alt="matchedTrack.title"
           class="size-12 rounded-lg shrink-0"
         />

@@ -474,7 +474,8 @@
       "daily": {
         "tag": "Daily Mix",
         "title": "Start with “{song}”",
-        "subtitle": "Picked for your taste · {count} tracks"
+        "subtitle": "Picked for your taste · {count} tracks",
+        "publicSubtitle": "Official public picks · {count} tracks"
       },
       "local": {
         "tag": "Local",
@@ -1076,7 +1077,11 @@
         "lyrics": "Apple Music-style lyrics display library",
         "neteaseApi": "NCM API backup and enhancements",
         "chkszSource": "Open-source audio source plugin (ChKSz + Bodian fallback)"
-      }
+      },
+      "officialSite": "Official Site",
+      "qq": "QQ Group",
+      "studio": "Liuye Studio",
+      "afdian": "Afdian"
     },
     "storeVersion": "Store",
     "language": {
@@ -1638,7 +1643,10 @@
     },
     "desktopLyricFontWeight": {
       "label": "Font Weight",
-      "description": "Desktop lyric text weight"
+      "description": "Desktop lyric text weight",
+      "normal": "Normal",
+      "bold": "Bold",
+      "androidDescription": "Android desktop lyrics support only normal and bold weights"
     },
     "desktopLyricShowTranslation": {
       "label": "Show Translation",
@@ -2067,7 +2075,8 @@
         "desktopLyric": "desktop lyric",
         "dynamicIsland": "dynamic island lyric",
         "taskbarLyric": "taskbar lyric"
-      }
+      },
+      "descriptionAndroid": "Configure fonts for the app and lyrics; desktop lyrics use the system font"
     },
     "systemMediaControls": {
       "label": "System Media Controls",
@@ -2134,7 +2143,8 @@
       "desc": "Log in to retrieve playback streams directly from the platform",
       "platform": {
         "qqmusic": "QQ Music",
-        "kugou": "Kugou Music"
+        "kugou": "Kugou Music",
+        "netease": "NetEase Cloud Music"
       },
       "loginWeb": "Web Login",
       "loginQr": "QR Login",
@@ -2152,8 +2162,29 @@
         "loginFailed": "{name} login failed, please try again",
         "logoutDone": "Logged out from {name}",
         "cookieSuccess": "{name} Cookie set successfully",
-        "cookieInvalid": "Invalid Cookie, please check and retry"
-      }
+        "cookieInvalid": "Invalid Cookie, please check and retry",
+        "logoutFailed": "{name} logout failed, please try again"
+      },
+      "chooseLoginMethod": "Choose a sign-in method",
+      "stages": {
+        "opening": "Opening the {name} login page…",
+        "awaitingUser": "Complete sign-in on the {name} page, then return to the app…",
+        "returning": "Returning to the app…",
+        "verifying": "Checking your {name} session…"
+      },
+      "notice": {
+        "canceled": "Sign-in canceled. Your current account is unchanged; choose another method to try again",
+        "timeout": "Sign-in timed out. Reopen web login or choose another method",
+        "webviewUnavailable": "The login page cannot be opened on this device. Choose another method",
+        "navigationBlocked": "The login page navigation was blocked. Try again or choose another method",
+        "bridgeError": "Something went wrong with the login page. Try again or choose another method",
+        "profileUnavailable": "Could not confirm your {name} session. Try again or choose another method"
+      },
+      "alternatives": {
+        "generic": "If {name} web login is unavailable, use one of the other methods below"
+      },
+      "cookieHint": "Sign in to {name} on the web, then copy the Cookie from your browser developer tools and paste it below",
+      "openWebLogin": "Open {name} Web Login"
     },
     "rememberWindowState": {
       "label": "Remember Window State",
@@ -2376,14 +2407,16 @@
       "description": "Restore all settings to defaults. Playlists and local library are not affected.",
       "button": "Reset",
       "confirmTitle": "Reset settings and relaunch?",
-      "confirmDesc": "System settings, interface preferences and theme will be restored to their defaults, and the app will relaunch."
+      "confirmDesc": "System settings, interface preferences and theme will be restored to their defaults, and the app will relaunch.",
+      "done": "Settings have been reset"
     },
     "resetAll": {
       "label": "Clear All Data",
       "description": "Wipe all playlists, sign-in state and caches, then reset settings",
       "button": "Clear",
       "confirmTitle": "Clear all data and relaunch?",
-      "confirmDesc": "All playlists, sign-in state and caches will be wiped, settings will be reset, and the app will relaunch. This cannot be undone."
+      "confirmDesc": "All playlists, sign-in state and caches will be wiped, settings will be reset, and the app will relaunch. This cannot be undone.",
+      "done": "All data has been cleared"
     },
     "pluginImport": {
       "label": "Import Plugins"
@@ -2505,7 +2538,22 @@
         "apiLevel": "API level",
         "installed": "Installed",
         "updated": "Updated",
-        "homepage": "Homepage"
+        "homepage": "Homepage",
+        "onlineCapabilities": "Online capabilities",
+        "onlineCapabilitiesNone": "No online platform capabilities declared",
+        "onlineFeatures": {
+          "search": "Search",
+          "songUrl": "Playback URL",
+          "songDetail": "Track details",
+          "lyrics": "Lyrics",
+          "comments": "Comments",
+          "cover": "Cover",
+          "album": "Albums",
+          "artist": "Artists",
+          "playlist": "Playlists",
+          "recommend": "Recommendations",
+          "user": "User"
+        }
       },
       "grant": {
         "network": {
@@ -2725,6 +2773,17 @@
       "label": "Terms of Service and Privacy Policy",
       "description": "Open the full text of the current Terms of Service and Privacy Policy",
       "open": "Open"
+    },
+    "audioFocusEnabled": {
+      "label": "Audio Focus",
+      "description": "Don't play alongside other apps"
+    },
+    "currentPlatformAccount": {
+      "label": "Platform Account"
+    },
+    "notificationLyricShowTranslation": {
+      "label": "Show as translation",
+      "description": "Prefer translated lyrics in notifications, falling back to the original when unavailable"
     }
   },
   "collection": {
@@ -2938,5 +2997,49 @@
     "finish": "Finish",
     "footer": "Anything skipped here can be adjusted later in Settings",
     "skip": "Skip"
+  },
+  "online": {
+    "actions": {
+      "search": "Search music",
+      "settings": "Platform & account settings"
+    },
+    "loginRequired": {
+      "netease": "Sign in to NetEase Cloud Music to use this feature"
+    },
+    "unavailable": {
+      "action": "This feature isn't available on the selected platform. Search for music or switch platforms."
+    },
+    "home": {
+      "fallback": {
+        "title": "{platform} doesn't provide this content yet; NetEase Cloud Music is standing in",
+        "description": "Recommendations and personalization come from the signed-in NetEase Cloud Music account. Search and playback still follow your selected platform."
+      },
+      "loginRequired": {
+        "title": "{platform} doesn't offer personalized recommendations yet, and the NetEase Cloud Music fallback needs an account",
+        "description": "Sign in to NetEase Cloud Music for recommendations and Personal FM, or switch platforms or adjust the fallback in Settings."
+      },
+      "unavailable": {
+        "title": "{platform} doesn't offer home recommendations or Personal FM yet",
+        "description": "Use Search to find music, or open Settings to switch platforms or enable the NetEase Cloud Music fallback."
+      }
+    },
+    "fallbackNote": "NetEase Cloud Music is providing {feature} as a fallback for {platform}",
+    "features": {
+      "personalFm": "Personal FM",
+      "dailyRecommend": "Daily Recommendations",
+      "heartMode": "Heart Mode",
+      "likedSongs": "Liked Songs",
+      "favorites": "My Collection",
+      "homeDiscover": "Home recommendations"
+    },
+    "pages": {
+      "dailyLoginTitle": "Sign in to NetEase Cloud Music to see Daily Recommendations",
+      "dailyUnavailableTitle": "{platform} doesn't provide Daily Recommendations yet",
+      "favoritesLoginTitle": "Sign in to NetEase Cloud Music to manage your collection",
+      "favoritesUnavailableTitle": "{platform} doesn't provide My Collection yet",
+      "likedLoginTitle": "Sign in to NetEase Cloud Music to see your liked songs",
+      "likedUnavailableTitle": "{platform} doesn't provide Liked Songs yet",
+      "unavailableHint": "Use Search to find music, or open Settings to switch platforms or enable the NetEase Cloud Music fallback."
+    }
   }
 }

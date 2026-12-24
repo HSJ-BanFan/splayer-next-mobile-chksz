@@ -474,7 +474,8 @@
       "daily": {
         "tag": "每日推荐",
         "title": "从「{song}」听起",
-        "subtitle": "根据你的口味精选 · {count} 首"
+        "subtitle": "根据你的口味精选 · {count} 首",
+        "publicSubtitle": "官方公开推荐 · {count} 首"
       },
       "local": {
         "tag": "本地曲库",
@@ -1076,7 +1077,11 @@
         "lyrics": "类 Apple Music 歌词显示组件库",
         "neteaseApi": "NCM API 备份 + 增强",
         "chkszSource": "开源音源插件（ChKSz + 波点免费兜底）"
-      }
+      },
+      "officialSite": "官方网站",
+      "qq": "QQ 群",
+      "studio": "流叶科技工作室",
+      "afdian": "爱发电"
     },
     "storeVersion": "Store",
     "language": {
@@ -1638,7 +1643,10 @@
     },
     "desktopLyricFontWeight": {
       "label": "字重",
-      "description": "桌面歌词的文字粗细"
+      "description": "桌面歌词的文字粗细",
+      "normal": "常规",
+      "bold": "粗体",
+      "androidDescription": "Android 桌面歌词仅支持常规与粗体"
     },
     "desktopLyricShowTranslation": {
       "label": "显示翻译",
@@ -2067,7 +2075,8 @@
         "desktopLyric": "桌面歌词",
         "dynamicIsland": "灵动岛歌词",
         "taskbarLyric": "任务栏歌词"
-      }
+      },
+      "descriptionAndroid": "配置应用与歌词字体，桌面歌词请使用系统字体"
     },
     "systemMediaControls": {
       "label": "系统媒体控制",
@@ -2134,7 +2143,8 @@
       "desc": "登录后可获取对应平台播放地址",
       "platform": {
         "qqmusic": "QQ音乐",
-        "kugou": "酷狗音乐"
+        "kugou": "酷狗音乐",
+        "netease": "网易云音乐"
       },
       "loginWeb": "网页登录",
       "loginQr": "扫码登录",
@@ -2152,8 +2162,29 @@
         "loginFailed": "{name} 登录失败，请重试",
         "logoutDone": "已退出 {name} 登录",
         "cookieSuccess": "{name} Cookie 设置成功",
-        "cookieInvalid": "Cookie 无效，请检查后重试"
-      }
+        "cookieInvalid": "Cookie 无效，请检查后重试",
+        "logoutFailed": "{name} 退出登录失败，请重试"
+      },
+      "chooseLoginMethod": "选择一种登录方式",
+      "stages": {
+        "opening": "正在打开 {name} 登录页…",
+        "awaitingUser": "请在登录页完成 {name} 登录，完成后返回应用…",
+        "returning": "正在返回应用…",
+        "verifying": "正在确认 {name} 登录状态…"
+      },
+      "notice": {
+        "canceled": "已取消登录，当前账号未更改，可重新选择登录方式",
+        "timeout": "登录超时，请重新打开网页登录，或改用其他登录方式",
+        "webviewUnavailable": "当前设备无法打开登录页，请改用其他登录方式",
+        "navigationBlocked": "登录页跳转被拦截，请重试或改用其他登录方式",
+        "bridgeError": "登录页发生异常，请重试或改用其他登录方式",
+        "profileUnavailable": "未能确认 {name} 登录状态，请重试或改用其他登录方式"
+      },
+      "alternatives": {
+        "generic": "{name} 网页登录不可用时，可改用下方其他方式登录"
+      },
+      "cookieHint": "登录网页版 {name} 后，从浏览器开发者工具复制 Cookie 并粘贴到下方",
+      "openWebLogin": "打开 {name} 网页登录"
     },
     "rememberWindowState": {
       "label": "记忆窗口状态",
@@ -2376,14 +2407,16 @@
       "description": "将全部设置项还原为默认值，不影响歌单与本地音乐库",
       "button": "重置",
       "confirmTitle": "重置设置并重启？",
-      "confirmDesc": "系统设置、界面偏好和主题将恢复为默认值，应用将重启"
+      "confirmDesc": "系统设置、界面偏好和主题将恢复为默认值，应用将重启",
+      "done": "设置已重置"
     },
     "resetAll": {
       "label": "清除全部数据",
       "description": "清空全部歌单、登录状态、缓存并重置设置",
       "button": "清除",
       "confirmTitle": "清除全部数据并重启？",
-      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，应用将重启，操作不可恢复"
+      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，应用将重启，操作不可恢复",
+      "done": "全部数据已清除"
     },
     "pluginImport": {
       "label": "导入插件"
@@ -2505,7 +2538,22 @@
         "apiLevel": "API 级别",
         "installed": "安装",
         "updated": "更新",
-        "homepage": "主页"
+        "homepage": "主页",
+        "onlineCapabilities": "在线能力",
+        "onlineCapabilitiesNone": "未声明在线平台能力",
+        "onlineFeatures": {
+          "search": "搜索",
+          "songUrl": "播放地址",
+          "songDetail": "歌曲详情",
+          "lyrics": "歌词",
+          "comments": "评论",
+          "cover": "封面",
+          "album": "专辑",
+          "artist": "歌手",
+          "playlist": "歌单",
+          "recommend": "推荐",
+          "user": "用户"
+        }
       },
       "grant": {
         "network": {
@@ -2725,6 +2773,17 @@
       "label": "服务协议与隐私政策",
       "description": "查看当前生效的《服务协议》与《隐私政策》全文",
       "open": "查看"
+    },
+    "audioFocusEnabled": {
+      "label": "音频焦点",
+      "description": "不与其他应用一起播放"
+    },
+    "currentPlatformAccount": {
+      "label": "平台账号"
+    },
+    "notificationLyricShowTranslation": {
+      "label": "显示为翻译",
+      "description": "开启后通知栏优先显示翻译歌词，没有翻译时仍显示原文"
     }
   },
   "collection": {
@@ -2938,5 +2997,49 @@
     "finish": "完成",
     "footer": "可随时在「设置」中调整本次未配置的内容",
     "skip": "跳过"
+  },
+  "online": {
+    "actions": {
+      "search": "搜索音乐",
+      "settings": "平台与账号设置"
+    },
+    "loginRequired": {
+      "netease": "请先登录网易云音乐后使用此功能"
+    },
+    "unavailable": {
+      "action": "当前所选平台暂不支持此功能，请前往搜索或切换平台"
+    },
+    "home": {
+      "fallback": {
+        "title": "{platform}暂未提供此内容，当前由网易云音乐兜底",
+        "description": "推荐与个性化内容来自已登录的网易云音乐账号；搜索与播放仍按所选平台路由"
+      },
+      "loginRequired": {
+        "title": "{platform}暂未接入个性化推荐，网易云音乐兜底还需要登录",
+        "description": "登录网易云音乐后可使用推荐与私人 FM；也可以前往设置切换平台或调整网易云兜底"
+      },
+      "unavailable": {
+        "title": "{platform}暂未接入首页推荐与私人 FM",
+        "description": "可以使用搜索查找歌曲，或前往设置切换平台、开启网易云音乐兜底"
+      }
+    },
+    "fallbackNote": "当前由网易云音乐为{platform}兜底提供{feature}",
+    "features": {
+      "personalFm": "私人 FM",
+      "dailyRecommend": "每日推荐",
+      "heartMode": "心动模式",
+      "likedSongs": "我喜欢的音乐",
+      "favorites": "我的收藏",
+      "homeDiscover": "首页推荐"
+    },
+    "pages": {
+      "dailyLoginTitle": "登录网易云音乐后查看每日推荐",
+      "dailyUnavailableTitle": "{platform}暂未提供每日推荐",
+      "favoritesLoginTitle": "登录网易云音乐后管理收藏",
+      "favoritesUnavailableTitle": "{platform}暂未提供我的收藏",
+      "likedLoginTitle": "登录网易云音乐后查看喜欢的音乐",
+      "likedUnavailableTitle": "{platform}暂未提供我喜欢的音乐",
+      "unavailableHint": "可以使用搜索查找音乐，或前往设置切换平台、开启网易云音乐兜底"
+    }
   }
 }
