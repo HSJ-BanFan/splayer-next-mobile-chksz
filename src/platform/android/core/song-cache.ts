@@ -17,6 +17,9 @@ const SONG_DIR = "songs";
 /** 索引最多保留的条目数，超出按最后访问时间淘汰 */
 const MAX_ENTRIES = 400;
 
+/** 当前缓存索引结构版本，旧版无校验记录统一迁移清理 */
+const INDEX_VERSION = 2;
+
 /** 从地址推断文件后缀时的候选集合，避免把查询串当成后缀 */
 const AUDIO_SUFFIXES = [".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav"];
 
@@ -31,10 +34,51 @@ interface SongCacheEntry {
 }
 
 /** 缓存索引，键为渲染层给出的 cacheKey */
-type SongCacheIndex = Record<string, SongCacheEntry>;
+interface SongCacheIndex {
+  /** 索引结构版本 */
+  version: typeof INDEX_VERSION;
+  /** 按缓存键保存的条目 */
+  entries: Record<string, SongCacheEntry>;
+}
 
 /** 已请求取消的 cacheKey，请求返回后即清理 */
 const cancelled = new Set<string>();
+
+/**
+ * 判断值是否为当前版本的缓存索引
+ * @param value - 从本地存储读出的原始值
+ * @returns 是否为可用的当前版索引
+ */
+const isVersionedIndex = (value: unknown): value is SongCacheIndex =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  (value as { version?: unknown }).version === INDEX_VERSION &&
+  typeof (value as { entries?: unknown }).entries === "object" &&
+  (value as { entries?: unknown }).entries !== null &&
+  !Array.isArray((value as { entries?: unknown }).entries);
+
+/**
+ * 提取旧版扁平索引中的文件路径
+ * @param value - 旧版索引对象
+ * @returns 需要清理的旧缓存文件路径
+ */
+const legacyPaths = (value: unknown): string[] => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  return Object.values(value)
+    .map((entry) =>
+      typeof entry === "object" && entry !== null && "path" in entry
+        ? (entry as { path?: unknown }).path
+        : null,
+    )
+    .filter((path): path is string => typeof path === "string" && path.length > 0);
+};
+
+/**
+ * 创建空缓存索引
+ * @returns 当前版本的空索引
+ */
+const emptyIndex = (): SongCacheIndex => ({ version: INDEX_VERSION, entries: {} });
 
 /**
  * 把 cacheKey 压成短文件名，避免非法字符与过长路径
@@ -60,10 +104,19 @@ const audioSuffix = (url: string): string => {
 };
 
 /**
- * 读取缓存索引
- * @returns 索引对象
+ * 读取缓存索引，首次遇到旧版结构时清理未经 HTTP 校验的历史文件
+ * @returns 当前版本的索引对象
  */
-const readIndex = (): SongCacheIndex => readJsonStorage<SongCacheIndex>(INDEX_KEY) ?? {};
+const readIndex = async (): Promise<SongCacheIndex> => {
+  const raw = readJsonStorage<unknown>(INDEX_KEY);
+  if (isVersionedIndex(raw)) return raw;
+  if (raw === null) return emptyIndex();
+  const paths = legacyPaths(raw);
+  await Promise.all(paths.map((path) => removePath(path)));
+  const index = emptyIndex();
+  writeIndex(index);
+  return index;
+};
 
 /**
  * 写入缓存索引
@@ -76,14 +129,14 @@ const writeIndex = (index: SongCacheIndex): void => writeJsonStorage(INDEX_KEY, 
  * @param index - 索引对象，会被原地修改
  */
 const trimIndex = (index: SongCacheIndex): void => {
-  const keys = Object.keys(index);
+  const keys = Object.keys(index.entries);
   if (keys.length <= MAX_ENTRIES) return;
   keys
-    .sort((a, b) => index[a].at - index[b].at)
+    .sort((a, b) => index.entries[a].at - index.entries[b].at)
     .slice(0, keys.length - MAX_ENTRIES)
     .forEach((key) => {
-      void removePath(index[key].path);
-      delete index[key];
+      void removePath(index.entries[key].path);
+      delete index.entries[key];
     });
 };
 
@@ -93,12 +146,12 @@ const trimIndex = (index: SongCacheIndex): void => {
  * @returns 可被 WebView 播放的同源地址，未命中时为 null
  */
 const lookup = async (cacheKey: string): Promise<string | null> => {
-  const index = readIndex();
-  const entry = index[cacheKey];
+  const index = await readIndex();
+  const entry = index.entries[cacheKey];
   if (!entry) return null;
   const { exists } = await storePlugin.exists({ path: entry.path });
   if (!exists) {
-    delete index[cacheKey];
+    delete index.entries[cacheKey];
     writeIndex(index);
     return null;
   }
@@ -159,8 +212,12 @@ const fetchToCache = async (
       await removePath(savedPath);
       return null;
     }
-    const index = readIndex();
-    index[cacheKey] = { path: savedPath, size: 0, at: Date.now() };
+    const index = await readIndex();
+    index.entries[cacheKey] = {
+      path: savedPath,
+      size: Math.max(0, response.savedBytes ?? 0),
+      at: Date.now(),
+    };
     trimIndex(index);
     writeIndex(index);
     return Capacitor.convertFileSrc(savedPath);
@@ -183,12 +240,25 @@ const cancelFetch = async (cacheKey: string): Promise<void> => {
 };
 
 /**
+ * 淘汰单条歌曲缓存，并删除对应索引记录
+ * @param cacheKey - 渲染层给出的缓存键
+ */
+const evict = async (cacheKey: string): Promise<void> => {
+  const index = await readIndex();
+  const entry = index.entries[cacheKey];
+  if (!entry) return;
+  delete index.entries[cacheKey];
+  writeIndex(index);
+  await removePath(entry.path);
+};
+
+/**
  * 清空歌曲缓存
  */
 const clearSongCache = async (): Promise<void> => {
-  const index = readIndex();
-  await Promise.all(Object.values(index).map((entry) => removePath(entry.path)));
-  writeIndex({});
+  const index = await readIndex();
+  await Promise.all(Object.values(index.entries).map((entry) => removePath(entry.path)));
+  writeIndex(emptyIndex());
   await removePath(await cachePath(SONG_DIR));
 };
 
@@ -199,6 +269,7 @@ export const songCache: CacheApi["song"] = {
   lookup,
   fetch: fetchToCache,
   cancel: cancelFetch,
+  evict,
 };
 
 export { clearSongCache };

@@ -104,6 +104,8 @@ let adoptedPendingStart = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
+/** 当前正在使用的歌曲缓存键，用于播放期故障时精确淘汰 */
+let activeSourceCacheKey: string | undefined;
 let transitionInFlight = false;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
@@ -258,6 +260,8 @@ export const load = async (
       status.state = result.data.playback?.state ?? (autoPlay ? "playing" : "paused");
       status.currentSource = source;
       activeSourceProvider = options.resolved?.provider;
+      activeSourceCacheKey =
+        options.resolved?.provider === "cache" ? options.resolved.cacheKey : undefined;
       playback.setDuration(dur);
       playback.setPlaying(status.state === "playing");
       if (result.data.playback) {
@@ -304,6 +308,27 @@ const PLUGIN_FALLBACK_ERRORS = new Set<string>([
   ErrorCode.PLAYBACK_FAILED,
 ]);
 
+/** 本地缓存文件已无法可靠播放的错误集合 */
+const CACHE_EVICTION_ERRORS = new Set<string>([
+  ErrorCode.FILE_NOT_FOUND,
+  ErrorCode.FILE_NO_AUDIO_STREAM,
+  ErrorCode.FILE_DECODE_ERROR,
+  ErrorCode.PLAYBACK_FAILED,
+]);
+
+/**
+ * 淘汰一条损坏的歌曲缓存
+ * @param cacheKey - 当前音源对应的缓存键
+ */
+const evictCachedTrackSource = async (cacheKey: string | undefined): Promise<void> => {
+  if (!cacheKey) return;
+  try {
+    await window.api.cache?.song?.evict?.(cacheKey);
+  } catch (error) {
+    console.warn("[player] 淘汰歌曲缓存失败", cacheKey, error);
+  }
+};
+
 /**
  * 判断本次失败是否允许继续尝试后续音源
  * 非插件来源保持原有可跳曲错误集合，避免把网络抖动放大成换源
@@ -313,6 +338,9 @@ const PLUGIN_FALLBACK_ERRORS = new Set<string>([
  */
 const canFallbackSource = (resolved: ResolvedTrackSource, error: string | undefined): boolean => {
   if (!error) return false;
+  if (resolved.provider === "cache") {
+    return error === ErrorCode.PLAYBACK_FAILED || isSkippableError(error);
+  }
   if (resolved.provider === "plugin") {
     return isSkippableError(error) || PLUGIN_FALLBACK_ERRORS.has(error);
   }
@@ -454,6 +482,14 @@ const loadTrackSourceWithFallback = async (
       error:
         result.error === ErrorCode.MEDIA_URL_EXPIRED ? ErrorCode.PLAYBACK_FAILED : result.error,
     };
+    if (
+      resolved.provider === "cache" &&
+      resolved.cacheKey &&
+      result.error &&
+      CACHE_EVICTION_ERRORS.has(result.error)
+    ) {
+      await evictCachedTrackSource(resolved.cacheKey);
+    }
     // 流媒体首次加载的认证刷新由主进程负责
     if (
       !refreshed &&
@@ -503,6 +539,7 @@ const loadTrack = async (
   stoppedByUser = false;
   adoptedPendingStart = false;
   activeSourceProvider = undefined;
+  activeSourceCacheKey = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
   const preloaded = transitionResult ? null : consumePreloadedTrack(track);
@@ -882,6 +919,7 @@ export const recoverFromSourceFailure = async (
     track.source !== "local" &&
     (error === ErrorCode.NETWORK_ERROR || error === ErrorCode.NETWORK_TIMEOUT);
   if (canReload && (sourceRecovery?.token !== trackToken || progressed)) {
+    if (brokenDiskSource === "cache") await evictCachedTrackSource(activeSourceCacheKey);
     const pending = reloadCurrentTrack(wasPlaying, position, brokenDiskSource, restart, {
       silentError: isRetryableNetworkFailure,
     });
@@ -1046,6 +1084,7 @@ export const stop = async (): Promise<void> => {
   stoppedByUser = true;
   adoptedPendingStart = false;
   activeSourceProvider = undefined;
+  activeSourceCacheKey = undefined;
   const token = invalidatePlaybackOperation();
   invalidateNextTrackPreload();
   const status = useStatusStore();
@@ -1650,6 +1689,7 @@ export const adoptNativeAdvance = async (mediaId: string, repeat = false): Promi
   sourceRecovery = null;
   lastFailureGeneration = undefined;
   activeSourceProvider = undefined;
+  activeSourceCacheKey = undefined;
   stoppedByUser = false;
   playRequested = true;
   adoptedPendingStart = true;

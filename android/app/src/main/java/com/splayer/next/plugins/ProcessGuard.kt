@@ -1,7 +1,11 @@
 package com.splayer.next.plugins
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -45,10 +49,14 @@ object ProcessGuard {
         val clean = prefs.getBoolean(KEY_CLEAN, true)
         val now = System.currentTimeMillis()
         if (lastStart > 0L) {
+            val exitReason = if (!clean && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                lastExitReason(context, lastStart)
+            } else {
+                null
+            }
             note(
                 context,
-                if (clean) "进程正常退出：上次启动 ${format(lastStart)}"
-                else "进程异常终止（疑似被系统回收）：上次启动 ${format(lastStart)}",
+                "${formatProcessExit(clean, exitReason)}：上次启动 ${format(lastStart)}",
             )
         }
         prefs.edit().putLong(KEY_START_AT, now).putBoolean(KEY_CLEAN, false).apply()
@@ -64,6 +72,27 @@ object ProcessGuard {
             .putBoolean(KEY_CLEAN, true)
             .apply()
         note(context, "服务正常销毁 ${format(System.currentTimeMillis())}")
+    }
+
+    /**
+     * 读取主进程最近一次不早于本轮启动时间的系统退出记录
+     * @param context - 任意应用上下文
+     * @param lastStart - 上一轮进程启动时间
+     * @returns 系统记录的退出原因，低版本或无匹配记录时为 null
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun lastExitReason(context: Context, lastStart: Long): Int? {
+        val manager =
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        return runCatching {
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+                .asSequence()
+                .filter { info ->
+                    info.processName == context.packageName && info.timestamp >= lastStart
+                }
+                .maxByOrNull { info -> info.timestamp }
+                ?.reason
+        }.getOrNull()
     }
 
     /**
@@ -107,4 +136,32 @@ object ProcessGuard {
      */
     private fun format(at: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(at))
+}
+
+/**
+ * 将进程退出状态格式化为日志说明
+ * @param clean - 上一轮是否经过服务正常销毁
+ * @param reason - API 30+ 系统退出记录原因，无记录时为 null
+ * @returns 可读的退出说明
+ */
+internal fun formatProcessExit(clean: Boolean, reason: Int?): String {
+    if (clean) return "进程正常退出"
+    if (reason == null) return "进程异常终止（疑似被系统回收）"
+    return when (reason) {
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "进程因应用更新重启"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "进程因用户操作退出"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "进程被用户强制停止"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "进程因系统低内存被回收"
+        ApplicationExitInfo.REASON_CRASH -> "进程因 Java 异常崩溃"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "进程因原生代码崩溃"
+        ApplicationExitInfo.REASON_ANR -> "进程因无响应被系统终止"
+        ApplicationExitInfo.REASON_SIGNALED -> "进程因系统信号终止"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "进程主动退出"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "进程初始化失败"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "进程因权限变更退出"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "进程因资源占用过高被系统回收"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "进程因依赖进程退出而终止"
+        ApplicationExitInfo.REASON_OTHER -> "进程因其他原因异常终止"
+        else -> "进程异常终止（原因码 $reason）"
+    }
 }

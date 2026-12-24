@@ -120,6 +120,11 @@ declare global {
             preloadId?: string,
           ) => Promise<string | null>;
           cancel: (cacheKey: string) => Promise<void>;
+          /**
+           * 淘汰单条歌曲缓存，供播放端在本地文件解码失败后回源
+           * @param cacheKey - 音源与音质对应的缓存键
+           */
+          evict?: (cacheKey: string) => Promise<void>;
         };
       };
       stats: StatsApi;

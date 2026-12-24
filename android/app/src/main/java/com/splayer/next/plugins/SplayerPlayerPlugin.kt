@@ -2124,14 +2124,16 @@ class SplayerPlaybackService : MediaSessionService() {
         // 队列只剩当前一首时窗口为空，整轮循环只能交给播放器自己兜住
         loopWindow = loop && (desiredIds.isNotEmpty() || exo.mediaItemCount <= 1)
         applyPlaybackMode()
-        when {
+        val plan = planNextWindow(tail, ringIds(exo), desiredIds, loopWindow)
+        when (plan.action) {
             // 播放器里已经是同一轮队列，沿用现有媒体项，切歌时不动队列才不打断缓冲
-            ringIds(exo) == desiredIds -> Unit
-            // 尾部只是目标窗口的前缀，补上后面几首即可
-            !loopWindow && isPrefix(tail, desiredIds) -> {
-                desired.drop(tail.size).forEach { exo.addMediaSource(sourceOf(it)) }
+            NextWindowAction.KEEP -> Unit
+            // 尾部只是目标窗口的前缀，补上后面几首并裁掉已播项，避免队列无限增长
+            NextWindowAction.APPEND -> {
+                desired.takeLast(plan.appendCount).forEach { exo.addMediaSource(sourceOf(it)) }
+                if (plan.prunePlayed) prunePlayedItems(exo)
             }
-            else -> {
+            NextWindowAction.REPLACE -> {
                 clearWindow(exo)
                 desired.forEach { exo.addMediaSource(sourceOf(it)) }
             }
@@ -2156,8 +2158,17 @@ class SplayerPlaybackService : MediaSessionService() {
         if (current < 0) return
         if (current + 1 < exo.mediaItemCount) exo.removeMediaItems(current + 1, exo.mediaItemCount)
         // 曲尾自行前进留下的旧项要一并剪掉，长队列反复预置避免堆积
-        if (current > 0) exo.removeMediaItems(0, current)
+        prunePlayedItems(exo)
         armedMediaIds = emptyList()
+    }
+
+    /**
+     * 移除当前曲之前的已播项，保持当前曲与尾部预置项不变
+     * @param exo - 播放器
+     */
+    private fun prunePlayedItems(exo: ExoPlayer) {
+        val current = exo.currentMediaItemIndex
+        if (current > 0) exo.removeMediaItems(0, current)
     }
 
     /**
@@ -2186,15 +2197,6 @@ class SplayerPlaybackService : MediaSessionService() {
         val before = (0 until current).map { exo.getMediaItemAt(it).mediaId }
         return after + before
     }
-
-    /**
-     * 判断已有尾部是否为目标窗口的前缀
-     * @param existing - 队列里现有的尾部标识
-     * @param desired - 目标窗口标识
-     * @returns 只差后面几首时为 true
-     */
-    private fun isPrefix(existing: List<String>, desired: List<String>): Boolean =
-        existing.size <= desired.size && existing == desired.take(existing.size)
 
     /**
      * 把一首预置曲目变成可播放的媒体源
@@ -3453,9 +3455,8 @@ class SplayerPlayerPlugin : Plugin() {
         val items = ArrayList<NextWindowItem>(array.length())
         for (index in 0 until array.length()) {
             val raw = array.optJSONObject(index) ?: continue
-            val url = raw.optString("url", "")
-            val mediaId = raw.optString("mediaId", "")
-            if (url.isEmpty() || mediaId.isEmpty()) continue
+            val url = raw.optNonEmptyString("url") ?: continue
+            val mediaId = raw.optNonEmptyString("mediaId") ?: continue
             items.add(NextWindowItem(url, readHeaders(raw), mediaId, buildMetadata(raw)))
         }
         val loop = call.getBoolean("loop", false) == true
@@ -3525,23 +3526,23 @@ class SplayerPlayerPlugin : Plugin() {
     private fun buildMetadata(source: JSONObject): MediaMetadata {
         val duration = source.optDouble("duration", 0.0)
         val builder = MediaMetadata.Builder()
-            .setTitle(source.optString("title", "").ifEmpty { null })
-            .setArtist(source.optString("artist", "").ifEmpty { null })
-            .setAlbumTitle(source.optString("album", "").ifEmpty { null })
+            .setTitle(source.optNonEmptyString("title"))
+            .setArtist(source.optNonEmptyString("artist"))
+            .setAlbumTitle(source.optNonEmptyString("album"))
             .setDurationMs(if (duration > 0) duration.toLong() else null)
             .setIsBrowsable(false)
             .setIsPlayable(true)
         val extras = Bundle()
-        source.optString("trackId", "").takeIf { it.isNotEmpty() }?.let { trackId ->
+        source.optNonEmptyString("trackId")?.let { trackId ->
             extras.putString(SplayerPlaybackService.EXTRA_TRACK_ID, trackId)
         }
-        source.optString("source", "").takeIf { it.isNotEmpty() }?.let { trackSource ->
+        source.optNonEmptyString("source")?.let { trackSource ->
             extras.putString(SplayerPlaybackService.EXTRA_SOURCE, trackSource)
         }
         if (!extras.isEmpty) builder.setExtras(extras)
         // 本地曲目用抽好的封面文件；在线曲目的封面是 Capacitor 的本地缓存地址或远程地址
-        val coverPath = source.optString("coverPath", "").takeIf { it.isNotEmpty() }
-        val coverUrl = source.optString("coverUrl", "").takeIf { it.isNotEmpty() }
+        val coverPath = source.optNonEmptyString("coverPath")
+        val coverUrl = source.optNonEmptyString("coverUrl")
         val artwork = when {
             coverPath != null -> Uri.fromFile(File(coverPath))
             coverUrl == null -> null
@@ -3696,7 +3697,7 @@ class SplayerPlayerPlugin : Plugin() {
         while (keys.hasNext()) {
             val key = keys.next()
             if (!raw.has(key)) continue
-            result[key] = raw.optString(key, "")
+            raw.optNonEmptyString(key)?.let { value -> result[key] = value }
         }
         return result
     }

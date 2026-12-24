@@ -36,6 +36,7 @@ beforeEach(() => {
   mocks.lookup.mockReset().mockResolvedValue(null);
   mocks.plugins.length = 0;
   mocks.settings.system.cache.songCache.enabled = false;
+  mocks.cacheLookup.mockReset().mockResolvedValue(null);
   Object.assign(window, {
     api: {
       download: { lookup: mocks.lookup },
@@ -107,6 +108,26 @@ describe("优先播放下载文件", () => {
     });
     expect(result?.source).toBe("https://music/song");
     expect(mocks.netease).toHaveBeenCalledOnce();
+  });
+
+  it("歌曲缓存命中时返回缓存键供播放失败后精确淘汰", async () => {
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.cacheLookup.mockResolvedValueOnce("https://localhost/_capacitor_file_/cache/song.mp3");
+    const track: Track = {
+      id: "123",
+      title: "缓存曲目",
+      source: "netease",
+      artists: [],
+      duration: 1000,
+    };
+
+    await expect(resolveTrackSource(track)).resolves.toEqual({
+      source: "https://localhost/_capacitor_file_/cache/song.mp3",
+      fromCache: true,
+      provider: "cache",
+      cacheKey: "o:netease:123:hq",
+    });
+    expect(mocks.netease).not.toHaveBeenCalled();
   });
 });
 

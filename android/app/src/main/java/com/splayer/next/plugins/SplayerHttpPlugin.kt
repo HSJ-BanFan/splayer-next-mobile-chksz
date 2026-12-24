@@ -256,6 +256,14 @@ private class PersistentCookieJar(private val prefs: SharedPreferences) : Cookie
  */
 @CapacitorPlugin(name = "SplayerHttp")
 class SplayerHttpPlugin : Plugin() {
+    /** 已落盘文件及其真实字节数 */
+    private data class SavedFile(
+        /** 落盘后的绝对路径 */
+        val path: String,
+        /** 实际写入的字节数 */
+        val bytes: Long,
+    )
+
     companion object {
         /** 偏好存储文件名 */
         private const val PREFS_NAME = "splayer_http"
@@ -382,7 +390,10 @@ class SplayerHttpPlugin : Plugin() {
                 override fun onResponse(httpCall: Call, response: Response) {
                     response.use { result ->
                         try {
-                            val savedPath = if (result.isSuccessful) {
+                            val savedFile = if (
+                                result.isSuccessful &&
+                                !shouldRejectSaveContentType(result.header("Content-Type"))
+                            ) {
                                 saveTarget?.let { target ->
                                     val stream = result.body?.byteStream()
                                     if (stream == null) null else stream.use { writeStream(target, it) }
@@ -390,6 +401,7 @@ class SplayerHttpPlugin : Plugin() {
                             } else {
                                 null
                             }
+                            val savedPath = savedFile?.path
                             val payload = JSObject()
                             payload.put("status", result.code)
                             payload.put("headers", toJSObject(result.headers))
@@ -410,6 +422,7 @@ class SplayerHttpPlugin : Plugin() {
                             }
                             payload.put("body", responseBody)
                             payload.put("savedPath", savedPath ?: JSONObject.NULL)
+                            payload.put("savedBytes", savedFile?.bytes ?: 0L)
                             payload.put("finalUrl", result.request.url.toString())
                             call.resolve(payload)
                         } catch (error: IOException) {
@@ -589,14 +602,14 @@ class SplayerHttpPlugin : Plugin() {
      * 直接拷贝字节流，大文件不会进入内存
      * @param target - 目标文件
      * @param stream - 响应体字节流
-     * @returns 绝对路径
+     * @returns 落盘路径与实际写入字节数
      */
-    private fun writeStream(target: File, stream: InputStream): String {
+    private fun writeStream(target: File, stream: InputStream): SavedFile {
         target.parentFile?.let { parent ->
             if (!parent.exists() && !parent.mkdirs()) throw IOException("无法创建目录：${parent.path}")
         }
-        target.outputStream().use { sink -> stream.copyTo(sink, COPY_BUFFER_BYTES) }
-        return target.absolutePath
+        val bytes = target.outputStream().use { sink -> stream.copyTo(sink, COPY_BUFFER_BYTES) }
+        return SavedFile(target.absolutePath, bytes)
     }
 
     /**

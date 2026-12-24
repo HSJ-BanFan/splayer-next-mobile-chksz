@@ -32,6 +32,8 @@ export interface HttpResponse {
   body: string;
   /** 落盘路径，仅在 `saveTo` 时返回 */
   savedPath: string | null;
+  /** 实际落盘字节数，未落盘时为 0 */
+  savedBytes?: number;
   /** 重定向后的最终地址 */
   finalUrl: string;
 }
