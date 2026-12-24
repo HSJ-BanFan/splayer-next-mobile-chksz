@@ -47,6 +47,7 @@ const createTrack = (id: string, source: TrackSource = "netease"): Track => ({
 });
 
 const mockWindowApi = {
+  config: { getAll: vi.fn() },
   player: {
     readLyricFile: vi.fn().mockResolvedValue({ success: false, data: null }),
   },
@@ -95,6 +96,70 @@ describe("lyric loader", () => {
 
     // @ts-expect-error test mock
     window.api = mockWindowApi;
+  });
+
+  it("相同快照与无关设置不会重载歌词，目录增删和重排各刷新一次", async () => {
+    const settings = useSettingsStore();
+    settings.system.localLyric.repoDirs = ["D:/lyrics"];
+    useMediaStore().track = createTrack("song_settings");
+    mockWindowApi.config.getAll.mockImplementation(async () =>
+      structuredClone(toRaw(settings.system)),
+    );
+
+    await settings.syncSystem();
+    settings.system.player.fadeDuration = 300;
+    settings.system.localLyric.repoDirs = ["D:/lyrics"];
+    await nextTick();
+    expect(mockResolveUserLyric).not.toHaveBeenCalled();
+
+    const directories = [["D:/lyrics", "E:/lyrics"], ["E:/lyrics", "D:/lyrics"], ["D:/lyrics"]];
+    for (const [index, dirs] of directories.entries()) {
+      settings.system.localLyric.repoDirs = dirs;
+      await nextTick();
+      expect(mockResolveUserLyric).toHaveBeenCalledTimes(index + 1);
+    }
+  });
+
+  it("外挂歌词按格式偏好逐个回退，不可读或为空时尝试下一项", async () => {
+    const media = useMediaStore();
+    media.track = createTrack("song_external_fallback", "local");
+    const readLyricFile = mockWindowApi.player.readLyricFile;
+    readLyricFile
+      .mockResolvedValueOnce({ success: false, data: null })
+      .mockResolvedValueOnce({ success: true, data: "   " })
+      .mockResolvedValueOnce({ success: true, data: "[00:01.00]外挂歌词" });
+
+    await loadForTrack({
+      quality: { sampleRate: 44100, channels: 2, bitsPerSample: 16, bitRate: 0, codec: "flac" },
+      externalLyrics: [
+        { format: "lrc", path: "song.lrc" },
+        { format: "qrc", path: "song.qrc" },
+        { format: "ttml", path: "song.ttml" },
+      ],
+    });
+
+    expect(readLyricFile.mock.calls.map(([path]) => path)).toEqual([
+      "song.ttml",
+      "song.qrc",
+      "song.lrc",
+    ]);
+    expect(media.activeLyric).toMatchObject({ source: "external", format: "lrc" });
+    expect(media.parsedLyric[0]?.words[0]?.word).toContain("外挂歌词");
+  });
+
+  it("全部外挂歌词都不可用时回退到内嵌歌词", async () => {
+    const media = useMediaStore();
+    media.track = createTrack("song_embedded_fallback", "local");
+    mockWindowApi.player.readLyricFile.mockResolvedValueOnce({ success: false, data: null });
+
+    await loadForTrack({
+      quality: { sampleRate: 44100, channels: 2, bitsPerSample: 16, bitRate: 0, codec: "flac" },
+      externalLyrics: [{ format: "lrc", path: "missing.lrc" }],
+      embeddedLyric: "[00:01.00]内嵌歌词",
+    });
+
+    expect(media.activeLyric).toMatchObject({ source: "embedded", format: "lrc" });
+    expect(media.parsedLyric[0]?.words[0]?.word).toContain("内嵌歌词");
   });
 
   it("预载命中手动选择的歌词时不触发 TTML 升级", async () => {

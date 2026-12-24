@@ -594,6 +594,11 @@ defineExpose({
   exitBatch: batch.exit,
   /** 当前是否处于批量管理模式 */
   batchActive: batch.active,
+  /** 读取列表当前的滚动位置 */
+  getScrollTop: () => virtualListRef.value?.getScrollTop() ?? 0,
+  /** 恢复重新挂载前的滚动位置 */
+  restoreScrollTop: (top: number, complete: boolean) =>
+    virtualListRef.value?.restoreScrollTop(top, complete),
 });
 </script>
 

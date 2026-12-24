@@ -306,6 +306,7 @@ const onDragEnd = (): void => {
 
 provide(fullPlayerContextKey, {
   immersive,
+  playerVisible,
   lyricMounted,
   contentActive,
   onLyricReady,

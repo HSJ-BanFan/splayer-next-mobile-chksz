@@ -15,7 +15,7 @@ import * as player from "@/core/player";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
-const { tracks, scanDirs, scanning, scanProgress, initialized } = storeToRefs(libraryStore);
+const { tracks, scanDirs, scanning, scanProgress } = storeToRefs(libraryStore);
 
 const playbackContext = computed<PlaybackContext>(() => ({
   originId: "library",
@@ -90,19 +90,7 @@ const handleMoreMenu = (key: string): void => {
   }
 };
 
-// 进入页面时初始化
-onMounted(async () => {
-  libraryStore.subscribeScanProgress();
-  if (!initialized.value) {
-    await libraryStore.load();
-  }
-  // 已有索引直接复用：进页不扫描，只有空曲库才补一次全量
-  await libraryStore.ensureInitialScan();
-});
-
-onUnmounted(() => {
-  libraryStore.unsubscribeScanProgress();
-});
+onActivated(libraryStore.loadAndScan);
 </script>
 
 <template>

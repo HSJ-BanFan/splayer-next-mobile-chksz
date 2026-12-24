@@ -2350,6 +2350,7 @@
       "quit": "結束應用程式",
       "hide": "最小化至系統匣"
     },
+    "saveFailed": "設定未能儲存，請重試",
     "storageManager": {
       "label": "資料管理",
       "description": "備份、還原、重設設定或清除全部資料"
@@ -2374,17 +2375,15 @@
       "label": "重設設定",
       "description": "將全部設定項目還原為預設值，不影響播放清單與本機音樂庫",
       "button": "重設",
-      "confirmTitle": "重設設定？",
-      "confirmDesc": "全部設定項目將還原為預設值，此操作無法復原",
-      "done": "設定已重設"
+      "confirmTitle": "重設設定並重新啟動？",
+      "confirmDesc": "系統設定、介面偏好與主題將恢復為預設值，應用程式將重新啟動"
     },
     "resetAll": {
       "label": "清除全部資料",
       "description": "清空全部播放清單、登入狀態、快取並重設設定",
       "button": "清除",
-      "confirmTitle": "清除全部資料？",
-      "confirmDesc": "將清空全部播放清單、登入狀態、快取並重設設定，此操作無法復原",
-      "done": "全部資料已清除"
+      "confirmTitle": "清除全部資料並重新啟動？",
+      "confirmDesc": "將清空全部播放清單、登入狀態、快取並重設設定，應用程式將重新啟動，此操作無法復原"
     },
     "pluginImport": {
       "label": "匯入外掛"
