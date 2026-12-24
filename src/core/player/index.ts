@@ -492,6 +492,7 @@ const loadTrack = async (
     return;
   }
   const myToken = invalidatePlaybackOperation();
+  clearNetworkRecoveryRetry();
   const { transitionResult, restart } = options;
   playRequested = autoPlay;
   stoppedByUser = false;
@@ -554,6 +555,7 @@ export const reloadCurrentTrack = async (
   position = Math.round(playback.getCurrentTime()),
   failedProvider?: ResolvedTrackSource["provider"],
   restart = false,
+  options: { silentError?: boolean; fallbackSourceUrl?: string } = {},
 ): Promise<boolean> => {
   const media = useMediaStore();
   const track = media.track;
@@ -561,7 +563,7 @@ export const reloadCurrentTrack = async (
   const status = useStatusStore();
   playRequested = forcePlay ?? (status.trackLoading ? playRequested : status.isPlaying) ?? false;
   // 抢占加载令牌，与 loadTrack 互相取消
-  invalidatePlaybackOperation();
+  const myToken = invalidatePlaybackOperation();
   invalidateNextTrackPreload();
   // resolveTrackSource 联网解析较慢，先置加载态，让播放键立即给出反馈
   status.trackLoading = true;
@@ -575,6 +577,27 @@ export const reloadCurrentTrack = async (
   // 被更新的加载接管：由它负责结果，不算本次失败
   if (loaded.status === "cancelled") return true;
   if (loaded.status !== "loaded") {
+    // 联网恢复瞬间若取址接口或第三方插件仍在故障冷却，但断流前正在播的直链未报 403/410，
+    // 直接按原直链从断点重连一次，避免明明网络已恢复却被插件冷却锁死 120 秒
+    if (
+      loaded.status === "unresolved" &&
+      options.fallbackSourceUrl &&
+      myToken === trackToken &&
+      !stoppedByUser &&
+      playRequested !== false
+    ) {
+      const reused = await load(options.fallbackSourceUrl, playRequested ?? true, track, {
+        context: media.playbackContext,
+        startPosition: position,
+        preservePlayback: !restart,
+        suppressErrorToast: true,
+      });
+      if (myToken !== trackToken) return true;
+      if (reused.ok) {
+        scheduleNextTrackPreload();
+        return true;
+      }
+    }
     status.trackLoading = false;
     if (loaded.error === ErrorCode.LOAD_SUPERSEDED) return false;
     // 单纯取址失败时旧流可能仍在播放
@@ -583,12 +606,158 @@ export const reloadCurrentTrack = async (
       playback.setPlaying(false);
       status.position = playback.setCurrentTime(position, { force: true });
     }
-    handleError(loaded.error ?? ErrorCode.PLAYBACK_FAILED);
+    if (!options.silentError) handleError(loaded.error ?? ErrorCode.PLAYBACK_FAILED);
     return false;
   }
   if (loaded.source.cacheRequest) cacheScheduler.schedule(track.id, loaded.source.cacheRequest);
   scheduleNextTrackPreload();
   return true;
+};
+
+/** 播放在途断网后的退避重试节奏（毫秒），覆盖切网、电梯与弱网抖动 */
+const NETWORK_RECOVERY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000] as const;
+
+/** 断网后等待系统联网事件自动续播的最长窗口（10 分钟） */
+const NETWORK_RECOVERY_ONLINE_WAIT_MS = 10 * 60 * 1000;
+
+/** 正在等待网络恢复续播的状态 */
+interface NetworkRecoverySession {
+  trackId: string;
+  position: number;
+  error: string;
+  brokenDiskSource?: ResolvedTrackSource["provider"];
+  fallbackSourceUrl?: string;
+  restart: boolean;
+  attempt: number;
+  inFlight: boolean;
+  retryOnOnline: boolean;
+  notified: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  expireTimer?: ReturnType<typeof setTimeout>;
+  onOnline?: () => void;
+}
+
+let networkRecovery: NetworkRecoverySession | null = null;
+
+/** 取消在途的断网退避重试与联网监听，用户主动暂停、停止、播放或切歌时调用 */
+const clearNetworkRecoveryRetry = (): void => {
+  const session = networkRecovery;
+  if (!session) return;
+  networkRecovery = null;
+  if (session.timer !== undefined) clearTimeout(session.timer);
+  if (session.expireTimer !== undefined) clearTimeout(session.expireTimer);
+  if (session.onOnline && typeof window !== "undefined") {
+    window.removeEventListener("online", session.onOnline);
+  }
+};
+
+/**
+ * 执行一次断网续播尝试；成功即清会话，失败则按退避或联网事件继续等待
+ * @param session - 当前断网续播会话
+ * @param fromOnlineEvent - 是否由系统联网事件触发
+ */
+const runNetworkRecoveryAttempt = async (
+  session: NetworkRecoverySession,
+  fromOnlineEvent: boolean,
+): Promise<void> => {
+  if (networkRecovery !== session) return;
+  if (session.timer !== undefined) {
+    clearTimeout(session.timer);
+    session.timer = undefined;
+  }
+  const track = useMediaStore().track;
+  const status = useStatusStore();
+  if (!track || track.id !== session.trackId || stoppedByUser || playRequested === false) {
+    clearNetworkRecoveryRetry();
+    return;
+  }
+  if (session.inFlight || status.trackLoading) {
+    if (fromOnlineEvent) session.retryOnOnline = true;
+    return;
+  }
+  session.inFlight = true;
+  session.retryOnOnline = false;
+  const ok = await reloadCurrentTrack(
+    true,
+    session.position,
+    session.brokenDiskSource,
+    session.restart,
+    {
+      silentError: true,
+      fallbackSourceUrl: fromOnlineEvent ? session.fallbackSourceUrl : undefined,
+    },
+  );
+  session.inFlight = false;
+  if (networkRecovery !== session) return;
+  if (ok) {
+    sourceRecovery = { token: trackToken, position: session.position, succeeded: true };
+    clearNetworkRecoveryRetry();
+    return;
+  }
+  sourceRecovery = { token: trackToken, position: session.position, succeeded: false };
+  if (session.retryOnOnline) {
+    session.retryOnOnline = false;
+    void runNetworkRecoveryAttempt(session, true);
+    return;
+  }
+  if (!fromOnlineEvent) session.attempt += 1;
+  const nextDelay = NETWORK_RECOVERY_DELAYS_MS[session.attempt];
+  if (nextDelay !== undefined) {
+    session.timer = setTimeout(() => {
+      void runNetworkRecoveryAttempt(session, false);
+    }, nextDelay);
+    return;
+  }
+  // 定时退避耗尽后提示一次错误，但保留联网事件监听：走出电梯/地铁连上网时仍可自动续播
+  if (!session.notified) {
+    session.notified = true;
+    handleError(session.error);
+  }
+};
+
+/**
+ * 为播放在途遇到的瞬时网络故障建立退避与联网自动续播会话
+ * @param track - 当前播放曲目
+ * @param position - 断流位置（毫秒）
+ * @param error - 归类后的网络错误码
+ * @param brokenDiskSource - 需要跳过的损坏本地缓存源
+ * @param restart - 是否为单曲重播
+ */
+const scheduleNetworkRecoveryRetry = (
+  track: Track,
+  position: number,
+  error: string,
+  brokenDiskSource: ResolvedTrackSource["provider"] | undefined,
+  restart: boolean,
+  fallbackSourceUrl?: string,
+): void => {
+  clearNetworkRecoveryRetry();
+  const session: NetworkRecoverySession = {
+    trackId: track.id,
+    position,
+    error,
+    brokenDiskSource,
+    fallbackSourceUrl,
+    restart,
+    attempt: 0,
+    inFlight: false,
+    retryOnOnline: false,
+    notified: false,
+  };
+  networkRecovery = session;
+  session.timer = setTimeout(() => {
+    void runNetworkRecoveryAttempt(session, false);
+  }, NETWORK_RECOVERY_DELAYS_MS[0]);
+  if (typeof window !== "undefined") {
+    const onOnline = (): void => {
+      void runNetworkRecoveryAttempt(session, true);
+    };
+    session.onOnline = onOnline;
+    window.addEventListener("online", onOnline);
+  }
+  session.expireTimer = setTimeout(() => {
+    if (networkRecovery === session) clearNetworkRecoveryRetry();
+  }, NETWORK_RECOVERY_ONLINE_WAIT_MS);
 };
 
 /** 同一次故障只恢复一次，直到新音源实际推进 */
@@ -666,12 +835,34 @@ export const recoverFromSourceFailure = async (
     failure.generation !== undefined &&
     sourceRecovery?.succeeded &&
     position > sourceRecovery.position;
+  const isRetryableNetworkFailure =
+    wasPlaying &&
+    failure.generation !== undefined &&
+    track.source !== "local" &&
+    (error === ErrorCode.NETWORK_ERROR || error === ErrorCode.NETWORK_TIMEOUT);
   if (canReload && (sourceRecovery?.token !== trackToken || progressed)) {
-    const pending = reloadCurrentTrack(wasPlaying, position, brokenDiskSource, restart);
+    const pending = reloadCurrentTrack(wasPlaying, position, brokenDiskSource, restart, {
+      silentError: isRetryableNetworkFailure,
+    });
     const recovery: NonNullable<typeof sourceRecovery> = { token: trackToken, position };
     sourceRecovery = recovery;
     recovery.succeeded = await pending;
-    return recovery.succeeded && recovery.token === trackToken;
+    if (recovery.succeeded && recovery.token === trackToken) {
+      clearNetworkRecoveryRetry();
+      return true;
+    }
+    if (
+      isRetryableNetworkFailure &&
+      !stoppedByUser &&
+      playRequested !== false &&
+      useMediaStore().track?.id === track.id
+    ) {
+      // 首次原地重取刚好撞上断网/切网：挂起有限退避与联网监听，网络恢复后自动从断流点续播
+      const fallbackUrl =
+        failure.httpStatus === undefined && status.currentSource ? status.currentSource : undefined;
+      scheduleNetworkRecoveryRetry(track, position, error, brokenDiskSource, restart, fallbackUrl);
+    }
+    return false;
   }
   if (
     failure.generation !== undefined &&
@@ -688,6 +879,7 @@ export const recoverFromSourceFailure = async (
 
 /** 恢复播放 */
 export const play = async (): Promise<void> => {
+  clearNetworkRecoveryRetry();
   const status = useStatusStore();
   const revision = ++intentRevision;
   playRequested = true;
@@ -758,6 +950,7 @@ export const togglePlay = (): void => {
 
 /** 暂停播放 */
 export const pause = async (): Promise<void> => {
+  clearNetworkRecoveryRetry();
   const intent = playRequested;
   playRequested = false;
   const revision = ++intentRevision;
@@ -784,6 +977,7 @@ export const invalidatePlaybackOperation = (): number => {
 
 /** 停止播放并重置进度 */
 export const stop = async (): Promise<void> => {
+  clearNetworkRecoveryRetry();
   playRequested = false;
   stoppedByUser = true;
   activeSourceProvider = undefined;
@@ -1384,6 +1578,14 @@ export const adoptNativeAdvance = async (mediaId: string, repeat = false): Promi
     scheduleNextTrackPreload();
     return;
   }
+  // 原生自动切歌开启了一首全新的曲目：作废上一首的加载代次、失败记录与断网重试，
+  // 否则前曲留下的 sourceRecovery 会让新曲的直链失效/断流恢复被当成"同曲重复故障"直接跳过
+  invalidatePlaybackOperation();
+  clearNetworkRecoveryRetry();
+  sourceRecovery = null;
+  lastFailureGeneration = undefined;
+  activeSourceProvider = undefined;
+  stoppedByUser = false;
   playRequested = true;
   status.playIndex = index;
   status.trackLoading = false;

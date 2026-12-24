@@ -360,4 +360,99 @@ describe("页面重建后接管原生会话", () => {
       vi.useRealTimers();
     }
   });
+
+  it("后台原生自动切歌后又在新曲断流，回前台对账先补切歌再补发新曲 sourceError", async () => {
+    const nextTrack: Track = {
+      ...queueTrack,
+      id: "track-2",
+      title: "Second Song",
+      duration: 210_000,
+    };
+    const api = await createAdoptApi([queueTrack, nextTrack]);
+    await api.load("https://m/song-1.mp3", { meta: queueTrack });
+
+    const events: unknown[] = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced" || event.type === "sourceError") events.push(event);
+    });
+
+    // 原生侧已自动切到 track-2，因此 native.token 也切换成了 "track-2"（与旧 activeToken "1" 不同）
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "idle",
+      position: 0,
+      duration: 210_000,
+      volume: 1,
+      token: "track-2",
+      currentMediaId: "track-2",
+      lastError: {
+        message: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: Connection reset",
+        position: 12_000,
+        token: "track-2",
+      },
+    });
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toEqual([
+      { type: "trackAdvanced", data: { mediaId: "track-2", repeat: false } },
+      expect.objectContaining({
+        type: "sourceError",
+        data: expect.objectContaining({
+          error: ErrorCode.NETWORK_ERROR,
+          position: 12_000,
+        }),
+      }),
+    ]);
+  });
+
+  it("原生 stateChanged 携带报错退回 idle 时标记 terminal，networkAvailable 桥接 online 并对账", async () => {
+    const api = await createAdoptApi([queueTrack]);
+    await api.load("https://m/song-1.mp3", { meta: queueTrack });
+
+    const statuses: Array<{ state: string; terminal?: boolean }> = [];
+    api.onEvent((event) => {
+      if (event.type === "status") {
+        statuses.push({ state: event.data.state, terminal: event.terminal });
+      }
+    });
+
+    nativeHandlers.get("stateChanged")?.({
+      state: "idle",
+      position: 10_000,
+      duration: 200_000,
+      volume: 1,
+      token: "1",
+      lastError: {
+        message: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED",
+        position: 10_000,
+        token: "1",
+      },
+    });
+    expect(statuses[statuses.length - 1]).toEqual({ state: "idle", terminal: true });
+
+    let onlineFired = 0;
+    const onOnline = () => {
+      onlineFired += 1;
+    };
+    window.addEventListener("online", onOnline);
+    try {
+      playerPlugin.getStatus.mockResolvedValueOnce({
+        state: "playing",
+        position: 10_500,
+        duration: 200_000,
+        volume: 1,
+        token: "1",
+        currentMediaId: queueTrack.id,
+      });
+      nativeHandlers.get("networkAvailable")?.({ source: "onAvailable" });
+      await Promise.resolve();
+      expect(onlineFired).toBe(1);
+      expect(playerPlugin.getStatus).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("online", onOnline);
+    }
+  });
 });

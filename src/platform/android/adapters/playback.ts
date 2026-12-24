@@ -411,15 +411,17 @@ const resyncFromNative = async (): Promise<void> => {
     return;
   }
   if (!native || currentState === "loading") return;
-  // 原生装载单曲时把 load token 当作当前曲标识，token 未变就还停在同一首，只能对齐状态
-  if (isStale(native.token)) return;
-  // 冻结期间可能已在原生侧前进一格，此时当前曲标识变成队列里的另一首，要先补齐切歌再对齐状态；
-  // 队列里查不到的标识（load token、已删曲目）不是前进，按同一首处理，否则会把缓存清空
+  // 冻结期间可能已在原生侧前进一格，此时原生 currentToken 会切到新曲的 mediaId（与旧 activeToken 不同）；
+  // 必须先识别曲目切换再判 stale，否则这里永远被 isStale(native.token) 提前拦截，
+  // 导致漏收 trackAdvanced 后无法对齐当前曲、也无法补发新曲在后台发生的 lastError 或 ended
   const advancedIndex = native.currentMediaId
     ? queue.value.findIndex((item) => item.id === native.currentMediaId)
     : -1;
-  if (advancedIndex >= 0 && currentMeta?.id && native.currentMediaId !== currentMeta.id) {
+  const advanced =
+    advancedIndex >= 0 && Boolean(currentMeta?.id) && native.currentMediaId !== currentMeta?.id;
+  if (advanced) {
     handleNativeAdvance({ mediaId: native.currentMediaId ?? "", reason: "auto" });
+  } else if (isStale(native.token)) {
     return;
   }
   if (native.state === "idle" && native.lastError && !isStale(native.lastError.token)) {
@@ -656,7 +658,9 @@ const bindNativeEvents = (): void => {
   onPlayerEvent<NativePlayerStatus>("stateChanged", (native) => {
     if (!native || isStale(native.token)) return;
     applyStatus(native);
-    emit({ type: "status", data: toPlayerStatus(native) });
+    // 原生因报错退回 idle 时标记 terminal，避免核心层把紧随 error 之后的 status 当成外部 stop 并作废刚起的恢复加载
+    const terminal = native.state === "idle" && Boolean(native.lastError);
+    emit({ type: "status", data: toPlayerStatus(native), terminal });
   });
 
   onPlayerEvent<{ position: number; duration: number; token: string }>("position", (payload) => {
@@ -709,6 +713,15 @@ const bindNativeEvents = (): void => {
   onPlayerEvent<{ trackId?: string; liked?: boolean }>("likeChanged", (payload) => {
     if (!payload?.trackId) return;
     useLibraryStore().setLiked(payload.trackId, Boolean(payload.liked));
+  });
+
+  // Android WebView 在后台/切网时不一定可靠派发 window online 事件；
+  // 原生 ConnectivityManager 确认默认网络恢复后主动桥接过来，同时对账一次原生状态
+  onPlayerEvent("networkAvailable", () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("online"));
+    }
+    void resyncFromNative();
   });
 };
 

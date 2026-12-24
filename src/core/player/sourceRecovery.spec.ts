@@ -123,7 +123,9 @@ beforeEach(async () => {
   events = await import("./events");
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // 清掉跨用例挂在 window 上的断网重试监听，避免 resetModules 后旧模块残留监听串扰下一条用例
+  await player.stop();
   vi.clearAllTimers();
   vi.useRealTimers();
 });
@@ -459,5 +461,124 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     );
     expect(status.state).toBe("playing");
     expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("原生自动切歌后重置恢复状态，新曲遇源错误不被前曲的 sourceRecovery 误拦截", async () => {
+    await player.play();
+    // 前曲经历过一次在途恢复（哪怕没推进进度就自动切到下一首）
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: resumePosition, generation: 1 },
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+
+    // 原生直接无缝切到队列里的下一首
+    await events.handleEvent({
+      type: "trackAdvanced",
+      data: { mediaId: "next", repeat: false },
+    });
+    expect(media.track?.id).toBe("next");
+
+    // 新曲紧接着遇到源错误（如预置直链失效或瞬断），必须重新取址恢复而不是被前曲的 sourceRecovery 跳过
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: 0, generation: 2 },
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("播放在途断网导致首次重取失败时，退避等待并在联网事件到来后自动从断点续播", async () => {
+    await player.play();
+    mocks.request.mockRejectedValueOnce(new Error("network offline"));
+
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: resumePosition, generation: 1 },
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.load).not.toHaveBeenCalled();
+    // 断网重试期间先静默，不等同于永久失败
+    expect(mocks.toast).not.toHaveBeenCalled();
+
+    // 模拟手机走出电梯重新联网
+    mocks.request.mockResolvedValueOnce({ data: [{ url: newUrl, freeTrialInfo: null }] });
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+    );
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("断网等待自动续播期间用户主动暂停，联网后不再擅自起播", async () => {
+    await player.play();
+    mocks.request.mockRejectedValueOnce(new Error("network offline"));
+
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_TIMEOUT", position: resumePosition, generation: 1 },
+    });
+    await player.pause();
+
+    mocks.request.mockResolvedValueOnce({ data: [{ url: newUrl, freeTrialInfo: null }] });
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.load).not.toHaveBeenCalled();
+  });
+
+  it("持续断网耗尽退避轮次后提示一次错误，稍后重新联网仍可自动续播", async () => {
+    await player.play();
+    mocks.request.mockRejectedValue(new Error("still offline"));
+
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: resumePosition, generation: 1 },
+    });
+    // 首次失败 + 4 轮退避（2s / 5s / 10s / 20s）全部离线
+    await vi.advanceTimersByTimeAsync(2_000 + 5_000 + 10_000 + 20_000);
+    expect(mocks.request).toHaveBeenCalledTimes(5);
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+
+    // 2 分钟后网络恢复，监听仍在 10 分钟窗口内，收到 online 立刻续播
+    mocks.request.mockResolvedValueOnce({ data: [{ url: newUrl, freeTrialInfo: null }] });
+    await vi.advanceTimersByTimeAsync(120_000);
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+    );
+    expect(status.state).toBe("playing");
+  });
+
+  it("联网恢复时若取址接口或插件仍在冷却期，未报 403/410 的断流会兜底复用原直链从断点续播", async () => {
+    await player.play();
+    mocks.request.mockRejectedValue(new Error("plugin cooldown"));
+
+    await events.handleEvent({
+      type: "sourceError",
+      data: { error: "NETWORK_ERROR", position: resumePosition, generation: 1 },
+    });
+    expect(mocks.load).not.toHaveBeenCalled();
+
+    // 联网恢复事件触发时取址仍失败，回退复用断流前未失效的 oldUrl
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      oldUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+    );
+    expect(status.state).toBe("playing");
   });
 });

@@ -63,6 +63,43 @@ internal fun outputVolumeOf(userVolume: Float, ducked: Boolean): Float =
 internal fun hasOtherPlaybackAmongConfigs(configCount: Int): Boolean = configCount > 1
 
 /**
+ * 判断活跃播放配置的音频用途是否会与音乐播放产生竞争
+ *
+ * 排除按键音、通知音、拨号提示音与无障碍播报等短时系统声，避免在后台焦点恢复或共存判定里把系统提示音误认成其他媒体应用
+ * @param usage - Android AudioAttributes.usage 常量
+ * @returns 属于媒体/语音/闹钟/导航等竞争用途时为 true
+ */
+@Suppress("DEPRECATION")
+internal fun isCompetingPlaybackUsage(usage: Int): Boolean = when (usage) {
+    android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+    android.media.AudioAttributes.USAGE_NOTIFICATION,
+    android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST,
+    android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT,
+    android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_DELAYED,
+    android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT,
+    android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
+    android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY,
+    -> false
+    else -> true
+}
+
+/**
+ * 判断录音源是否属于真正需要暂停音乐的前台录音或通话采集
+ *
+ * 排除语音助手常驻唤醒（HOTWORD=1999）、回声参考（1997）、广播调谐（1998）、系统混音（REMOTE_SUBMIX）
+ * 与被动语音识别（VOICE_RECOGNITION），避免共存盲区里的旁路巡检把常驻语音唤醒误判成其他应用录音而突然停播
+ * @param audioSource - Android MediaRecorder.AudioSource 常量
+ * @returns 属于应避让的硬录音中断源时为 true
+ */
+internal fun isHardRecordingSource(audioSource: Int): Boolean = when (audioSource) {
+    1999, 1998, 1997,
+    android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX,
+    android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+    -> false
+    else -> true
+}
+
+/**
  * 判断短暂焦点丢失是否应压低音量而不是暂停
  * @param wantsPlay - 用户是否希望播放
  * @param interrupted - 是否已因焦点中断暂停
