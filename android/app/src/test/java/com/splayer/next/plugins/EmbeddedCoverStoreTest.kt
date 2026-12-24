@@ -44,9 +44,15 @@ class EmbeddedCoverStoreTest {
     fun evictsOnlyIdleCoversAboveSoftLimit() {
         var now = 1_700_000_000_000L
         val store = EmbeddedCoverStore(folder.root, clock = { now })
-        val idle = (0 until 500).map { store.write("idle-$it.flac", byteArrayOf(1))!! }
+        val idle = (0 until 500).map {
+            now += 1_000L
+            store.write("idle-$it.flac", byteArrayOf(1))!!
+        }
         now += 31L * 24 * 60 * 60 * 1000
-        val fresh = (0 until 10).map { store.write("fresh-$it.flac", byteArrayOf(2))!! }
+        val fresh = (0 until 10).map {
+            now += 1_000L
+            store.write("fresh-$it.flac", byteArrayOf(2))!!
+        }
         val remaining = File(folder.root, "covers").listFiles()!!.map { it.absolutePath }.toSet()
         assertEquals(400, remaining.size)
         fresh.forEach { assertTrue(it in remaining) }
