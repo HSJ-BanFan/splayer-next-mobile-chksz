@@ -107,7 +107,8 @@ export const kgSongToTrack = (song: KGSong): Track => {
         ? {
             id: albumId,
             name: song.album,
-            cover: song.cover,
+            cover: song.albumCover,
+            coverOriginal: song.albumCoverOriginal,
             artist: song.albumArtist,
             year: song.year,
           }

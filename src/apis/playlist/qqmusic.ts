@@ -2,6 +2,7 @@ import type { QMSong } from "@shared/types/platform/qqmusic";
 import type { Playlist, Track } from "@shared/types/player";
 import { qqmusic as qmApi } from "@/apis/qqmusic";
 import { qqSongsToTracks } from "@/utils/format/qqmusic";
+import { resolveTrackCover } from "@shared/utils/track";
 
 interface PlaylistResponse {
   code?: number;
@@ -26,7 +27,7 @@ export const fetchQQMusicPlaylist = async (
     playlist: {
       id: String(body.id ?? id),
       name: body.name || fallbackName,
-      cover: body.cover || tracks[0]?.cover,
+      cover: body.cover || resolveTrackCover(tracks[0]),
       description: body.description,
       owner: body.creator,
       trackCount: body.total ?? tracks.length,

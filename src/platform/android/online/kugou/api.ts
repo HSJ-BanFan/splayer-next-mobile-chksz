@@ -5,20 +5,38 @@
  * 与酷我、网易云的 api.ts 保持同一种失败语义
  */
 
+import { kgSearch } from "./endpoints/search";
+import { kgSongUrl } from "./endpoints/songUrl";
+import { kgSongInfo } from "./endpoints/songInfo";
+import { kgLyric } from "./endpoints/lyric";
+import { kgComment } from "./endpoints/comment";
 import { kgAlbum } from "./endpoints/album";
 import { kgArtist } from "./endpoints/artist";
 import { kgPlaylist } from "./endpoints/playlist";
-import { kgSearch } from "./endpoints/search";
-import { kgSongUrl } from "./endpoints/songUrl";
+import { kgUser } from "./endpoints/user";
+import { kgEverydayRecommend, kgPersonalRecommend, kgRecommend } from "./endpoints/recommend";
 import type { PlatformModule, PlatformResponse } from "../http";
 
 /** 全部已实现接口 */
 const modules: Record<string, PlatformModule> = {
   search: kgSearch,
   song_url: kgSongUrl,
-  artist: kgArtist,
+  song_url_v1: kgSongUrl,
+  song_info: kgSongInfo,
+  song_detail: kgSongInfo,
+  lyric: kgLyric,
+  comment: kgComment,
   album: kgAlbum,
+  album_detail: kgAlbum,
+  artist: kgArtist,
+  artist_detail: kgArtist,
   playlist: kgPlaylist,
+  playlist_detail: kgPlaylist,
+  user: kgUser,
+  user_detail: kgUser,
+  recommend: kgRecommend,
+  everyday_recommend: kgEverydayRecommend,
+  personal_recommend: kgPersonalRecommend,
 };
 
 /**

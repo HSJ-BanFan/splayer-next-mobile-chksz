@@ -1,8 +1,8 @@
 /**
  * Android 歌词能力装配
  *
- * 在线歌词目前只有网易云走原生接口；QQ / 酷狗由插件提供，经 `plugins.matchLyric` 兜底，
- * 这里对不支持的来源统一返回失败响应，让渲染层的平台回退逻辑继续尝试其它来源
+ * 网易云沿用原有逐字歌词通道；QQ 音乐与酷狗按所选曲目来源调用官方接口，
+ * 其余平台仍由插件或后续波次提供
  */
 
 import type {
@@ -18,6 +18,7 @@ import type { Track } from "@shared/types/player";
 import { pickStorageDirectory } from "../core/storage-dir";
 import { matchLocalLyric } from "./local";
 import { fetchNeteaseLyric, matchNeteaseByQuery, searchNeteaseCandidates } from "./netease";
+import { fetchOfficialLyric } from "./official";
 import {
   clearManualMatch,
   forgetMatchId,
@@ -48,14 +49,23 @@ const matchOf = (data: LyricMatchResult | null): LyricMatchResponse => ({ ok: tr
  * 按 id 取歌词
  * @param platform - 歌词来源
  * @param id - 平台歌曲 id
+ * @param track - 当前曲目，官方歌词检索可使用歌名、歌手与时长
  * @returns 歌词匹配结果
  */
-const resolveById = async (platform: Platform, id: string): Promise<LyricMatchResponse> => {
-  if (platform !== "netease") {
+const resolveById = async (
+  platform: Platform,
+  id: string,
+  track?: Track,
+): Promise<LyricMatchResponse> => {
+  if (platform === "kuwo" || platform === "migu") {
     return { ok: false, error: `Android 端暂不支持 ${platform} 的歌词接口，改由插件提供` };
   }
   try {
-    return matchOf(await fetchNeteaseLyric(id));
+    return matchOf(
+      platform === "netease"
+        ? await fetchNeteaseLyric(id)
+        : await fetchOfficialLyric(platform, id, track),
+    );
   } catch (error) {
     return failure(error);
   }
@@ -68,11 +78,15 @@ const resolveById = async (platform: Platform, id: string): Promise<LyricMatchRe
  * @returns 歌词匹配结果
  */
 const resolveByQuery = async (platform: Platform, track: Track): Promise<LyricMatchResponse> => {
-  if (platform !== "netease") {
+  if (platform === "kuwo" || platform === "migu") {
     return { ok: false, error: `Android 端暂不支持 ${platform} 的歌词接口，改由插件提供` };
   }
   try {
-    return matchOf(await matchNeteaseByQuery(track));
+    return matchOf(
+      platform === "netease"
+        ? await matchNeteaseByQuery(track)
+        : await fetchOfficialLyric(platform, track.id, track),
+    );
   } catch (error) {
     return failure(error);
   }
@@ -113,7 +127,7 @@ const overlayIds = (track: Track, platform: "netease" | "qqmusic"): string[] =>
 
 /** Android 歌词能力实现 */
 export const androidLyricsApi: LyricsApi = {
-  matchById: (platform, id) => resolveById(platform, id),
+  matchById: (platform, id, track) => resolveById(platform, id, track),
 
   matchByQuery: (platform, track) => resolveByQuery(platform, track),
 

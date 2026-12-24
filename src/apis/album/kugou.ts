@@ -38,7 +38,7 @@ export const fetchKugouAlbum = async (
     album: {
       id: String(body.id ?? id),
       name: body.name || first?.album?.name || fallbackName,
-      cover: body.cover || first?.cover,
+      cover: body.cover || first?.album?.cover,
       artist: body.artist || first?.artists.map((a) => a.name).join(" / "),
       trackCount: body.total ?? tracks.length,
       year: Number.isFinite(yearNum) ? yearNum : undefined,

@@ -22,10 +22,11 @@ import {
   formatMobileArtist,
   formatSingerName,
 } from "../config";
+import { safeErrorSummary } from "../../safeLog";
 import { kgGatewayRequest, kgRequest } from "../request";
 
 /** mobilecdn 单曲字段 */
-interface MobileSong {
+export interface MobileSong {
   hash?: string;
   audio_id?: number;
   album_audio_id?: number;
@@ -59,7 +60,7 @@ interface MobileResponse {
 }
 
 /** songsearch 单曲字段 */
-interface LegacySong {
+export interface LegacySong {
   Audioid: number;
   MixSongID?: number;
   AlbumAudioId?: number;
@@ -143,7 +144,7 @@ const qualitiesOf = (hashes: Partial<Record<Quality, string>>): Quality[] =>
  * @param raw - 上游字段
  * @returns 跨平台歌曲结构
  */
-const normalizeMobile = (raw: MobileSong): KGSong => {
+export const normalizeMobile = (raw: MobileSong): KGSong => {
   const sizes: Partial<Record<Quality, number>> = {};
   const hashes: Partial<Record<Quality, string>> = {};
   if (raw.filesize && raw.hash) {
@@ -181,6 +182,8 @@ const normalizeMobile = (raw: MobileSong): KGSong => {
     artists: artist ? artist.split(" / ").map((name) => ({ id: name, name })) : [],
     album: decodeName(raw.album_name ?? ""),
     albumId: raw.album_id ?? "",
+    albumCover: fillCover(raw.trans_param?.union_cover, 300),
+    albumCoverOriginal: fillCover(raw.trans_param?.union_cover, 480),
     cover: fillCover(raw.trans_param?.union_cover, 300),
     coverOriginal: fillCover(raw.trans_param?.union_cover, 480),
     interval,
@@ -203,7 +206,7 @@ const normalizeMobile = (raw: MobileSong): KGSong => {
  * @param raw - 上游字段
  * @returns 跨平台歌曲结构
  */
-const normalizeLegacy = (raw: LegacySong): KGSong => {
+export const normalizeLegacy = (raw: LegacySong): KGSong => {
   const sizes: Partial<Record<Quality, number>> = {};
   const hashes: Partial<Record<Quality, string>> = {};
   if (raw.FileSize && raw.FileHash) {
@@ -321,7 +324,7 @@ const searchSongs = async (keywords: string, page: number, limit: number) => {
     const result = await searchSongsByMobile(keywords, page, limit);
     if (result.songs.length > 0) return result;
   } catch (error) {
-    console.warn("[kugou] mobilecdn 搜索失败，改用 songsearch", error);
+    console.warn("[kugou] mobilecdn 搜索失败，改用 songsearch", safeErrorSummary(error));
   }
   return searchSongsByLegacy(keywords, page, limit);
 };

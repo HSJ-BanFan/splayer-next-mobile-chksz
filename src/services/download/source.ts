@@ -49,11 +49,11 @@ export const resolveDownloadSource = async (
   // 官方播放直链
   if (track.source === "qqmusic") {
     const resolved = await resolveQQMusicUrl(track, level);
-    if (resolved.available) return { url: resolved.url };
+    if (resolved.available && !resolved.isTrial) return { url: resolved.url };
   }
   if (track.source === "kugou") {
     const resolved = await resolveKugouUrl(track, level);
-    if (resolved.available) return { url: resolved.url };
+    if (resolved.available && !resolved.isTrial) return { url: resolved.url };
   }
   // 酷我官方接口只给一条直链，音质参数被忽略，因此不参与档位筛选
   if (track.source === "kuwo") {

@@ -30,11 +30,13 @@ vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
 import { resolveTrackSource } from "./audioSource";
+import { resolveDownloadSource } from "./download/source";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.lookup.mockReset().mockResolvedValue(null);
   mocks.plugins.length = 0;
+  mocks.settings.player.allowTrialPlay = false;
   mocks.settings.system.cache.songCache.enabled = false;
   mocks.cacheLookup.mockReset().mockResolvedValue(null);
   Object.assign(window, {
@@ -239,6 +241,122 @@ describe("插件候选并发取址", () => {
     expect(output).toContain("p1: request timeout");
     expect(output).toContain("p2: request timeout");
     warn.mockRestore();
+  });
+});
+
+describe("QQ 与酷狗官方失败后的插件兜底", () => {
+  it("QQ 音乐官方取址失败时回落到内置 chksz 插件", async () => {
+    mocks.plugins.push(readyPlugin("chksz.splayer-source", "tx"));
+    mocks.qqmusic.mockResolvedValueOnce({
+      available: false,
+      errorCode: ErrorCode.URL_RESOLVE_FAILED,
+    });
+    mocks.resolveUrl.mockResolvedValueOnce({ url: "https://plugin.test/qq.mp3" });
+
+    await expect(resolveTrackSource(qqTrack)).resolves.toEqual({
+      source: "https://plugin.test/qq.mp3",
+      fromCache: false,
+      provider: "plugin",
+      pluginId: "chksz.splayer-source",
+    });
+    expect(mocks.resolveUrl).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ pluginId: "chksz.splayer-source", source: "tx" }),
+    );
+  });
+
+  it("酷狗官方取址异常时回落到内置 chksz 插件", async () => {
+    const kugouTrack: Track = {
+      id: "kg-hash",
+      title: "夜曲",
+      source: "kugou",
+      artists: [{ name: "周杰伦" }],
+      duration: 226_000,
+    };
+    mocks.plugins.push(readyPlugin("chksz.splayer-source", "kg"));
+    mocks.kugou.mockRejectedValueOnce(new Error("network down"));
+    mocks.resolveUrl.mockResolvedValueOnce({ url: "https://plugin.test/kg.mp3" });
+
+    await expect(resolveTrackSource(kugouTrack)).resolves.toEqual({
+      source: "https://plugin.test/kg.mp3",
+      fromCache: false,
+      provider: "plugin",
+      pluginId: "chksz.splayer-source",
+    });
+    expect(mocks.resolveUrl).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ pluginId: "chksz.splayer-source", source: "kg" }),
+    );
+  });
+});
+
+describe("酷狗试听过滤与降档标记", () => {
+  const kugouTrack: Track = {
+    id: "kg-hash",
+    title: "夜曲",
+    source: "kugou",
+    artists: [{ name: "周杰伦" }],
+    duration: 226_000,
+  };
+  const preview = {
+    available: true,
+    url: "https://preview.test/song.mp3",
+    isTrial: true,
+    quality: "128",
+    isFallback: true,
+  };
+
+  it("未开启试听时拒绝试听直链并提示需要会员或音源", async () => {
+    mocks.kugou.mockResolvedValueOnce(preview);
+    const onError = vi.fn();
+    await expect(resolveTrackSource(kugouTrack, { silent: true, onError })).resolves.toBeNull();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(ErrorCode.NETEASE_TRIAL_DISABLED);
+  });
+
+  it("开启试听时使用试听直链且不写入歌曲缓存", async () => {
+    mocks.settings.player.allowTrialPlay = true;
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.kugou.mockResolvedValueOnce(preview);
+    const result = await resolveTrackSource(kugouTrack);
+    expect(result).toEqual({
+      source: preview.url,
+      fromCache: false,
+      provider: "trial",
+      quality: "128",
+      isFallback: true,
+    });
+    expect(result?.cacheRequest).toBeUndefined();
+    expect(mocks.cacheLookup).toHaveBeenCalledOnce();
+  });
+
+  it("试听曲目仍优先使用可用插件直链", async () => {
+    mocks.plugins.push(readyPlugin("chksz.splayer-source", "kg"));
+    mocks.kugou.mockResolvedValueOnce(preview);
+    mocks.resolveUrl.mockResolvedValueOnce({ url: "https://plugin.test/kg.mp3" });
+    const result = await resolveTrackSource(kugouTrack);
+    expect(result?.provider).toBe("plugin");
+    expect(result?.source).toBe("https://plugin.test/kg.mp3");
+  });
+
+  it("下载跳过只有试听直链的酷狗歌曲", async () => {
+    mocks.kugou.mockResolvedValueOnce(preview);
+    await expect(resolveDownloadSource(kugouTrack, "hq", true)).resolves.toBeNull();
+  });
+
+  it("官方正常直链保留实际音质与降档标记", async () => {
+    mocks.kugou.mockResolvedValueOnce({
+      available: true,
+      url: "https://official.test/song.mp3",
+      isTrial: false,
+      quality: "320",
+      isFallback: true,
+    });
+    const result = await resolveTrackSource(kugouTrack);
+    expect(result).toMatchObject({
+      source: "https://official.test/song.mp3",
+      fromCache: false,
+      provider: "official",
+      quality: "320",
+      isFallback: true,
+    });
   });
 });
 

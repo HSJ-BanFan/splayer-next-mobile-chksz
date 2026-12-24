@@ -1,22 +1,22 @@
 /**
- * 酷狗歌手详情、歌曲与专辑
+ * 酷狗歌手详情
  *
- * 与 electron/main/apis/kugou/modules/artist.ts 协议对齐：
- * 数字 ID 直接使用，歌手名先走网关搜索换 ID，再并行拉取资料、全量歌曲与专辑
+ * 歌手资料来自 kmr 网关，歌曲与专辑按页完整拉取后统一归一化
  */
 
 import type { KGAlbumItem, KGArtistItem, KGSong } from "@shared/types/platform/kugou";
 import type { PlatformModule } from "../../http";
 import { decodeName, fillCover } from "../config";
 import { signParamsKey } from "../crypto";
-import { fetchAllPages } from "../pagination";
+import { fetchAllPages } from "../core/pagination";
+import { normalizeKGSong } from "../core/song";
+import type { KGAudioInfo } from "../core/song";
 import { kgGatewayRequest } from "../request";
-import { normalizeKGSong, type KGAudioInfo } from "../song";
 
-/** 每页条数，与桌面版一致 */
+/** 歌手歌曲与专辑每页条数 */
 const PAGE_SIZE = 300;
 
-/** 歌手资料 */
+/** 歌手资料字段 */
 interface RawArtistDetail {
   author_id?: number | string;
   author_name?: string;
@@ -29,7 +29,7 @@ interface RawArtistDetail {
   long_intro?: Array<{ content?: string }>;
 }
 
-/** 歌手歌曲原始字段，音质字段落在 audio_info 同层 */
+/** 歌手接口的扁平歌曲字段 */
 interface RawArtistAudio extends KGAudioInfo {
   audio_id?: number;
   album_audio_id?: number;
@@ -42,7 +42,7 @@ interface RawArtistAudio extends KGAudioInfo {
   pay_type?: number;
 }
 
-/** 歌手专辑原始字段 */
+/** 歌手专辑字段 */
 interface RawArtistAlbum {
   album_id?: number | string;
   album_name?: string;
@@ -53,16 +53,11 @@ interface RawArtistAlbum {
   grade_count?: number;
 }
 
-/** 歌手搜索响应 */
-interface AuthorSearchResponse {
-  data?: { lists?: Array<{ AuthorId?: string | number }> };
-}
-
 /**
- * 把歌手歌曲适配为统一的资源歌曲结构
- * @param raw - 歌手歌曲上游字段
+ * 将歌手列表的扁平歌曲适配为公共资源结构
+ * @param raw - 歌手歌曲
  * @param currentArtistId - 当前歌手 ID
- * @returns 统一资源歌曲
+ * @returns 统一歌曲
  */
 const normalizeArtistSong = (raw: RawArtistAudio, currentArtistId: string): KGSong =>
   normalizeKGSong({
@@ -75,10 +70,7 @@ const normalizeArtistSong = (raw: RawArtistAudio, currentArtistId: string): KGSo
     },
     audio_info: raw,
     authors: raw.authors?.length
-      ? raw.authors.map((author) => ({
-          author_id: author.author_id,
-          author_name: author.author_name,
-        }))
+      ? raw.authors
       : [{ author_id: currentArtistId, author_name: raw.author_name }],
     album_info: { album_name: raw.album_name },
     trans_param: raw.trans_param,
@@ -86,17 +78,19 @@ const normalizeArtistSong = (raw: RawArtistAudio, currentArtistId: string): KGSo
   });
 
 /**
- * 把歌手 ID 或名称解析为接口所需的数字 ID
+ * 将歌手名称解析为接口所需的歌手 ID
  * @param idOrName - 歌手 ID 或名称
  * @returns 歌手 ID
  */
 const resolveAuthorId = async (idOrName: string): Promise<string> => {
   if (/^\d+$/.test(idOrName)) return idOrName;
-  const response = await kgGatewayRequest<AuthorSearchResponse>("/v1/search/author", {
+  const response = await kgGatewayRequest<{
+    data?: { lists?: Array<{ AuthorId?: string | number }> };
+  }>("/v1/search/author", {
     params: {
       keyword: idOrName,
-      page: 1,
       pagesize: 1,
+      page: 1,
       platform: "AndroidFilter",
       iscorrection: 1,
     },
@@ -108,9 +102,9 @@ const resolveAuthorId = async (idOrName: string): Promise<string> => {
 };
 
 /**
- * 获取歌手资料、完整歌曲与专辑
- * @param params - `{ id }`，支持歌手 ID 或名称
- * @returns `{ code: 200, artist, songs, albums }`
+ * 获取歌手资料及完整歌曲和专辑
+ * @param params - `{ id }`，也兼容 author_id 与 artist_id
+ * @returns 歌手详情与全量列表
  */
 export const kgArtist: PlatformModule = async (params) => {
   const rawId = String(params.id ?? params.author_id ?? params.artist_id ?? "").trim();
@@ -126,30 +120,30 @@ export const kgArtist: PlatformModule = async (params) => {
       headers: { "x-router": "openapi.kugou.com", "kg-tid": "36" },
     }),
     fetchAllPages(async (page) => {
-      const response = await kgGatewayRequest<{
-        data?: RawArtistAudio[];
-        total?: number;
-      }>("/kmr/v1/audio_group/author", {
-        method: "POST",
-        baseURL: "https://openapi.kugou.com",
-        data: {
-          author_id: id,
-          pagesize: PAGE_SIZE,
-          page,
-          sort: 1,
-          area_code: "all",
-          clienttime,
-          key: signParamsKey(clienttime),
+      const response = await kgGatewayRequest<{ data: RawArtistAudio[]; total?: number }>(
+        "/kmr/v1/audio_group/author",
+        {
+          method: "POST",
+          baseURL: "https://openapi.kugou.com",
+          data: {
+            author_id: id,
+            pagesize: PAGE_SIZE,
+            page,
+            sort: 1,
+            area_code: "all",
+            clienttime,
+            key: signParamsKey(clienttime),
+          },
+          headers: { "x-router": "openapi.kugou.com", "kg-tid": "220" },
         },
-        headers: { "x-router": "openapi.kugou.com", "kg-tid": "220" },
-      });
+      );
       return {
-        items: (response.data ?? []).map((song) => normalizeArtistSong(song, id)),
+        items: response.data.map((song) => normalizeArtistSong(song, id)),
         total: response.total,
       };
     }, PAGE_SIZE),
     fetchAllPages(async (page) => {
-      const response = await kgGatewayRequest<{ data?: RawArtistAlbum[]; total?: number }>(
+      const response = await kgGatewayRequest<{ data: RawArtistAlbum[]; total?: number }>(
         "/kmr/v1/author/albums",
         {
           method: "POST",
@@ -164,16 +158,14 @@ export const kgArtist: PlatformModule = async (params) => {
           headers: { "x-router": "openapi.kugou.com", "kg-tid": "36" },
         },
       );
-      return { items: response.data ?? [], total: response.total };
+      return { items: response.data, total: response.total };
     }, PAGE_SIZE),
   ]);
 
   const detail = detailRes.data ?? {};
   const songs = songsRes.items;
-  const rawAlbums = albumsRes.items;
-
   const avatar = fillCover(detail.sizable_avatar, 300);
-  const albums: KGAlbumItem[] = rawAlbums.map((album) => ({
+  const albums: KGAlbumItem[] = albumsRes.items.map((album) => ({
     id: String(album.album_id ?? ""),
     name: decodeName(album.album_name || ""),
     cover: fillCover(album.sizable_cover, 300),
@@ -182,15 +174,14 @@ export const kgArtist: PlatformModule = async (params) => {
     trackCount: album.song_count ?? 0,
     publishTime: album.publish_date,
   }));
-
   const introText =
     detail.intro ||
     (detail.long_intro &&
       detail.long_intro
         .map((item) => item.content)
         .filter(Boolean)
-        .join("\n\n"));
-
+        .join("\n\n")) ||
+    undefined;
   const artistInfo: KGArtistItem & { intro?: string; avatar?: string } = {
     id: String(detail.author_id || id),
     name: decodeName(detail.author_name || rawId),
@@ -199,11 +190,8 @@ export const kgArtist: PlatformModule = async (params) => {
     songCount: songsRes.total,
     albumCount: albumsRes.total,
     fansCount: detail.fansnums,
-    intro: introText || undefined,
+    intro: introText,
   };
 
-  return {
-    status: 200,
-    body: { code: 200, artist: artistInfo, songs, albums },
-  };
+  return { status: 200, body: { code: 200, artist: artistInfo, songs, albums } };
 };

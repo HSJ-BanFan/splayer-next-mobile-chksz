@@ -116,13 +116,13 @@ export const songToTrack = (song: NeteaseSong): Track => {
     artists: ar
       .filter((artist) => artist.name?.trim())
       .map((artist) => ({ id: String(artist.id), name: artist.name.trim() })),
-    album: album ? { id: String(album.id), name: album.name, cover, year } : undefined,
+    album: album
+      ? { id: String(album.id), name: album.name, cover, coverOriginal, year }
+      : undefined,
     ...parseDisc(song.cd),
     track,
     year,
     duration: song.dt ?? song.duration ?? 0,
-    cover,
-    coverOriginal,
     quality: pickQuality(song),
     fee: song.fee,
     explicit: song.mark != null && (song.mark & NETEASE_EXPLICIT_MARK) !== 0 ? true : undefined,

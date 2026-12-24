@@ -75,7 +75,7 @@ const requestUrl = async (
 /**
  * 取酷狗播放直链
  * @param params - `{ hash, audioId, albumId, level }`
- * @returns `{ code: 200, data: { url, quality } }`，失败时带上游错误码与说明
+ * @returns `{ code: 200, data: { url, quality, isTrial, isFallback } }`，失败时带上游错误码与说明
  */
 export const kgSongUrl: PlatformModule = async (params) => {
   const hash = String(params.hash ?? "").toLowerCase();
@@ -96,7 +96,19 @@ export const kgSongUrl: PlatformModule = async (params) => {
       if (quality !== preferred) {
         console.info(`[kugou] ${preferred} 不可用，降档至 ${quality}`);
       }
-      return { status: 200, body: { code: 200, data: { url: urls[0], quality } } };
+      const restricted = Boolean(last.hash_offset) || last.priv_status === 0;
+      return {
+        status: 200,
+        body: {
+          code: 200,
+          data: {
+            url: urls[0],
+            quality,
+            isTrial: restricted,
+            isFallback: quality !== preferred,
+          },
+        },
+      };
     }
   }
 
