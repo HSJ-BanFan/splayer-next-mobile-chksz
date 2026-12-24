@@ -1,7 +1,7 @@
 /**
  * 插件沙箱管理（渲染层主线程侧）
  *
- * 负责创建 Web Worker、按插件路由消息、实现加载与调用超时、心跳探活与崩溃恢复，
+ * 每个插件独占一个 Web Worker 与心跳，按插件处理加载、调用、卸载和崩溃恢复，
  * 对应桌面端 `electron/main/plugins/host.ts` 里的 pluginHost
  */
 
@@ -44,8 +44,14 @@ export interface PluginHostCallbacks {
     data?: unknown,
     error?: PluginErrorPayload,
   ) => void;
-  /** 脚本反向调用宿主能力 */
-  onHostCall: (pluginId: string, callId: string, method: HostCallMethod, args: unknown[]) => void;
+  /** 脚本反向调用宿主能力，sessionId 用于回传时丢弃旧会话结果 */
+  onHostCall: (
+    pluginId: string,
+    callId: string,
+    method: HostCallMethod,
+    args: unknown[],
+    sessionId: number,
+  ) => void;
   /** 脚本日志 */
   onLog: (
     pluginId: string | undefined,
@@ -56,8 +62,8 @@ export interface PluginHostCallbacks {
   onUpdateAvailable: (pluginId: string, info: PluginUpdateInfo) => void;
   /** 脚本致命错误 */
   onFatal: (pluginId: string, error: PluginErrorPayload) => void;
-  /** 沙箱整体失联，需要上层重启所有插件 */
-  onHostLost: () => void;
+  /** 单个插件的沙箱失联，需要上层仅重启该插件 */
+  onHostLost: (pluginId: string) => void;
 }
 
 /** 加载插件所需的元信息 */
@@ -94,120 +100,175 @@ interface ReadyTask {
 /** 等待动作结果的任务 */
 interface CallTask {
   pluginId: string;
+  sessionId: number;
   resolve: (data: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** 单个插件独占的 Worker 会话 */
+interface PluginWorkerSession {
+  pluginId: string;
+  sessionId: number;
+  worker: Worker;
+  ready: boolean;
+  heartbeatMisses: number;
+  heartbeatTimer: ReturnType<typeof setInterval> | null;
+  readyTask?: ReadyTask;
+}
+
 const callbacks: Partial<PluginHostCallbacks> = {};
 
-/** 已就绪的插件 */
-const readyPlugins = new Set<string>();
-
-/** 正在等待 ready 的插件 */
-const readyTasks = new Map<string, ReadyTask>();
+/** 每个插件当前有效的 Worker 会话 */
+const sessions = new Map<string, PluginWorkerSession>();
 
 /** 正在等待结果的调用 */
 const callTasks = new Map<string, CallTask>();
 
-let worker: Worker | null = null;
-
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
-let heartbeatMisses = 0;
+/** 每次加载递增，旧会话的上行消息一律丢弃 */
+let nextSessionId = 1;
 
 /**
- * 创建沙箱 worker
- * @returns worker 实例
+ * 拒绝指定插件的就绪任务与未完成调用
+ * @param session - 要清理的会话
+ * @param error - 拒绝原因
  */
-const createWorker = (): Worker => {
+const rejectPending = (session: PluginWorkerSession, error: Error): void => {
+  if (session.readyTask) {
+    clearTimeout(session.readyTask.timer);
+    const task = session.readyTask;
+    session.readyTask = undefined;
+    task.reject(error);
+  }
+  for (const [requestId, task] of callTasks) {
+    if (task.pluginId !== session.pluginId || task.sessionId !== session.sessionId) continue;
+    clearTimeout(task.timer);
+    callTasks.delete(requestId);
+    task.reject(error);
+  }
+};
+
+/**
+ * 释放一个插件会话并终止其 Worker
+ * @param pluginId - 插件 id
+ * @param code - 拒绝未完成任务使用的错误码
+ * @param message - 拒绝未完成任务使用的错误描述
+ * @param notifyLost - 是否通知上层沙箱失联
+ */
+const releaseSession = (
+  pluginId: string,
+  code: string,
+  message: string,
+  notifyLost: boolean,
+): void => {
+  const session = sessions.get(pluginId);
+  if (!session) return;
+  sessions.delete(pluginId);
+  if (session.heartbeatTimer !== null) clearInterval(session.heartbeatTimer);
+  session.worker.terminate();
+  rejectPending(session, pluginError(code, message));
+  if (notifyLost) callbacks.onHostLost?.(pluginId);
+};
+
+/**
+ * 处理单个插件的 Worker 崩溃或心跳失联
+ * @param session - 发生异常的会话
+ * @param reason - 日志中的失联原因
+ */
+const handleSessionLost = (session: PluginWorkerSession, reason: string): void => {
+  if (sessions.get(session.pluginId) !== session) return;
+  callbacks.onLog?.(session.pluginId, "error", [
+    `[host] 插件 ${session.pluginId} 的沙箱${reason}，仅重启该插件`,
+  ]);
+  releaseSession(
+    session.pluginId,
+    PluginErrorCodes.WORKER_CRASHED,
+    `plugin ${session.pluginId} worker crashed`,
+    true,
+  );
+};
+
+/**
+ * 创建绑定单个插件的 Worker 并启动其独立心跳
+ * @param spec - 加载元信息
+ * @returns 已发起加载的 Worker 会话
+ */
+const createSession = (spec: PluginLoadSpec): PluginWorkerSession => {
   const instance = new Worker(new URL("./sandbox.worker.ts", import.meta.url), {
     type: "module",
+    name: encodeURIComponent(spec.pluginId),
   });
+  const session: PluginWorkerSession = {
+    pluginId: spec.pluginId,
+    sessionId: nextSessionId++,
+    worker: instance,
+    ready: false,
+    heartbeatMisses: 0,
+    heartbeatTimer: null,
+  };
+  sessions.set(spec.pluginId, session);
+
   instance.addEventListener("message", (event: MessageEvent<SandboxOut>) => {
-    heartbeatMisses = 0;
-    dispatch(event.data);
+    if (sessions.get(spec.pluginId)?.sessionId !== session.sessionId) return;
+    session.heartbeatMisses = 0;
+    try {
+      dispatch(session, event.data);
+    } catch (error) {
+      callbacks.onLog?.(spec.pluginId, "error", [
+        "[host] 沙箱上行消息处理失败:",
+        error instanceof Error ? error.message : String(error),
+      ]);
+    }
   });
   instance.addEventListener("error", (event) => {
-    callbacks.onLog?.(undefined, "error", ["[host] 沙箱 worker 异常退出:", event.message]);
-    handleHostLost();
+    if (sessions.get(spec.pluginId) !== session) return;
+    callbacks.onLog?.(spec.pluginId, "error", [
+      "[host] 沙箱 worker 异常退出:",
+      event.message || "unknown error",
+    ]);
+    handleSessionLost(session, "异常退出");
   });
-  return instance;
-};
+  instance.addEventListener("messageerror", () => {
+    if (sessions.get(spec.pluginId) !== session) return;
+    handleSessionLost(session, "消息反序列化失败");
+  });
 
-/**
- * 确保 worker 与心跳已就绪
- * @returns worker 实例
- */
-const ensureWorker = (): Worker => {
-  if (!worker) {
-    worker = createWorker();
-    heartbeatMisses = 0;
-    heartbeatTimer = setInterval(() => {
-      if (!worker) return;
-      heartbeatMisses += 1;
-      if (heartbeatMisses > HEARTBEAT_MAX_MISSES) {
-        callbacks.onLog?.(undefined, "error", ["[host] 沙箱心跳超时，重启 worker"]);
-        handleHostLost();
-        return;
-      }
-      worker.postMessage({ kind: "ping" } satisfies SandboxIn);
-    }, HEARTBEAT_INTERVAL);
-  }
-  return worker;
-};
-
-/**
- * 向沙箱下发指令
- * @param message - 沙箱指令
- */
-const send = (message: SandboxIn): void => {
-  ensureWorker().postMessage(message);
-};
-
-/**
- * 沙箱失联后清理状态并通知上层
- */
-const handleHostLost = (): void => {
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-  }
-  worker?.terminate();
-  worker = null;
-  heartbeatMisses = 0;
-  readyPlugins.clear();
-
-  const crashed = pluginError(PluginErrorCodes.WORKER_CRASHED, "plugin host crashed");
-  for (const task of readyTasks.values()) {
-    clearTimeout(task.timer);
-    task.reject(crashed);
-  }
-  readyTasks.clear();
-  for (const task of callTasks.values()) {
-    clearTimeout(task.timer);
-    task.reject(pluginError(PluginErrorCodes.WORKER_CRASHED, "plugin host crashed"));
-  }
-  callTasks.clear();
-  callbacks.onHostLost?.();
+  session.heartbeatTimer = setInterval(() => {
+    if (sessions.get(spec.pluginId) !== session) return;
+    session.heartbeatMisses += 1;
+    if (session.heartbeatMisses > HEARTBEAT_MAX_MISSES) {
+      handleSessionLost(session, "心跳超时");
+      return;
+    }
+    instance.postMessage({ kind: "ping" } satisfies SandboxIn);
+  }, HEARTBEAT_INTERVAL);
+  return session;
 };
 
 /**
  * 处理沙箱上行消息
+ * @param session - 消息来源会话
  * @param message - 沙箱消息
  */
-const dispatch = (message: SandboxOut): void => {
+const dispatch = (session: PluginWorkerSession, message: SandboxOut): void => {
+  if (
+    message.kind !== "hostReady" &&
+    message.kind !== "pong" &&
+    message.pluginId !== undefined &&
+    message.pluginId !== session.pluginId
+  ) {
+    return;
+  }
   switch (message.kind) {
     case "hostReady":
-      break;
     case "pong":
       break;
     case "ready": {
-      readyPlugins.add(message.pluginId);
-      const task = readyTasks.get(message.pluginId);
+      session.ready = true;
+      const task = session.readyTask;
       if (task) {
         clearTimeout(task.timer);
-        readyTasks.delete(message.pluginId);
+        session.readyTask = undefined;
         task.resolve(message.sources);
       }
       callbacks.onReady?.(message.pluginId, message.sources);
@@ -228,16 +289,18 @@ const dispatch = (message: SandboxOut): void => {
     case "result": {
       const task = callTasks.get(message.requestId);
       if (task) {
+        if (task.pluginId !== session.pluginId || task.sessionId !== session.sessionId) break;
         clearTimeout(task.timer);
         callTasks.delete(message.requestId);
         if (message.ok) {
           task.resolve(message.data);
         } else {
-          const error = pluginError(
-            message.error?.code ?? PluginErrorCodes.HANDLER_ERROR,
-            message.error?.message ?? "plugin handler failed",
+          task.reject(
+            pluginError(
+              message.error?.code ?? PluginErrorCodes.HANDLER_ERROR,
+              message.error?.message ?? "plugin handler failed",
+            ),
           );
-          task.reject(error);
         }
       }
       callbacks.onResult?.(
@@ -250,7 +313,13 @@ const dispatch = (message: SandboxOut): void => {
       break;
     }
     case "hostCall":
-      callbacks.onHostCall?.(message.pluginId, message.callId, message.method, message.args);
+      callbacks.onHostCall?.(
+        message.pluginId,
+        message.callId,
+        message.method,
+        message.args,
+        session.sessionId,
+      );
       break;
     case "log":
       callbacks.onLog?.(message.pluginId, message.level, message.args);
@@ -258,17 +327,11 @@ const dispatch = (message: SandboxOut): void => {
     case "updateAvailable":
       callbacks.onUpdateAvailable?.(message.pluginId, message.info);
       break;
-    case "fatal": {
-      readyPlugins.delete(message.pluginId);
-      const task = readyTasks.get(message.pluginId);
-      if (task) {
-        clearTimeout(task.timer);
-        readyTasks.delete(message.pluginId);
-        task.reject(pluginError(message.error.code, message.error.message));
-      }
+    case "fatal":
+      session.ready = false;
+      rejectPending(session, pluginError(message.error.code, message.error.message));
       callbacks.onFatal?.(message.pluginId, message.error);
       break;
-    }
   }
 };
 
@@ -285,26 +348,55 @@ export const setPluginHostCallbacks = (handlers: Partial<PluginHostCallbacks>): 
  * @param pluginId - 插件 id
  * @returns 已就绪时为 true
  */
-export const isPluginReady = (pluginId: string): boolean => readyPlugins.has(pluginId);
+export const isPluginReady = (pluginId: string): boolean => sessions.get(pluginId)?.ready ?? false;
 
 /**
- * 加载并执行插件脚本
+ * 加载并执行插件脚本，替换同 id 的旧 Worker 会话
  * @param spec - 加载元信息与源码
  * @returns 脚本注册的音源能力
  */
 export const loadPlugin = (spec: PluginLoadSpec): Promise<Record<string, SourceCapability>> => {
-  const existing = readyTasks.get(spec.pluginId);
-  if (existing) {
-    clearTimeout(existing.timer);
-    readyTasks.delete(spec.pluginId);
-  }
+  releaseSession(spec.pluginId, PluginErrorCodes.NOT_READY, "plugin reloaded", false);
   return new Promise<Record<string, SourceCapability>>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      readyTasks.delete(spec.pluginId);
-      reject(pluginError(PluginErrorCodes.LOAD_TIMEOUT, `plugin ${spec.pluginId} load timeout`));
-    }, PLUGIN_LOAD_TIMEOUT);
-    readyTasks.set(spec.pluginId, { resolve, reject, timer });
-    send({ kind: "loadPlugin", ...spec });
+    let session: PluginWorkerSession;
+    try {
+      session = createSession(spec);
+    } catch (error) {
+      reject(
+        pluginError(
+          PluginErrorCodes.WORKER_CRASHED,
+          `plugin ${spec.pluginId} worker start failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+      return;
+    }
+    const task: ReadyTask = {
+      resolve,
+      reject,
+      timer: setTimeout(() => {
+        if (session.readyTask !== task) return;
+        session.readyTask = undefined;
+        reject(pluginError(PluginErrorCodes.LOAD_TIMEOUT, `plugin ${spec.pluginId} load timeout`));
+        releaseSession(spec.pluginId, PluginErrorCodes.NOT_READY, "plugin load timed out", false);
+      }, PLUGIN_LOAD_TIMEOUT),
+    };
+    session.readyTask = task;
+    try {
+      session.worker.postMessage({ kind: "loadPlugin", ...spec } satisfies SandboxIn);
+    } catch (error) {
+      releaseSession(
+        spec.pluginId,
+        PluginErrorCodes.WORKER_CRASHED,
+        `plugin ${spec.pluginId} load message failed`,
+        false,
+      );
+      reject(
+        pluginError(
+          PluginErrorCodes.WORKER_CRASHED,
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+    }
   });
 };
 
@@ -322,15 +414,41 @@ export const callPluginAction = (
   action: PluginAction,
   params: unknown,
 ): Promise<unknown> => {
+  const session = sessions.get(pluginId);
+  if (!session?.ready) {
+    return Promise.reject(
+      pluginError(PluginErrorCodes.NOT_READY, `plugin "${pluginId}" is not ready`),
+    );
+  }
   const timeout = ACTION_TIMEOUTS[action as keyof typeof ACTION_TIMEOUTS] ?? ACTION_DEFAULT_TIMEOUT;
   return new Promise<unknown>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const task: CallTask = {
+      pluginId,
+      sessionId: session.sessionId,
+      resolve,
+      reject,
+      timer: setTimeout(() => {
+        if (callTasks.get(requestId) !== task) return;
+        callTasks.delete(requestId);
+        if (sessions.get(pluginId)?.sessionId === session.sessionId) {
+          session.worker.postMessage({ kind: "cancel", pluginId, requestId } satisfies SandboxIn);
+        }
+        reject(pluginError(PluginErrorCodes.REQUEST_TIMEOUT, `plugin ${pluginId} request timeout`));
+      }, timeout),
+    };
+    callTasks.set(requestId, task);
+    try {
+      session.worker.postMessage({ kind: "call", pluginId, requestId, action, params });
+    } catch (error) {
+      clearTimeout(task.timer);
       callTasks.delete(requestId);
-      send({ kind: "cancel", pluginId, requestId });
-      reject(pluginError(PluginErrorCodes.REQUEST_TIMEOUT, `plugin ${pluginId} request timeout`));
-    }, timeout);
-    callTasks.set(requestId, { pluginId, resolve, reject, timer });
-    send({ kind: "call", pluginId, requestId, action, params });
+      reject(
+        pluginError(
+          PluginErrorCodes.UNKNOWN,
+          `plugin ${pluginId} request is not cloneable: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+    }
   });
 };
 
@@ -341,12 +459,15 @@ export const callPluginAction = (
  */
 export const cancelPluginAction = (pluginId: string, requestId: string): void => {
   const task = callTasks.get(requestId);
-  if (task) {
+  if (task && task.pluginId === pluginId) {
     clearTimeout(task.timer);
     callTasks.delete(requestId);
     task.reject(pluginError(PluginErrorCodes.CANCELLED, "cancelled"));
   }
-  send({ kind: "cancel", pluginId, requestId });
+  const session = sessions.get(pluginId);
+  if (session) {
+    session.worker.postMessage({ kind: "cancel", pluginId, requestId } satisfies SandboxIn);
+  }
 };
 
 /**
@@ -360,8 +481,9 @@ export const sendPluginEvent = (
   event: PlaybackEventKind,
   data: unknown,
 ): void => {
-  if (!worker || !readyPlugins.has(pluginId)) return;
-  send({ kind: "event", pluginId, event, data });
+  const session = sessions.get(pluginId);
+  if (!session?.ready) return;
+  session.worker.postMessage({ kind: "event", pluginId, event, data } satisfies SandboxIn);
 };
 
 /**
@@ -370,8 +492,9 @@ export const sendPluginEvent = (
  * @param settings - 变更的设置项
  */
 export const sendSettingsUpdate = (pluginId: string, settings: Record<string, unknown>): void => {
-  if (!worker) return;
-  send({ kind: "settingsUpdate", pluginId, settings });
+  const session = sessions.get(pluginId);
+  if (!session) return;
+  session.worker.postMessage({ kind: "settingsUpdate", pluginId, settings } satisfies SandboxIn);
 };
 
 /**
@@ -381,6 +504,7 @@ export const sendSettingsUpdate = (pluginId: string, settings: Record<string, un
  * @param ok - 是否成功
  * @param data - 成功时的返回值
  * @param error - 失败时的错误负载
+ * @param sessionId - 发起调用的会话，不等于当前会话时丢弃
  */
 export const sendHostResult = (
   pluginId: string,
@@ -388,40 +512,26 @@ export const sendHostResult = (
   ok: boolean,
   data?: unknown,
   error?: PluginErrorPayload,
+  sessionId?: number,
 ): void => {
-  if (!worker) return;
-  send({ kind: "hostResult", pluginId, callId, ok, data, error });
+  const session = sessions.get(pluginId);
+  if (!session || (sessionId !== undefined && session.sessionId !== sessionId)) return;
+  session.worker.postMessage({ kind: "hostResult", pluginId, callId, ok, data, error });
 };
 
 /**
- * 卸载插件上下文
+ * 卸载插件并终止其 Worker
  * @param pluginId - 插件 id
  */
 export const unloadPlugin = (pluginId: string): void => {
-  readyPlugins.delete(pluginId);
-  const task = readyTasks.get(pluginId);
-  if (task) {
-    clearTimeout(task.timer);
-    readyTasks.delete(pluginId);
-    task.reject(pluginError(PluginErrorCodes.NOT_READY, "plugin unloaded"));
-  }
-  if (!worker) return;
-  send({ kind: "unloadPlugin", pluginId });
+  releaseSession(pluginId, PluginErrorCodes.NOT_READY, "plugin unloaded", false);
 };
 
 /**
- * 释放 worker 与全部定时器
+ * 释放全部插件 Worker 与定时器
  */
 export const disposePluginHost = (): void => {
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
+  for (const pluginId of [...sessions.keys()]) {
+    releaseSession(pluginId, PluginErrorCodes.NOT_READY, "plugin host disposed", false);
   }
-  worker?.terminate();
-  worker = null;
-  readyPlugins.clear();
-  for (const task of readyTasks.values()) clearTimeout(task.timer);
-  readyTasks.clear();
-  for (const task of callTasks.values()) clearTimeout(task.timer);
-  callTasks.clear();
 };

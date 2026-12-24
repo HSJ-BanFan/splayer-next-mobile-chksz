@@ -14,6 +14,11 @@ import type {
 import type { Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import i18n from "@/i18n";
+import {
+  fetchPluginComments,
+  getPluginCommentSources,
+  resolveCommentPlatform,
+} from "../plugin-host/comments";
 import { fetchNeteaseComments } from "./netease";
 import { NETEASE_COMMENT_SOURCE_ID, planCommentQuery } from "./query";
 
@@ -65,22 +70,30 @@ const resolveTrackPlatform = (track: Track): Platform | null => {
   );
 };
 
+/** 默认插件评论宿主桥接，接入已启用的 Android 插件评论执行器 */
+const defaultPluginBridge: CommentPluginBridge = {
+  getPluginCommentSources,
+  fetchPluginComments,
+  resolveCommentPlatform,
+};
+
 /**
  * 实时列出当前可用的评论源
- * @param bridge - 可选的插件评论宿主桥接
+ * @param bridge - 可选的插件评论宿主桥接，默认接入插件宿主
  * @returns 内置源与已启用插件的可执行评论源
  */
-export const listCommentSources = (bridge: CommentPluginBridge = {}): CommentSource[] => [
-  ...BUILTIN_SOURCES,
-  ...(bridge.getPluginCommentSources?.() ?? []),
-];
+export const listCommentSources = (
+  bridge: CommentPluginBridge = defaultPluginBridge,
+): CommentSource[] => [...BUILTIN_SOURCES, ...(bridge.getPluginCommentSources?.() ?? [])];
 
 /**
  * 创建评论适配器
- * @param bridge - 可选的插件评论宿主桥接
+ * @param bridge - 可选的插件评论宿主桥接，默认接入插件宿主
  * @returns 评论 API
  */
-export const createCommentsApi = (bridge: CommentPluginBridge = {}): CommentsApi => ({
+export const createCommentsApi = (
+  bridge: CommentPluginBridge = defaultPluginBridge,
+): CommentsApi => ({
   sources: async () => listCommentSources(bridge),
   get: async (query: MusicCommentQuery): Promise<MusicCommentResponse> => {
     const source = listCommentSources(bridge).find((item) => item.id === query.sourceId);

@@ -1,7 +1,7 @@
 /**
  * 插件沙箱 Worker
  *
- * 一个 worker 托管多个插件脚本，替代桌面端主进程里的 `vm` 上下文：
+ * 每个 worker 只托管创建时绑定的一个插件脚本，替代桌面端主进程里的 `vm` 上下文：
  * 脚本以 `new Function` 包装执行并注入 `splayer` 全局，脚本对 `splayer` 的每次调用都经 postMessage RPC
  * 回到渲染层主线程，再由主线程转成原生桥调用（网络 / 存储 / 播放 / 曲库）
  *
@@ -27,15 +27,34 @@ import { PluginErrorCodes } from "@shared/defaults/plugin-api";
 import { bufferApi, PluginBuffer } from "./buffer";
 import { aesDecrypt, aesEncrypt, hmac, md5, randomBytes, rsaEncrypt, sha1, sha256 } from "./crypto";
 import { buildLxShim } from "./lx-shim";
+import { blockedGlobal, installSandboxGuards } from "./sandbox-guards";
 import { deflate, gunzip, gzip, inflate } from "./zlib";
 
 /** worker 全局作用域的最小形状，避免依赖 lib.webworker */
 interface WorkerScope {
   postMessage: (message: SandboxOut) => void;
   addEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+  name?: string;
 }
 
 const scope = self as unknown as WorkerScope;
+const postToHost = scope.postMessage.bind(scope);
+
+/**
+ * 解码创建 Worker 时绑定的插件身份
+ * @returns 插件 id，名称为空或编码损坏时返回 null
+ */
+const resolveBoundPluginId = (): string | null => {
+  if (!scope.name) return null;
+  try {
+    return decodeURIComponent(scope.name);
+  } catch {
+    return null;
+  }
+};
+
+const boundPluginId = resolveBoundPluginId();
+installSandboxGuards(scope as unknown as Record<string, unknown>);
 
 /** 单个插件的上下文记录 */
 interface PluginContextRecord {
@@ -134,7 +153,7 @@ const hostCall = (
   return new Promise<unknown>((resolve, reject) => {
     record.hostCallWaiters.set(callId, { resolve, reject });
     try {
-      scope.postMessage({
+      postToHost({
         kind: "hostCall",
         pluginId: record.pluginId,
         callId,
@@ -236,7 +255,7 @@ type LogLevel = "debug" | "info" | "warn" | "error";
  * @param args - 原始参数
  */
 const postLog = (pluginId: string, level: LogLevel, args: unknown[]): void => {
-  scope.postMessage({
+  postToHost({
     kind: "log",
     pluginId,
     level,
@@ -253,8 +272,9 @@ const reportSources = (
   record: PluginContextRecord,
   sources: Record<string, SourceCapability>,
 ): void => {
+  if (record.disposed) return;
   Object.assign(record.registeredSources, sources);
-  scope.postMessage({
+  postToHost({
     kind: "sourcesUpdate",
     pluginId: record.pluginId,
     sources: { ...record.registeredSources },
@@ -324,6 +344,7 @@ const buildSplayer = (record: PluginContextRecord): HostApi => {
     request: (url: string, options?: HostRequestOptions): Promise<HostRequestResult> =>
       hostCall(record, "request", [url, options ?? {}]) as Promise<HostRequestResult>,
     register: (args: RegisterArgs): void => {
+      if (record.disposed) return;
       if (args.sources) reportSources(record, args.sources);
       const hasUi =
         Boolean(args.events) ||
@@ -333,7 +354,7 @@ const buildSplayer = (record: PluginContextRecord): HostApi => {
         Boolean(args.locales);
       if (hasUi) {
         mergeRegistration(record, args);
-        scope.postMessage({
+        postToHost({
           kind: "registered",
           pluginId: record.pluginId,
           events: record.registration.events,
@@ -591,7 +612,8 @@ const runScript = (
     handlers: record.handlers,
     onSources: (sources): void => reportSources(record, sources),
     onUpdateAvailable: (info: PluginUpdateInfo): void => {
-      scope.postMessage({ kind: "updateAvailable", pluginId: record.pluginId, info });
+      if (record.disposed) return;
+      postToHost({ kind: "updateAvailable", pluginId: record.pluginId, info });
     },
     warn: (...args: unknown[]): void => postLog(record.pluginId, "warn", args),
   });
@@ -613,15 +635,6 @@ const runScript = (
   }
   if (!globals.performance) globals.performance = { now: (): number => Date.now() };
 
-  const blocked =
-    (name: string): (() => never) =>
-    () => {
-      throw sandboxError(
-        PluginErrorCodes.PERMISSION_DENIED,
-        `${name} is not available in the sandbox`,
-      );
-    };
-
   // Worker 的原生 timer 是 WebIDL 方法，被插件存进普通对象再当方法调用时会报 Illegal invocation；
   // 绑定为普通函数后注入脚本作用域，兼容插件常见的 `timers = { setTimeout, clearTimeout }` 写法。
   const sandboxSetTimeout = setTimeout.bind(globalThis);
@@ -635,8 +648,14 @@ const runScript = (
     "fetch",
     "XMLHttpRequest",
     "WebSocket",
+    "EventSource",
     "importScripts",
     "postMessage",
+    "Worker",
+    "SharedWorker",
+    "BroadcastChannel",
+    "indexedDB",
+    "caches",
     "setTimeout",
     "clearTimeout",
     `"use strict";\n${source}\n`,
@@ -645,11 +664,17 @@ const runScript = (
     splayer,
     bufferApi,
     consoleShim,
-    blocked("fetch"),
-    blocked("XMLHttpRequest"),
-    blocked("WebSocket"),
-    blocked("importScripts"),
-    blocked("postMessage"),
+    blockedGlobal("fetch"),
+    blockedGlobal("XMLHttpRequest"),
+    blockedGlobal("WebSocket"),
+    blockedGlobal("EventSource"),
+    blockedGlobal("importScripts"),
+    blockedGlobal("postMessage"),
+    blockedGlobal("Worker"),
+    blockedGlobal("SharedWorker"),
+    blockedGlobal("BroadcastChannel"),
+    blockedGlobal("indexedDB"),
+    blockedGlobal("caches"),
     sandboxSetTimeout,
     sandboxClearTimeout,
   );
@@ -699,7 +724,7 @@ const handleLoad = (message: Extract<SandboxIn, { kind: "loadPlugin" }>): void =
     if (!hasRuntime) {
       record.disposed = true;
       records.delete(message.pluginId);
-      scope.postMessage({
+      postToHost({
         kind: "fatal",
         pluginId: message.pluginId,
         error: {
@@ -711,7 +736,7 @@ const handleLoad = (message: Extract<SandboxIn, { kind: "loadPlugin" }>): void =
       return;
     }
     // 顶层尾部的可选逻辑（如自动注册 UI）出错不影响已注册的音源，降级忽略
-    scope.postMessage({
+    postToHost({
       kind: "log",
       pluginId: message.pluginId,
       level: "warn",
@@ -721,7 +746,7 @@ const handleLoad = (message: Extract<SandboxIn, { kind: "loadPlugin" }>): void =
 
   // 同步注册已完成，下一轮微任务上报就绪，让 registered 先于 ready 抵达主线程
   queueMicrotask(() => {
-    scope.postMessage({
+    postToHost({
       kind: "ready",
       pluginId: message.pluginId,
       sources: { ...record.registeredSources },
@@ -736,7 +761,7 @@ const handleLoad = (message: Extract<SandboxIn, { kind: "loadPlugin" }>): void =
 const handleCall = (message: Extract<SandboxIn, { kind: "call" }>): void => {
   const record = records.get(message.pluginId);
   const reply = (ok: boolean, data?: unknown, error?: PluginErrorPayload): void => {
-    scope.postMessage({
+    postToHost({
       kind: "result",
       pluginId: message.pluginId,
       requestId: message.requestId,
@@ -820,7 +845,7 @@ const handleEvent = (message: Extract<SandboxIn, { kind: "event" }>): void => {
     try {
       handler(message.data);
     } catch (error) {
-      scope.postMessage({
+      postToHost({
         kind: "log",
         pluginId: message.pluginId,
         level: "error",
@@ -843,7 +868,7 @@ const handleSettingsUpdate = (message: Extract<SandboxIn, { kind: "settingsUpdat
       try {
         handler(value);
       } catch (error) {
-        scope.postMessage({
+        postToHost({
           kind: "log",
           pluginId: message.pluginId,
           level: "error",
@@ -875,6 +900,8 @@ const handleUnload = (pluginId: string): void => {
  * @param message - 沙箱指令
  */
 const handleMessage = (message: SandboxIn): void => {
+  // 原生消息对象可被任意脚本伪造，只接受宿主为当前 Worker 会话下发的指令
+  if (message.kind !== "ping" && message.pluginId !== boundPluginId) return;
   switch (message.kind) {
     case "loadPlugin":
       handleLoad(message);
@@ -904,7 +931,7 @@ const handleMessage = (message: SandboxIn): void => {
       handleSettingsUpdate(message);
       break;
     case "ping":
-      scope.postMessage({ kind: "pong" });
+      postToHost({ kind: "pong" });
       break;
   }
 };
@@ -914,12 +941,13 @@ scope.addEventListener("message", (event) => {
   try {
     handleMessage(message);
   } catch (error) {
-    scope.postMessage({
+    postToHost({
       kind: "log",
+      pluginId: boundPluginId ?? undefined,
       level: "error",
       args: ["[host] 沙箱消息处理失败:", toLoggable(error)],
     });
   }
 });
 
-scope.postMessage({ kind: "hostReady" });
+postToHost({ kind: "hostReady" });

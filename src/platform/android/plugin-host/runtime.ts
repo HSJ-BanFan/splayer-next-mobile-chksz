@@ -39,6 +39,8 @@ export interface PluginRuntime {
   settingsValues: Record<string, unknown>;
   /** 更新信息 */
   updateInfo: PluginUpdateInfo | null;
+  /** 仅宿主持有，绑定市场更新提示与确认时的内容摘要 */
+  marketDigest?: string;
   /** 订阅的播放事件 */
   events: PlaybackEventKind[];
   /** 是否提供播放控制 */

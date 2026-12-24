@@ -8,7 +8,11 @@
  */
 
 import { PLUGIN_GRANTS, type PluginGrant, type PluginManifest } from "@shared/types/plugin";
-import { HOST_API_LEVEL, PluginErrorCodes } from "@shared/defaults/plugin-api";
+import {
+  HOST_API_LEVEL,
+  INSTALL_URL_MAX_SIZE,
+  PluginErrorCodes,
+} from "@shared/defaults/plugin-api";
 import { pluginError } from "./errors";
 
 const GZ_PREFIX = "gz_";
@@ -56,6 +60,40 @@ const decodeBase64 = (payload: string): Uint8Array => {
 };
 
 /**
+ * 读取解压后的脚本文本，累计字节超过上限立即取消
+ * @param stream - 解压字节流
+ * @returns UTF-8 脚本源码
+ */
+const readBoundedText = async (stream: ReadableStream<Uint8Array>): Promise<string> => {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > INSTALL_URL_MAX_SIZE) {
+        throw pluginError(PluginErrorCodes.UNKNOWN, "plugin script is too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    if (total > INSTALL_URL_MAX_SIZE) {
+      await reader.cancel().catch(() => undefined);
+    }
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+};
+
+/**
  * 解压 `gz_` 前缀脚本，非 `gz_` 原样返回
  * @param raw - 原始脚本文本
  * @returns 解压后的脚本源码
@@ -64,12 +102,29 @@ export const decompressIfNeeded = async (raw: string): Promise<string> => {
   const trimmed = raw.trim();
   if (!trimmed.startsWith(GZ_PREFIX)) return raw;
   const bytes = decodeBase64(trimmed.slice(GZ_PREFIX.length));
+  if (bytes.byteLength > INSTALL_URL_MAX_SIZE) {
+    throw pluginError(PluginErrorCodes.UNKNOWN, "plugin script is too large");
+  }
   const decompressor = new DecompressionStream("deflate");
   const writer = decompressor.writable.getWriter();
-  const written = writer.write(bytes as unknown as BufferSource);
-  const closed = writer.close();
-  const text = await new Response(decompressor.readable).text();
-  await Promise.all([written, closed]);
+  let writeError: unknown;
+  const writing = (async (): Promise<void> => {
+    try {
+      await writer.write(bytes as unknown as BufferSource);
+      await writer.close();
+    } catch (error) {
+      writeError = error;
+    }
+  })();
+  let text: string;
+  try {
+    text = await readBoundedText(decompressor.readable);
+  } catch (error) {
+    await writing;
+    throw error;
+  }
+  await writing;
+  if (writeError) throw writeError;
   return text;
 };
 

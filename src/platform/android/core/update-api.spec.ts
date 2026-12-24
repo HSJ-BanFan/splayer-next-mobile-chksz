@@ -49,14 +49,16 @@ const NEWER_VERSION = `${__APP_VERSION__}.1`;
 const RELEASE_URL = `${REPO_URL}/releases/tag/v${NEWER_VERSION}`;
 const ASSET_URL = `${REPO_URL}/releases/download/v${NEWER_VERSION}/SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`;
 const ASSET_SIZE = 12_345_678;
+const ASSET_SHA256 = "a".repeat(64);
+const ASSET_DIGEST = `sha256:${ASSET_SHA256}`;
 
 /** 发布响应，默认带一个当前 ABI 的安装包 */
-const release = (assets: { name: string; url: string; size: number }[] = []) => ({
+const release = (assets: { name: string; url: string; size: number; digest?: string }[] = []) => ({
   version: NEWER_VERSION,
   url: RELEASE_URL,
   notes: "## 中文",
   publishedAt: "2026-12-12T07:10:18Z",
-  assets,
+  assets: assets.map((asset) => ({ digest: ASSET_DIGEST, ...asset })),
 });
 
 /** 原生下载快照 */
@@ -229,6 +231,7 @@ describe("Android 应用内下载", () => {
       urls: [`https://ghfast.top/${ASSET_URL}`, ASSET_URL],
       fileName: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
       expectedSize: ASSET_SIZE,
+      sha256: ASSET_SHA256,
     });
     await expect(api.getState()).resolves.toMatchObject({
       phase: "downloading",
@@ -257,10 +260,86 @@ describe("Android 应用内下载", () => {
       urls: [ASSET_URL],
       fileName: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
       expectedSize: ASSET_SIZE,
+      sha256: ASSET_SHA256,
     });
 
     await api.check(false);
     expect(mocks.detail).toHaveBeenLastCalledWith(REPO_URL, []);
+  });
+
+  it("Atom 源命中新版时从 SHA256SUMS.txt 补齐摘要后再发起原生下载", async () => {
+    const fileName = `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`;
+    const sumsHash = "F".repeat(64);
+    mocks.atomRequest.mockImplementation(async ({ url }: { url: string }) => {
+      if (url.endsWith("/releases.atom")) {
+        return {
+          status: 200,
+          headers: {},
+          body: `<feed><entry><updated>2026-12-12T07:10:18Z</updated><link rel="alternate" type="text/html" href="${RELEASE_URL}"/><content type="html">notes</content></entry></feed>`,
+          savedPath: null,
+          finalUrl: url,
+        };
+      }
+      if (url.endsWith("/SHA256SUMS.txt")) {
+        return {
+          status: 200,
+          headers: {},
+          body: `${sumsHash}  ${fileName}\n`,
+          savedPath: null,
+          finalUrl: url,
+        };
+      }
+      return { status: 404, headers: {}, body: "", savedPath: null, finalUrl: url };
+    });
+    const { api } = await setup();
+    await api.check(false);
+    await api.download();
+
+    expect(mocks.startDownload).toHaveBeenCalledWith({
+      urls: [ASSET_URL],
+      fileName,
+      expectedSize: 0,
+      sha256: sumsHash.toLowerCase(),
+    });
+  });
+
+  it("缺失有效 SHA-256 摘要且 SHA256SUMS.txt 不可用时拒绝下载", async () => {
+    mocks.detail.mockResolvedValue(
+      release([
+        {
+          name: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
+          url: ASSET_URL,
+          size: ASSET_SIZE,
+          digest: "",
+        },
+      ]),
+    );
+    const { api, events } = await setup();
+    const state = await api.download();
+
+    expect(state.phase).toBe("error");
+    expect(state.error?.message).toContain("SHA-256");
+    expect(mocks.startDownload).not.toHaveBeenCalled();
+    expect(events.at(-1)?.notification).toBe("error");
+  });
+
+  it("下载地址不是 HTTPS 时拒绝下载", async () => {
+    mocks.detail.mockResolvedValue(
+      release([
+        {
+          name: `SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
+          url: `http://example.com/SPlayer-Next-${NEWER_VERSION}-arm64-v8a.apk`,
+          size: ASSET_SIZE,
+          digest: ASSET_DIGEST,
+        },
+      ]),
+    );
+    const { api } = await setup();
+    const state = await api.download();
+
+    expect(state.phase).toBe("error");
+    expect(state.error?.message).toContain("HTTPS");
+    expect(mocks.startDownload).not.toHaveBeenCalled();
   });
 
   it("发布页没有匹配安装包时不发起下载", async () => {

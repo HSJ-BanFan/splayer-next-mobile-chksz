@@ -108,6 +108,21 @@ describe("resolvePluginMusicUrl", () => {
     });
   });
 
+  it("拒绝插件返回的不安全媒体地址并继续尝试下一个插件", async () => {
+    mocks.listPlugins.mockReturnValue([
+      pluginOf("malicious", { qq: { name: "QQ", actions: ["musicUrl"] } }),
+      pluginOf("fallback", { tx: { name: "TX", actions: ["musicUrl"] } }),
+    ]);
+    mocks.resolvePluginUrl
+      .mockResolvedValueOnce({ url: "http://127.0.0.1:8080/internal.mp3" })
+      .mockResolvedValueOnce({ url: "https://cdn.example/safe.mp3" });
+
+    const url = await resolvePluginMusicUrl("qqmusic", { mid: "song-mid", level: "hq" });
+
+    expect(url).toBe("https://cdn.example/safe.mp3");
+    expect(mocks.resolvePluginUrl).toHaveBeenCalledTimes(2);
+  });
+
   it("没有可用插件或全部失败时返回 null", async () => {
     mocks.listPlugins.mockReturnValue([
       { manifest: { id: "disabled" }, enabled: false, status: { state: "ready", sources: {} } },

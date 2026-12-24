@@ -16,6 +16,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 private const val TAG = "SplayerUpdatePlugin"
 private const val UPDATE_DIR = "updates"
@@ -138,17 +139,31 @@ class SplayerUpdatePlugin : Plugin() {
             call.reject("缺少候选下载地址")
             return
         }
+        if (urls.any { !UpdateIntegrityPolicy.isHttpsUrl(it) }) {
+            call.reject("更新下载仅允许 HTTPS 地址")
+            return
+        }
         val fileName = safeFileName(call.getString("fileName"))
         if (fileName == null) {
             call.reject("缺少安装包文件名")
             return
         }
         val expectedSize = call.getLong("expectedSize") ?: 0L
-        val spec = UpdateDownloadSpec(urls, fileName, expectedSize)
+        if (expectedSize < 0L) {
+            call.reject("安装包缺少有效的文件大小")
+            return
+        }
+        val sha256 = UpdateIntegrityPolicy.normalizeSha256(call.getString("sha256"))
+        if (sha256 == null) {
+            call.reject("安装包缺少有效的 SHA-256 摘要")
+            return
+        }
+        val spec = UpdateDownloadSpec(urls, fileName, expectedSize, sha256)
         val initial = UpdateState(
             phase = UpdatePhase.DOWNLOADING,
             fileName = fileName,
             total = expectedSize,
+            sha256 = sha256,
         )
         SplayerUpdateStore.save(context, initial)
         try {
@@ -172,14 +187,26 @@ class SplayerUpdatePlugin : Plugin() {
     @PluginMethod
     fun install(call: PluginCall) {
         val state = SplayerUpdateStore.load(context)
-        // 已经装过一次（phase 变成 installing）后用户取消安装仍要能重试，所以只看安装包是否还在
-        val apk = resolveApk(state)
-        if (state.phase == UpdatePhase.DOWNLOADING || apk == null) {
+        // 用户取消系统安装后保留 installing 状态，允许对同一安装包重新校验并重试
+        if (state.phase != UpdatePhase.DOWNLOADED && state.phase != UpdatePhase.INSTALLING) {
             call.resolve(result(false, "还没有下载完成的安装包"))
             return
         }
-        if (!apk.exists()) {
+        val apk = resolveApk(state)
+        if (apk == null || !apk.exists()) {
             call.resolve(result(false, "安装包已不存在，请重新下载"))
+            return
+        }
+        val expectedSha256 = UpdateIntegrityPolicy.normalizeSha256(state.sha256)
+        if (expectedSha256 == null || state.total <= 0L) {
+            failPackage(call, state, apk, "安装包缺少完整的摘要或大小信息，请重新下载")
+            return
+        }
+        try {
+            UpdateIntegrityPolicy.verifyFile(apk, state.total, expectedSha256)
+        } catch (error: IOException) {
+            val reason = error.message?.takeIf { it.isNotBlank() } ?: "安装包完整性校验失败"
+            failPackage(call, state, apk, "安装包完整性校验失败：$reason")
             return
         }
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -257,9 +284,10 @@ class SplayerUpdatePlugin : Plugin() {
                     phase = UpdatePhase.DOWNLOADED,
                     percent = 100,
                     bytes = size,
-                    total = size,
+                    total = state.total.takeIf { it > 0L } ?: size,
                     fileName = apk.name,
                     filePath = apk.absolutePath,
+                    sha256 = state.sha256,
                 ),
             )
         } else {
@@ -288,14 +316,36 @@ class SplayerUpdatePlugin : Plugin() {
     }
 
     /**
-     * 定位待安装的安装包，优先用持久化路径，缺失时按文件名回落到 updates 目录
+     * 定位待安装的安装包，只按经验证的文件名从私有 updates 目录重建路径
      * @param state - 当前下载状态
      * @returns 安装包文件，定位不到返回 null
      */
     private fun resolveApk(state: UpdateState): File? {
-        state.filePath?.takeIf { it.isNotBlank() }?.let { path -> return File(path) }
-        val name = state.fileName?.takeIf { it.isNotBlank() } ?: return null
+        val name = safeFileName(state.fileName) ?: return null
         return File(File(context.filesDir, UPDATE_DIR), name)
+    }
+
+    /**
+     * 记录校验失败、清理不可信安装包并明确返回错误，不拉起系统安装器
+     * @param call - 当前安装调用
+     * @param state - 校验前的下载状态
+     * @param apk - 待清理的安装包
+     * @param message - 可展示的失败原因
+     */
+    private fun failPackage(call: PluginCall, state: UpdateState, apk: File, message: String) {
+        val cleaned = !apk.exists() || apk.delete()
+        val finalMessage = if (cleaned) message else "$message；安装包清理失败"
+        Log.w(TAG, finalMessage)
+        val failed = state.copy(
+            phase = UpdatePhase.ERROR,
+            percent = 0,
+            bytes = 0L,
+            filePath = null,
+            error = finalMessage,
+        )
+        SplayerUpdateStore.save(context, failed)
+        emitToJs(EVENT_PROGRESS, failed.toJSObject())
+        call.resolve(result(false, finalMessage))
     }
 
     /**
@@ -323,13 +373,19 @@ class SplayerUpdatePlugin : Plugin() {
     }
 
     /**
-     * 只保留文件名本身，防止渲染层传进来的名字带路径跳出 updates 目录
+     * 只接受安全的 APK 文件名，拒绝路径分隔符、控制字符与隐藏文件
      * @param raw - 渲染层给的文件名
-     * @returns 清洗后的文件名，为空时返回 null
+     * @returns 可拼接进 updates 目录的文件名，非法时为 null
      */
     private fun safeFileName(raw: String?): String? {
-        val name = raw?.let { File(it).name }?.trim()
-        return name?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+        val name = raw?.trim() ?: return null
+        if (name.isEmpty() || name.startsWith(".") || !name.endsWith(".apk", ignoreCase = true)) {
+            return null
+        }
+        if (name.any { it == '/' || it == '\\' || it.isISOControl() || it.isWhitespace() }) {
+            return null
+        }
+        return name
     }
 
     /**

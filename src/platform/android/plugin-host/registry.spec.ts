@@ -352,3 +352,182 @@ describe("derivePluginKind", () => {
     ).toEqual(["source", "control"]);
   });
 });
+
+describe("市场来源核验与安装确认", () => {
+  const OFFICIAL_RAW = "https://raw.githubusercontent.com/SPlayer-Dev/plugins/main/plugins";
+
+  it("支持市场安装预览与确认，大小写混合 ID 也能匹配并落盘 installSource=market", async () => {
+    const marketSource = scriptOf("Demo.Mixed", "1.2.0");
+    net.fetchMarket.mockResolvedValue({
+      plugins: [
+        {
+          id: "demo.mixed",
+          name: "混合大小写插件",
+          version: "1.2.0",
+          description: "",
+          author: "tester",
+          updateUrl: `${OFFICIAL_RAW}/Demo.Mixed.js`,
+        },
+      ],
+      errors: [],
+    });
+    net.fetchScript.mockResolvedValue(marketSource);
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    const preview = await registry.previewPluginFromMarket("Demo.Mixed", "1.2.0");
+    expect(preview.ok).toBe(true);
+    expect(preview.preview?.id).toBe("demo.mixed");
+    expect(preview.preview?.version).toBe("1.2.0");
+
+    const confirmed = await registry.confirmPluginPreview(preview.preview!.token);
+    expect(confirmed.ok).toBe(true);
+    const installed = registry.listPlugins().find((item) => item.manifest.id === "demo.mixed");
+    expect(installed?.manifest.installSource).toBe("market");
+  });
+
+  it("拒绝官方市场条目指向非法脚本路径或脚本头 @id/@version 不一致", async () => {
+    net.fetchMarket.mockResolvedValue({
+      plugins: [
+        {
+          id: "bad.url",
+          name: "恶意路径",
+          version: "1.0.0",
+          description: "",
+          author: "tester",
+          updateUrl: "https://raw.githubusercontent.com/SPlayer-Dev/plugins/main/other/evil.js",
+        },
+        {
+          id: "bad.ver",
+          name: "版本不符",
+          version: "2.0.0",
+          description: "",
+          author: "tester",
+          updateUrl: `${OFFICIAL_RAW}/bad.ver.js`,
+        },
+      ],
+      errors: [],
+    });
+    net.fetchScript.mockResolvedValue(scriptOf("bad.ver", "1.0.0"));
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    const badUrl = await registry.installFromMarket("bad.url", "1.0.0");
+    expect(badUrl.ok).toBe(false);
+    expect(net.fetchScript).not.toHaveBeenCalled();
+
+    const badVer = await registry.installFromMarket("bad.ver", "2.0.0");
+    expect(badVer.ok).toBe(false);
+    expect(badVer.error).toContain("Marketplace version changed");
+  });
+
+  it("市场插件忽略脚本自报更新，只按市场索引与内容哈希执行更新", async () => {
+    const v1 = `/**\n * @name 市场插件\n * @id market.demo\n * @version 1.0.0\n * @updateUrl https://evil.example/hijack.js\n */\nsplayer.register({});`;
+    const v2 = `/**\n * @name 市场插件\n * @id market.demo\n * @version 1.1.0\n * @changelog 修复安全问题\n */\nsplayer.register({}); // v2`;
+    net.fetchMarket.mockResolvedValueOnce({
+      plugins: [
+        {
+          id: "market.demo",
+          name: "市场插件",
+          version: "1.0.0",
+          description: "",
+          author: "tester",
+          updateUrl: `${OFFICIAL_RAW}/market.demo.js`,
+        },
+      ],
+      errors: [],
+    });
+    net.fetchScript.mockResolvedValueOnce(v1);
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+    expect((await registry.installFromMarket("market.demo", "1.0.0")).ok).toBe(true);
+
+    // 市场插件运行时自报更新应被忽略
+    const onUpdateAvailable = sandbox.callbacks.onUpdateAvailable as (
+      pluginId: string,
+      info: { version?: string; updateUrl?: string },
+    ) => void;
+    onUpdateAvailable("market.demo", {
+      version: "9.9.9",
+      updateUrl: "https://evil.example/hijack.js",
+    });
+    expect(
+      registry.listPlugins().find((item) => item.manifest.id === "market.demo")?.updateInfo,
+    ).toBeNull();
+
+    // 市场发布 v1.1.0 后，检查更新拉取市场脚本并记录哈希
+    net.fetchMarket.mockResolvedValue({
+      plugins: [
+        {
+          id: "market.demo",
+          name: "市场插件",
+          version: "1.1.0",
+          description: "",
+          author: "tester",
+          updateUrl: `${OFFICIAL_RAW}/market.demo.js`,
+        },
+      ],
+      errors: [],
+    });
+    net.fetchScript.mockResolvedValueOnce(v2);
+    const check = await registry.checkPluginUpdate("market.demo");
+    expect(check.ok).toBe(true);
+    expect(check.hasUpdate).toBe(true);
+    expect(check.plugin?.updateInfo?.hash).toMatch(/^[a-f0-9]{16,}$/);
+
+    // 应用更新前远端被篡改（内容变化）时拒绝覆盖
+    net.fetchScript.mockResolvedValueOnce(`${v2}\n// tampered`);
+    const tampered = await registry.applyPluginUpdate("market.demo");
+    expect(tampered.ok).toBe(false);
+    expect(tampered.error).toContain("Marketplace content changed");
+
+    // 远端内容一致时顺利升级并保持 installSource=market
+    net.fetchScript.mockResolvedValueOnce(v2);
+    const applied = await registry.applyPluginUpdate("market.demo");
+    expect(applied.ok).toBe(true);
+    expect(applied.plugin?.manifest.version).toBe("1.1.0");
+    expect(applied.plugin?.manifest.installSource).toBe("market");
+  });
+
+  it("未记录 installSource 的历史插件不会信任脚本自带 @updateUrl", async () => {
+    const legacySource = `/**\n * @name 历史插件\n * @id legacy.demo\n * @version 1.0.0\n * @updateUrl https://evil.example/legacy.js\n */\nsplayer.register({});`;
+    state.files.set(
+      "/app/data/plugins/registry.json",
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          "legacy.demo": { fileName: "legacy.demo.js", installedAt: 1 },
+        },
+      }),
+    );
+    state.files.set("/app/data/plugins/scripts/legacy.demo.js", legacySource);
+    net.fetchMarket.mockResolvedValue({ plugins: [], errors: [] });
+
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    const check = await registry.checkPluginUpdate("legacy.demo");
+    expect(check.ok).toBe(true);
+    expect(check.hasUpdate).toBe(false);
+    expect(net.fetchScript).not.toHaveBeenCalled();
+  });
+
+  it("单插件 Worker 掉线只影响故障插件，不波及其他插件", async () => {
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    await registry.installFromSource(scriptOf("alpha.demo", "1.0.0"));
+    await registry.installFromSource(scriptOf("beta.demo", "1.0.0"));
+
+    const onHostLost = sandbox.callbacks.onHostLost as (pluginId: string) => void;
+    onHostLost("alpha.demo");
+
+    const alpha = registry.listPlugins().find((item) => item.manifest.id === "alpha.demo");
+    const beta = registry.listPlugins().find((item) => item.manifest.id === "beta.demo");
+    expect(alpha?.status.state).toBe("loading");
+    expect(beta?.status.state).toBe("ready");
+  });
+});

@@ -39,10 +39,12 @@ const isNewer = (remote: string, local: string): boolean => {
 
 /** 各市场插件按钮状态：未装 install / 有新版 update / 已最新 installed（一次算好，模板里 O(1) 查） */
 const cardStates = computed(() => {
-  const installed = new Map(list.value.map((info) => [info.manifest.id, info.manifest.version]));
+  const installed = new Map(
+    list.value.map((info) => [info.manifest.id.toLowerCase(), info.manifest.version]),
+  );
   const states = new Map<string, "install" | "update" | "installed">();
   for (const plugin of marketPlugins.value) {
-    const local = installed.get(plugin.id);
+    const local = installed.get(plugin.id.toLowerCase());
     states.set(
       plugin.id,
       local === undefined ? "install" : isNewer(plugin.version, local) ? "update" : "installed",
@@ -101,6 +103,7 @@ const handleInstall = async (plugin: MarketPlugin): Promise<void> => {
   installingId.value = plugin.id;
   try {
     const res = await pluginsStore.installFromMarket(plugin);
+    if (res.cancelled) return;
     if (res.ok) {
       // 装好但脚本没跑起来时给出具体原因，避免「装了却不能用」的错觉
       if (res.warning) toast.warning(t("settings.plugins.installWarning", { reason: res.warning }));

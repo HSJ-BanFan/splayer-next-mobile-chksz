@@ -19,6 +19,27 @@ const loadQueue = () => import("@/stores/queue");
 const loadStatus = () => import("@/stores/status");
 
 /**
+ * 只保留界面可见的曲目字段，避免把本地路径、流媒体身份和插件取数参数交给沙箱
+ * @param track - 队列中的原始曲目
+ * @returns 仅含展示字段的曲目副本
+ */
+const toPublicTrack = (track: Track): Track => {
+  const result: Track = {
+    id: track.id,
+    source: track.source,
+    title: track.title,
+    artists: track.artists.map((artist) => ({ name: artist.name })),
+    duration: track.duration,
+  };
+  if (track.cover) result.cover = track.cover;
+  if (track.album) {
+    result.album = { name: track.album.name };
+    if (track.album.cover) result.album.cover = track.album.cover;
+  }
+  return result;
+};
+
+/**
  * 读取当前状态快照
  * @returns 播放状态、进度、时长与音量
  */
@@ -124,12 +145,17 @@ export const playerBridge = {
   },
   /**
    * 读取当前队列
+   *
+   * 宿主仅在授予 library 权限后调用；返回值始终只含展示字段
    * @returns 队列曲目与当前索引
    */
   getQueue: async (): Promise<{ list: Track[]; index: number }> => {
     const queueStore = await loadQueue();
     const { useStatusStore } = await loadStatus();
-    return { list: [...queueStore.queue.value], index: useStatusStore().currentIndex };
+    return {
+      list: queueStore.queue.value.map(toPublicTrack),
+      index: useStatusStore().currentIndex,
+    };
   },
   /**
    * 读取播放状态
@@ -138,10 +164,11 @@ export const playerBridge = {
   getStatus: async (): Promise<Record<string, unknown>> => snapshot(),
   /**
    * 读取当前播放曲目
-   * @returns 当前曲目，无播放时为 null
+   * @returns 仅含展示字段的当前曲目，无播放时为 null
    */
   getNowPlaying: async (): Promise<{ track: Track | null }> => {
     const { useStatusStore } = await loadStatus();
-    return { track: useStatusStore().currentTrack ?? null };
+    const track = useStatusStore().currentTrack;
+    return { track: track ? toPublicTrack(track) : null };
   },
 };

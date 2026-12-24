@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 
 vi.mock("../plugins/http", () => ({ httpPlugin: { request: mocks.request } }));
 
-import { hostRequest } from "./net";
+import { fetchScript, hostRequest } from "./net";
 
 /**
  * 构造一次成功的原生 HTTP 响应
@@ -111,5 +111,28 @@ describe("hostRequest 文本与 JSON 响应", () => {
     await expect(hostRequest("https://example.com/a")).rejects.toMatchObject({
       code: "PLUGIN_REQUEST_TIMEOUT",
     });
+  });
+
+  it("插件请求与脚本拉取均禁用宿主 cookie，并剥离 Set-Cookie 响应头", async () => {
+    mocks.request.mockResolvedValue({
+      status: 200,
+      headers: {
+        "content-type": "application/json",
+        "Set-Cookie": "MUSIC_U=secret; HttpOnly",
+        "set-cookie2": "SID=secret",
+      },
+      body: '{"ok":true}',
+      savedPath: null,
+      finalUrl: "https://example.com/api",
+    });
+
+    const result = await hostRequest("https://example.com/api", { responseType: "json" });
+    expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ useCookies: false }));
+    expect(result.headers).toEqual({ "content-type": "application/json" });
+
+    mocks.request.mockClear();
+    mocks.request.mockResolvedValue(ok("// plugin"));
+    await fetchScript("https://example.com/plugin.js");
+    expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ useCookies: false }));
   });
 });
