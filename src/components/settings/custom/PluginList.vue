@@ -316,6 +316,56 @@ const emptyCopy = computed(() => {
             <STag type="primary" size="small">v{{ updateDialogInfo.updateInfo.version }}</STag>
           </template>
         </div>
+        <dl
+          class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl bg-on-surface/4 p-3 text-xs"
+        >
+          <dt class="text-on-surface-variant/60">{{ t("settings.plugins.detail.name") }}</dt>
+          <dd class="m-0 text-on-surface">
+            {{ updateDialogInfo.updateInfo.name || updateDialogInfo.manifest.name }}
+          </dd>
+          <dt class="text-on-surface-variant/60">{{ t("settings.plugins.detail.id") }}</dt>
+          <dd class="m-0 break-all font-mono text-on-surface">
+            {{ updateDialogInfo.manifest.id }}
+          </dd>
+          <dt class="text-on-surface-variant/60">{{ t("settings.plugins.detail.author") }}</dt>
+          <dd class="m-0 break-all text-on-surface">
+            {{
+              updateDialogInfo.updateInfo.author ||
+              updateDialogInfo.manifest.author ||
+              t("settings.plugins.detail.unknown")
+            }}
+          </dd>
+          <dt class="text-on-surface-variant/60">{{ t("settings.plugins.detail.homepage") }}</dt>
+          <dd class="m-0 break-all text-on-surface">
+            {{
+              updateDialogInfo.updateInfo.homepage ||
+              updateDialogInfo.manifest.homepage ||
+              t("settings.plugins.detail.unknown")
+            }}
+          </dd>
+        </dl>
+        <section class="flex flex-col gap-2">
+          <h4 class="m-0 text-xs font-medium text-on-surface-variant/60">
+            {{ t("settings.plugins.detail.grants") }}
+          </h4>
+          <div v-if="updateDialogInfo.updateInfo.grant?.length" class="flex flex-wrap gap-2">
+            <div
+              v-for="grant in updateDialogInfo.updateInfo.grant"
+              :key="grant"
+              class="rounded-lg bg-on-surface/4 px-2.5 py-1.5 text-xs"
+            >
+              <span class="font-medium text-on-surface">
+                {{ t(`settings.plugins.grant.${grant}.label`) }}
+              </span>
+              <span class="ml-1 text-on-surface-variant">
+                {{ t(`settings.plugins.grant.${grant}.desc`) }}
+              </span>
+            </div>
+          </div>
+          <p v-else class="m-0 text-xs text-on-surface-variant">
+            {{ t("settings.plugins.detail.grantNone") }}
+          </p>
+        </section>
         <div
           class="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm"
           :class="

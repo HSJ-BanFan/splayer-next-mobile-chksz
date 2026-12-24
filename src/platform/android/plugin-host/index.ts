@@ -4,13 +4,16 @@
  * 把注册表、沙箱与原生桥组装成 `window.api.plugins`，行为对齐桌面端主进程实现
  */
 
-import type { PluginInstallResult, PluginsApi } from "@shared/types/plugin";
+import type { PluginInstallResult, PluginPreviewResult, PluginsApi } from "@shared/types/plugin";
 import type { AppApi } from "../types";
 import { storePlugin } from "../plugins/store";
-import { installFromSource, initPluginRegistry } from "./registry";
+import { installFromSource, initPluginRegistry, previewPluginSource } from "./registry";
 import {
   applyPluginUpdate,
   checkPluginUpdate,
+  confirmPluginPreview,
+  discardPluginPreview,
+  installFromMarket as installPluginFromMarket,
   installFromUrl as installPluginFromUrl,
   invokePluginMenu,
   listMarketPlugins,
@@ -18,6 +21,8 @@ import {
   matchCoverByPlugin,
   matchLyricByPlugin,
   onPluginStatus,
+  previewPluginFromMarket,
+  previewPluginFromUrl,
   resolvePluginUrl,
   searchByPlugin,
   setPluginEnabled,
@@ -80,18 +85,19 @@ const readScriptText = async (file: File): Promise<string> => {
   }
 };
 
+/** 本地脚本选择结果 */
+type PickedScript = { ok: true; text: string } | { ok: false; error?: string; cancelled?: boolean };
+
 /**
- * 用隐藏的 file input 选择并安装脚本，Android WebView 会唤起系统文件选择器
+ * 用隐藏的 file input 选择并读取脚本，Android WebView 会唤起系统文件选择器
  *
  * WebView 读不了 content:// 路径，只能借 input 自带的 File 拿文本；
  * 选择器必须在用户手势的同步调用栈里打开，注册表初始化放进 change 回调，
  * 部分 WebView 关闭选择器时不派发 cancel，用焦点回到页面的宽限兜底，避免 Promise 悬挂
- * @param beforeInstall - 安装前要等待的初始化任务
- * @returns 安装结果
+ * @param beforePick - 选择后要等待的初始化任务
+ * @returns 脚本文本或取消/读取错误
  */
-const pickAndInstall = (
-  beforeInstall: () => Promise<void>,
-): Promise<PluginInstallResult & { cancelled?: boolean }> =>
+const pickScriptFile = (beforePick: () => Promise<void>): Promise<PickedScript> =>
   new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -102,7 +108,7 @@ const pickAndInstall = (
     let settled = false;
     let cancelTimer: number | null = null;
 
-    const finish = (result: PluginInstallResult & { cancelled?: boolean }): void => {
+    const finish = (result: PickedScript): void => {
       if (settled) return;
       settled = true;
       if (cancelTimer !== null) window.clearTimeout(cancelTimer);
@@ -129,10 +135,9 @@ const pickAndInstall = (
         return;
       }
       // 注册表未初始化就落盘会覆盖掉已有清单，安装前先等初始化完成
-      void beforeInstall()
+      void beforePick()
         .then(() => readScriptText(file))
-        .then((text) => installFromSource(text))
-        .then((result) => finish(result))
+        .then((text) => finish({ ok: true, text }))
         .catch((error: unknown) => finish({ ok: false, error: messageOf(error) }));
     });
     input.addEventListener("cancel", () => finish({ ok: false, cancelled: true }));
@@ -140,6 +145,30 @@ const pickAndInstall = (
 
     input.click();
   });
+
+/**
+ * 选择本地脚本并直接安装
+ * @param beforeInstall - 安装前要等待的初始化任务
+ * @returns 安装结果
+ */
+const pickAndInstall = async (
+  beforeInstall: () => Promise<void>,
+): Promise<PluginInstallResult & { cancelled?: boolean }> => {
+  const picked = await pickScriptFile(beforeInstall);
+  if (!picked.ok) return picked;
+  return installFromSource(picked.text);
+};
+
+/**
+ * 选择本地脚本并只解析清单，等待界面确认
+ * @param beforePick - 解析前要等待的初始化任务
+ * @returns 清单摘要
+ */
+const pickForPreview = async (beforePick: () => Promise<void>): Promise<PluginPreviewResult> => {
+  const picked = await pickScriptFile(beforePick);
+  if (!picked.ok) return picked;
+  return previewPluginSource(picked.text);
+};
 
 /**
  * 按路径安装脚本
@@ -156,6 +185,24 @@ const installByPath = async (filePath: string): Promise<PluginInstallResult> => 
     const { text } = await storePlugin.readText({ path: filePath });
     if (!text.trim()) return { ok: false, error: "脚本文件为空" };
     return await installFromSource(text);
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+};
+
+/**
+ * 按路径读取脚本并解析安装预览
+ * @param filePath - 原生侧可读的文件路径
+ * @returns 清单摘要
+ */
+const previewByPath = async (filePath: string): Promise<PluginPreviewResult> => {
+  if (filePath.startsWith("content://")) {
+    return { ok: false, error: "WebView 无法读取 content:// 路径，请使用本地导入选择脚本" };
+  }
+  try {
+    const { text } = await storePlugin.readText({ path: filePath });
+    if (!text.trim()) return { ok: false, error: "脚本文件为空" };
+    return await previewPluginSource(text);
   } catch (error) {
     return { ok: false, error: messageOf(error) };
   }
@@ -206,6 +253,39 @@ export const createPluginsApi = (deps: PluginApiDeps): PluginsApi => {
     installFromUrl: async (url) => {
       await ensureReady();
       return installPluginFromUrl(url);
+    },
+
+    installFromMarket: async (id, version, sources) => {
+      await ensureReady();
+      return installPluginFromMarket(id, version, sources);
+    },
+
+    previewFromUrl: async (url) => {
+      await ensureReady();
+      return previewPluginFromUrl(url);
+    },
+
+    // 同 pickAndInstall：文件选择器必须在用户手势栈上同步打开
+    previewFromFile: () => pickForPreview(ensureReady),
+
+    previewFromPath: async (filePath) => {
+      await ensureReady();
+      return previewByPath(filePath);
+    },
+
+    previewFromMarket: async (id, version, sources) => {
+      await ensureReady();
+      return previewPluginFromMarket(id, version, sources);
+    },
+
+    confirmPreview: async (token) => {
+      await ensureReady();
+      return confirmPluginPreview(token);
+    },
+
+    discardPreview: (token) => {
+      discardPluginPreview(token);
+      return Promise.resolve();
     },
 
     uninstall: async (pluginId) => {

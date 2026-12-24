@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applySha256Sums,
   getContributors,
   getLatestRelease,
   getLatestReleaseDetail,
   parseLatestReleaseAtom,
+  parseSha256Sums,
 } from "./github";
 
 const REPO = "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz";
@@ -72,6 +74,7 @@ describe("getLatestReleaseDetail", () => {
               name: "SPlayer-Next-1.3.0-arm64-v8a.apk",
               browser_download_url: "https://github.com/a.apk",
               size: 123,
+              digest: `sha256:${"A".repeat(64)}`,
             },
             { name: "checksums.txt" },
           ],
@@ -84,7 +87,39 @@ describe("getLatestReleaseDetail", () => {
       notes: "## 中文",
       publishedAt: "2026-12-12T07:10:18Z",
       assets: [
-        { name: "SPlayer-Next-1.3.0-arm64-v8a.apk", url: "https://github.com/a.apk", size: 123 },
+        {
+          name: "SPlayer-Next-1.3.0-arm64-v8a.apk",
+          url: "https://github.com/a.apk",
+          size: 123,
+          digest: `sha256:${"a".repeat(64)}`,
+        },
+      ],
+    });
+  });
+
+  it("缺失或非法摘要与大小按空值保留，交给下载链补全或拒绝", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        reply(200, {
+          tag_name: "v1.3.0",
+          html_url: "u",
+          assets: [
+            {
+              name: "a.apk",
+              browser_download_url: "https://github.com/a.apk",
+              size: -1,
+              digest: "md5:abc",
+            },
+            { name: "b.apk", browser_download_url: "https://github.com/b.apk", size: 1.5 },
+          ],
+        }),
+      ),
+    );
+    await expect(getLatestReleaseDetail(REPO)).resolves.toMatchObject({
+      assets: [
+        { name: "a.apk", size: 0, digest: "" },
+        { name: "b.apk", size: 0, digest: "" },
       ],
     });
   });
@@ -150,6 +185,7 @@ describe("parseLatestReleaseAtom", () => {
         name: `SPlayer-Next-1.3.0-${abi}.apk`,
         url: `${REPO}/releases/download/v1.3.0/SPlayer-Next-1.3.0-${abi}.apk`,
         size: 0,
+        digest: "",
       })),
     });
   });
@@ -161,6 +197,42 @@ describe("parseLatestReleaseAtom", () => {
 
   it("没有有效条目返回 null", () => {
     expect(parseLatestReleaseAtom("<feed></feed>", REPO)).toBeNull();
+  });
+});
+
+describe("parseSha256Sums 与 applySha256Sums", () => {
+  const hashA = "A".repeat(64);
+  const hashB = "b".repeat(64);
+
+  it("解析标准 sha256sum 输出并忽略注释与非法行", () => {
+    const text = [
+      "# comment",
+      `${hashA}  SPlayer-Next-1.3.0-arm64-v8a.apk`,
+      `${hashB} *./dir/SPlayer-Next-1.3.0-universal.apk`,
+      "bad-hash  ignored.apk",
+      "",
+    ].join("\n");
+
+    expect(parseSha256Sums(text)).toEqual({
+      "SPlayer-Next-1.3.0-arm64-v8a.apk": `sha256:${hashA.toLowerCase()}`,
+      "SPlayer-Next-1.3.0-universal.apk": `sha256:${hashB}`,
+    });
+  });
+
+  it("只补全缺失或非法摘要的附件，不覆盖已有有效摘要", () => {
+    const existing = `sha256:${"c".repeat(64)}`;
+    const result = applySha256Sums(
+      [
+        { name: "a.apk", url: "https://github.com/a.apk", size: 0, digest: "" },
+        { name: "b.apk", url: "https://github.com/b.apk", size: 10, digest: existing },
+      ],
+      {
+        "a.apk": `sha256:${hashA.toLowerCase()}`,
+        "b.apk": `sha256:${hashB}`,
+      },
+    );
+    expect(result[0].digest).toBe(`sha256:${hashA.toLowerCase()}`);
+    expect(result[1].digest).toBe(existing);
   });
 });
 

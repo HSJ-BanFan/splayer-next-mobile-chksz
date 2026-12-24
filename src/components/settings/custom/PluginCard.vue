@@ -54,9 +54,16 @@ const settings = computed(() =>
   props.info.status.state === "ready" ? (props.info.status.settings ?? []) : [],
 );
 
+/** 市场插件走官方索引核验，内置或手动插件需要脚本声明 @updateUrl */
+const canCheckUpdate = computed(() =>
+  isBuiltin.value
+    ? Boolean(props.info.manifest.updateUrl)
+    : props.info.manifest.installSource !== "manual" || Boolean(props.info.manifest.updateUrl),
+);
+
 const menuItems = computed<DropdownMenuItem[]>(() => {
   const items: DropdownMenuItem[] = [];
-  if (props.info.manifest.updateUrl) {
+  if (canCheckUpdate.value) {
     items.push({
       key: "check",
       label: t("settings.plugins.checkUpdate"),

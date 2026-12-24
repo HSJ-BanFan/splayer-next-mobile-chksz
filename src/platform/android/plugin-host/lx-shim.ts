@@ -9,6 +9,7 @@
  */
 
 import type {
+  MusicCommentReq,
   MusicUrlReq,
   MusicUrlRes,
   PluginAction,
@@ -859,6 +860,39 @@ export const buildLxShim = (deps: LxShimDeps): LxShim => {
       total: total ?? (request.page ?? 1) * limit - limit + list.length,
       hasMore: total === undefined ? entries.length >= limit : (request.page ?? 1) * limit < total,
     };
+  });
+
+  // 评论与取址共用 request 分发器；返回值由宿主按有界结构规整，不在脚本侧信任其形状
+  deps.handlers.set("musicComment", async (params: unknown): Promise<unknown> => {
+    if (!requestHandler) {
+      throw lxError(PluginErrorCodes.NOT_READY, "lx plugin has not registered the request handler");
+    }
+    const request = (params ?? {}) as MusicCommentReq;
+    const source = request.source ?? "";
+    const raw = await Promise.resolve(
+      requestHandler({
+        source,
+        action: "musicComment",
+        info: {
+          type: request.type,
+          page: request.page,
+          limit: request.limit,
+          musicInfo: normalizeLxMusicInfo(
+            request.musicInfo as unknown as MusicUrlReq["musicInfo"],
+            source,
+            "320k",
+            lookupCandidate(source, request.musicInfo),
+          ),
+        },
+      }),
+    );
+    if (raw === undefined || raw === null) {
+      throw lxError(
+        PluginErrorCodes.HANDLER_ERROR,
+        "lx plugin returned invalid musicComment result",
+      );
+    }
+    return raw;
   });
 
   return {

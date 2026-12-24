@@ -7,6 +7,8 @@
 
 import type { PluginQuality } from "@shared/types/plugin";
 import { isQualityLevel } from "@/utils/quality";
+import { safeErrorSummary } from "../safeLog";
+import { normalizePluginMediaUrl } from "../urlPolicy";
 import { recallCandidate } from "./search";
 import { PLUGIN_SOURCE_KEYS, type PluginPlatform } from "./types";
 
@@ -118,18 +120,24 @@ export const resolvePluginMusicUrl = async (
             quality,
             musicInfo,
           });
-          if (result?.url) return result.url;
+          if (result?.url) {
+            const safeUrl = normalizePluginMediaUrl(result.url);
+            if (safeUrl) return safeUrl;
+            console.warn(
+              `[plugin-platform] 插件 ${pluginId}/${source} 返回了不安全的播放地址（${quality}）`,
+            );
+          }
         } catch (error) {
           console.warn(
             `[plugin-platform] 插件 ${pluginId}/${source} 取址失败（${quality}）`,
-            error,
+            safeErrorSummary(error),
           );
         }
       }
     }
     return null;
   } catch (error) {
-    console.warn("[plugin-platform] 插件取址失败", error);
+    console.warn("[plugin-platform] 插件取址失败", safeErrorSummary(error));
     return null;
   }
 };

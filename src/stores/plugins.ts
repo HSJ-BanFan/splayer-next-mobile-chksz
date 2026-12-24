@@ -4,8 +4,10 @@ import type {
   PluginGrant,
   PluginInstallResult,
   PluginMarketSourceError,
+  PluginPreviewResult,
   SourceCapability,
 } from "@shared/types/plugin";
+import { requestInstallConfirmation } from "@/platform/android/plugin-host/install-preview";
 import { useSettingsStore } from "./settings";
 
 /** 插件管理 Pinia store */
@@ -86,11 +88,37 @@ export const usePluginsStore = defineStore("plugins", () => {
   };
 
   /**
+   * 走清单预览并由全局弹窗确认安装，避免任何入口绕过确认直接落盘
+   * @param previewTask - 获取清单摘要的任务
+   * @returns 最终安装或取消结果
+   */
+  const previewAndInstall = async (
+    previewTask: () => Promise<PluginPreviewResult>,
+  ): Promise<PluginInstallResult & { cancelled?: boolean }> => {
+    const preview = await previewTask();
+    if (!preview.ok || !preview.preview) {
+      return {
+        ok: false,
+        cancelled: preview.cancelled,
+        error: preview.error,
+      };
+    }
+    const res = await requestInstallConfirmation(preview.preview);
+    // 装好但脚本没跑起来也要刷新列表，卡片会带出失败原因
+    if (res.ok || res.id) await load();
+    return res;
+  };
+
+  /**
    * 通过原生文件选择框导入插件
    * @returns 安装结果，脚本首次加载失败时带 warning
    */
   const pickAndInstall = async (): Promise<PluginInstallResult & { cancelled?: boolean }> => {
-    const res = await window.api.plugins.pickAndInstall();
+    const api = window.api.plugins;
+    if (api.previewFromFile && api.confirmPreview) {
+      return previewAndInstall(() => api.previewFromFile!());
+    }
+    const res = await api.pickAndInstall();
     // 装好但脚本没跑起来也要刷新列表，卡片会带出失败原因
     if (res.ok || res.id) await load();
     return res;
@@ -101,8 +129,14 @@ export const usePluginsStore = defineStore("plugins", () => {
    * @param url - 脚本地址
    * @returns 安装结果
    */
-  const installFromUrl = async (url: string): Promise<PluginInstallResult> => {
-    const res = await window.api.plugins.installFromUrl(url);
+  const installFromUrl = async (
+    url: string,
+  ): Promise<PluginInstallResult & { cancelled?: boolean }> => {
+    const api = window.api.plugins;
+    if (api.previewFromUrl && api.confirmPreview) {
+      return previewAndInstall(() => api.previewFromUrl!(url));
+    }
+    const res = await api.installFromUrl(url);
     if (res.ok || res.id) await load();
     return res;
   };
@@ -125,12 +159,25 @@ export const usePluginsStore = defineStore("plugins", () => {
   };
 
   /**
-   * 从市场安装 / 更新
+   * 从市场安装 / 更新，经由宿主核验市场来源与脚本清单后再确认落盘
    * @param plugin - 市场条目
    * @returns 安装结果
    */
-  const installFromMarket = (plugin: MarketPlugin): Promise<PluginInstallResult> =>
-    installFromUrl(plugin.updateUrl);
+  const installFromMarket = async (
+    plugin: MarketPlugin,
+  ): Promise<PluginInstallResult & { cancelled?: boolean }> => {
+    const api = window.api.plugins;
+    const sources = useSettingsStore().marketSourceUrls;
+    if (api.previewFromMarket && api.confirmPreview) {
+      return previewAndInstall(() => api.previewFromMarket!(plugin.id, plugin.version, sources));
+    }
+    if (api.installFromMarket) {
+      const res = await api.installFromMarket(plugin.id, plugin.version, sources);
+      if (res.ok || res.id) await load();
+      return res;
+    }
+    return installFromUrl(plugin.updateUrl);
+  };
 
   const uninstall = async (id: string): Promise<{ ok: boolean; error?: string }> => {
     const res = await window.api.plugins.uninstall(id);

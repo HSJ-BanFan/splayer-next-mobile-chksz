@@ -18,6 +18,9 @@ import { callOn, type PluginRuntime } from "./runtime";
 /** 单个候选序列化后的体积上限 */
 const MAX_CANDIDATE_BYTES = 8192;
 
+/** 单次搜索最多检查的原始候选条数 */
+const MAX_CANDIDATE_SCAN = 500;
+
 /** 脚本返回的原始候选 */
 interface RawCandidate {
   id?: unknown;
@@ -122,7 +125,14 @@ export const searchPluginSource = async (
 
   const items: Track[] = [];
   const seen = new Set<string>();
-  for (const entry of result.list) {
+  const scanLength = Math.min(result.list.length, MAX_CANDIDATE_SCAN);
+  let capped = result.list.length > scanLength;
+  for (let index = 0; index < scanLength; index += 1) {
+    if (items.length >= limit) {
+      capped = true;
+      break;
+    }
+    const entry = result.list[index];
     if (!entry || typeof entry !== "object") continue;
     if (JSON.stringify(entry).length > MAX_CANDIDATE_BYTES) continue;
     const candidate = parseCandidate(entry as RawCandidate);
@@ -134,13 +144,13 @@ export const searchPluginSource = async (
   }
 
   const reportedTotal = Number.isFinite(Number(result.total)) ? Number(result.total) : undefined;
-  const total = reportedTotal ?? (page - 1) * limit + items.length;
-  const hasMore =
+  const total = Math.max(items.length, reportedTotal ?? (page - 1) * limit + items.length);
+  const reportedHasMore =
     typeof result.hasMore === "boolean"
       ? result.hasMore
       : reportedTotal !== undefined
         ? page * limit < total
         : result.list.length >= limit;
 
-  return { items, total, hasMore };
+  return { items, total, hasMore: reportedHasMore || capped };
 };

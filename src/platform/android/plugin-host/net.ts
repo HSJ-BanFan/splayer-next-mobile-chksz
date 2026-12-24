@@ -1,8 +1,8 @@
 /**
  * 插件网络访问
  *
- * 全部经原生 `httpPlugin` 走 OkHttp，天然绕过 WebView 的 CORS 限制，并复用共享 cookie 罐，
- * 语义对齐 `electron/main/plugins/net.ts`
+ * 全部经原生 `httpPlugin` 走 OkHttp，天然绕过 WebView 的 CORS 限制；
+ * 插件链路一律不携带宿主账号 cookie，响应头也会剥离 Set-Cookie，语义对齐 `electron/main/plugins/net.ts`
  */
 
 import {
@@ -31,6 +31,19 @@ const MAX_BINARY_BYTES = 8 * 1024 * 1024;
 
 /** 带 Range 的探测请求只需少量字节，防止服务端忽略 Range 时把整首音频拉进内存 */
 const RANGE_PROBE_MAX_BYTES = 4096;
+
+/** 不得回传给插件的响应头，防止借市场索引或普通请求读取宿主账号会话 */
+const CREDENTIAL_RESPONSE_HEADERS = new Set(["set-cookie", "set-cookie2"]);
+
+/**
+ * 剥离响应头中的凭据下发字段
+ * @param headers - 原生桥返回的响应头
+ * @returns 不含 Set-Cookie 的新对象
+ */
+const sanitizeResponseHeaders = (headers: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(headers).filter(([key]) => !CREDENTIAL_RESPONSE_HEADERS.has(key.toLowerCase())),
+  );
 
 /**
  * 解码原生返回的 base64 字节
@@ -89,7 +102,7 @@ const assertRequestUrl = (raw: string): URL => {
 };
 
 /**
- * 拉取插件脚本文本
+ * 拉取插件脚本文本，不携带宿主 cookie
  * @param url - 脚本地址
  * @returns 脚本原文
  */
@@ -101,7 +114,7 @@ export const fetchScript = async (url: string): Promise<string> => {
       url: target.toString(),
       method: "GET",
       timeoutMs: INSTALL_URL_TIMEOUT,
-      useCookies: true,
+      useCookies: false,
     });
   } catch (error) {
     throw pluginError(
@@ -179,7 +192,7 @@ export const hostRequest = async (
       headers: options.headers,
       body,
       timeoutMs,
-      useCookies: true,
+      useCookies: false,
       ...(binary
         ? {
             responseBodyEncoding: "base64" as const,
@@ -198,7 +211,7 @@ export const hostRequest = async (
 
   const result: HostRequestResult = {
     status: response.status,
-    headers: response.headers,
+    headers: sanitizeResponseHeaders(response.headers),
     body: response.body,
   };
   if (options.responseType === "json") {

@@ -2,7 +2,7 @@
  * GitHub 仓库相关接口
  */
 
-import { buildMirrorUrls } from "@/utils/update-mirror";
+import { buildMirrorUrls, isHttpsUrl } from "@/utils/update-mirror";
 import { compareVersion } from "@/utils/version";
 
 /** 贡献者信息 */
@@ -45,6 +45,8 @@ export interface ReleaseAsset {
   url: string;
   /** 字节大小，未知为 0 */
   size: number;
+  /** SHA-256 完整性摘要，格式 sha256:<64位十六进制>，缺失或非法为空串 */
+  digest: string;
 }
 
 /** 最新发布的完整信息，用于应用内更新弹窗 */
@@ -68,7 +70,12 @@ interface ReleasePayload {
   /** 发布时间 */
   published_at?: string;
   /** 附件列表，安装包从这里取 */
-  assets?: { name?: string; browser_download_url?: string; size?: number }[];
+  assets?: {
+    name?: string;
+    browser_download_url?: string;
+    size?: number;
+    digest?: string;
+  }[];
 }
 
 /** 发布脚本固定产出的安装包 ABI 列表 */
@@ -117,10 +124,56 @@ const safeDecode = (value: string): string => {
 };
 
 /**
+ * 规范化发布附件摘要
+ * @param raw - GitHub 返回的摘要字段
+ * @returns sha256: 前缀加小写十六进制，格式不符时为空串
+ */
+export const normalizeDigest = (raw: string | undefined): string => {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(raw ?? "");
+  return match ? `sha256:${match[1].toLowerCase()}` : "";
+};
+
+/**
+ * 解析发布页附带的 SHA256SUMS.txt（标准 GNU sha256sum 格式）
+ * @param text - SHA256SUMS.txt 原文
+ * @returns 文件名到 `sha256:<64位小写十六进制>` 的映射
+ */
+export const parseSha256Sums = (text: string): Record<string, string> => {
+  const sums: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const match = /^([0-9a-f]{64})[ \t]+\*?(.+)$/i.exec(trimmed);
+    if (!match) continue;
+    const fileName = match[2].trim().split(/[\\/]/).pop();
+    if (!fileName) continue;
+    sums[fileName] = `sha256:${match[1].toLowerCase()}`;
+  }
+  return sums;
+};
+
+/**
+ * 用 SHA256SUMS.txt 的校验和补全缺失摘要的附件
+ * @param assets - 原始附件列表
+ * @param sums - 文件名到标准摘要的映射
+ * @returns 补全后的附件列表
+ */
+export const applySha256Sums = (
+  assets: ReleaseAsset[],
+  sums: Record<string, string>,
+): ReleaseAsset[] =>
+  assets.map((asset) => {
+    if (normalizeDigest(asset.digest)) return asset;
+    const fromSums = normalizeDigest(sums[asset.name]);
+    return fromSums ? { ...asset, digest: fromSums } : asset;
+  });
+
+/**
  * 按发布脚本的命名约定合成安装包附件列表
  *
  * Atom 源不提供附件列表，安装包地址与文件名由 tag 与版本号确定；
- * size 未知按 0 处理，原生下载阶段会用响应头里的 Content-Length 补齐进度。
+ * size 未知按 0 处理，原生下载阶段会用响应头里的 Content-Length 补齐进度，
+ * 完整性摘要在下载前从同版本的 SHA256SUMS.txt 拉取。
  * @param repoUrl - 仓库地址
  * @param tag - 发布标签，如 v1.3.0
  * @param version - 去掉 v 前缀的版本号
@@ -130,7 +183,7 @@ const atomReleaseAssets = (repoUrl: string, tag: string, version: string): Relea
   const base = `${repoUrl.replace(/\/+$/, "")}/releases/download/${encodeURIComponent(tag)}`;
   return RELEASE_ABIS.map((abi) => {
     const name = `SPlayer-Next-${version}-${abi}.apk`;
-    return { name, url: `${base}/${name}`, size: 0 };
+    return { name, url: `${base}/${name}`, size: 0, digest: "" };
   });
 };
 
@@ -179,7 +232,17 @@ export const parseLatestReleaseAtom = (
 const toAssets = (payload: ReleasePayload): ReleaseAsset[] =>
   (payload.assets ?? []).flatMap((asset) =>
     asset.name && asset.browser_download_url
-      ? [{ name: asset.name, url: asset.browser_download_url, size: asset.size ?? 0 }]
+      ? [
+          {
+            name: asset.name,
+            url: asset.browser_download_url,
+            size:
+              typeof asset.size === "number" && Number.isSafeInteger(asset.size) && asset.size > 0
+                ? asset.size
+                : 0,
+            digest: normalizeDigest(asset.digest),
+          },
+        ]
       : [],
   );
 
@@ -189,6 +252,7 @@ const toAssets = (payload: ReleasePayload): ReleaseAsset[] =>
  * @returns 解析后的响应体，网络失败或响应非 2xx 时为 null
  */
 const requestRelease = async <T>(url: string): Promise<T | null> => {
+  if (!isHttpsUrl(url)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
   try {

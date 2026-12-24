@@ -47,6 +47,7 @@ const handleImportFromUrl = async (): Promise<void> => {
   urlSubmitting.value = true;
   try {
     const res = await pluginsStore.installFromUrl(url);
+    if (res.cancelled) return;
     if (res.ok) {
       if (res.warning) toast.warning(t("settings.plugins.installWarning", { reason: res.warning }));
       else toast.success(t("settings.plugins.importSuccess"));

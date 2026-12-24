@@ -11,7 +11,8 @@ import {
   consumePendingPluginScript as takePendingScript,
   onScriptImportRequested,
 } from "../plugins/system";
-import { installFromSource, listPlugins } from "./registry";
+import { requestInstallConfirmation } from "./install-preview";
+import { listPlugins, previewPluginSource } from "./registry";
 
 /** 串行消费队列，冷启动、原生事件、回到前台可能先后触发 */
 let queue: Promise<void> = Promise.resolve();
@@ -31,11 +32,17 @@ const consumePending = async (): Promise<void> => {
     return;
   }
   await window.api.plugins.list();
-  const result = await installFromSource(pending.text);
-  if (!result.ok) {
+  const preview = await previewPluginSource(pending.text);
+  if (!preview.ok || !preview.preview) {
+    toast.error(preview.error ?? i18n.global.t("settings.plugins.importFailed"));
+    return;
+  }
+  const result = await requestInstallConfirmation(preview.preview);
+  if (!result.ok && !result.cancelled) {
     toast.error(result.error ?? i18n.global.t("settings.plugins.importFailed"));
     return;
   }
+  if (result.cancelled) return;
   if (result.warning) {
     toast.warning(i18n.global.t("settings.plugins.installWarning", { reason: result.warning }));
     return;

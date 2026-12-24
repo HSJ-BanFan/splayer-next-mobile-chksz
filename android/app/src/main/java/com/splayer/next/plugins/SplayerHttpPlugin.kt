@@ -42,7 +42,7 @@ private const val COOKIE_LOG_TAG = "SplayerCookie"
  * OkHttp 的 `Cookie` 不保留 hostOnly 信息，因此单独记录，
  * 以便重启后仍能区分 `Set-Cookie` 带域和不带域两种情况
  */
-private data class StoredCookie(
+internal data class StoredCookie(
     /** Cookie 名 */
     val name: String,
     /** Cookie 值 */
@@ -144,22 +144,42 @@ private class PersistentCookieJar(private val prefs: SharedPreferences) : Cookie
     companion object {
         /** 偏好存储中的 Cookie 列表键 */
         private const val KEY_COOKIES = "cookies"
+
+        /** 旧平台基础域到当前基础域的迁移映射 */
+        private val LEGACY_DOMAIN_MAPPINGS = mapOf("163.com" to "music.163.com")
     }
 
-    /** 读取全部持久化 Cookie */
+    /**
+     * 读取全部持久化 Cookie，并把旧平台基础域的条目迁移到当前域
+     * @returns 可用的 Cookie 列表
+     */
     private fun loadAll(): MutableList<StoredCookie> {
         val raw = prefs.getString(KEY_COOKIES, null) ?: return mutableListOf()
+        val legacyPlaintext = !CookieVaultCipher.isEncrypted(raw)
+        val plain = if (legacyPlaintext) {
+            raw
+        } else {
+            try {
+                CookieVaultCipher.decrypt(raw)
+            } catch (error: Exception) {
+                Log.w(COOKIE_LOG_TAG, "Cookie 密文无法解密，已跳过加载：${error.javaClass.simpleName}")
+                return mutableListOf()
+            }
+        }
         val array = try {
-            JSONArray(raw)
+            JSONArray(plain)
         } catch (error: Exception) {
             return mutableListOf()
         }
         val cookies = mutableListOf<StoredCookie>()
         for (index in 0 until array.length()) {
             val json = array.optJSONObject(index) ?: continue
-            StoredCookie.fromJson(json)?.let { cookies.add(it) }
+            StoredCookie.fromJson(json)?.copy(secure = true, httpOnly = true)?.let { cookies.add(it) }
         }
-        return cookies
+        val migration = CookieScopeMigration.migrate(cookies, LEGACY_DOMAIN_MAPPINGS)
+        // 历史明文数据首次读取后立即迁移为加密存储，旧平台域 cookie 收窄到当前基础域后写回
+        if (legacyPlaintext || migration.changed) saveAll(migration.cookies)
+        return migration.cookies.toMutableList()
     }
 
     /** 写回全部 Cookie，同时清理已过期条目 */
@@ -170,7 +190,13 @@ private class PersistentCookieJar(private val prefs: SharedPreferences) : Cookie
             if (cookie.expiresAt <= now) continue
             array.put(cookie.toJson())
         }
-        prefs.edit().putString(KEY_COOKIES, array.toString()).apply()
+        val encrypted = try {
+            CookieVaultCipher.encrypt(array.toString())
+        } catch (error: Exception) {
+            Log.w(COOKIE_LOG_TAG, "Cookie 加密失败，已跳过本次持久化：${error.javaClass.simpleName}")
+            return
+        }
+        prefs.edit().putString(KEY_COOKIES, encrypted).apply()
     }
 
     /**
@@ -179,10 +205,14 @@ private class PersistentCookieJar(private val prefs: SharedPreferences) : Cookie
      * @param cookies - 服务端下发的 Cookie
      */
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!url.isHttps) {
+            Log.w(COOKIE_LOG_TAG, "忽略明文响应下发的 Cookie：${url.host}")
+            return
+        }
         synchronized(this) {
             val stored = loadAll().toMutableList()
             for (cookie in cookies) {
-                val replacement = StoredCookie.fromCookie(cookie)
+                val replacement = StoredCookie.fromCookie(cookie).copy(secure = true, httpOnly = true)
                 stored.removeAll { existing ->
                     existing.name == replacement.name &&
                         existing.domain == replacement.domain &&
@@ -336,49 +366,52 @@ class SplayerHttpPlugin : Plugin() {
             call.reject("缺少 url 参数")
             return
         }
-        val method = (call.getString("method") ?: "GET").uppercase()
-        val requestBuilder = Request.Builder().url(url)
+        val request: Request
+        val saveTarget: File?
+        val timeoutMs: Long
+        val useCookies: Boolean
+        val responseBodyEncoding: String
+        val maxBodyBytes: Long
+        try {
+            val method = (call.getString("method") ?: "GET").uppercase()
+            val requestBuilder = Request.Builder().url(url)
 
-        val headerObject = call.getObject("headers")
-        headerObject?.let { headers ->
-            val keys = headers.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val value = headers.optString(key, "")
-                if (value.isNotEmpty()) requestBuilder.header(key, value)
+            val headerObject = call.getObject("headers")
+            headerObject?.let { headers ->
+                val keys = headers.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = headers.optString(key, "")
+                    if (value.isNotEmpty()) requestBuilder.header(key, value)
+                }
             }
-        }
 
-        val bodyText = call.getString("body")
-        val mediaType = (headerValue(headerObject, "Content-Type") ?: DEFAULT_MEDIA_TYPE)
-            .toMediaTypeOrNull()
-        val requestBody = when (method) {
-            "GET", "HEAD" -> null
-            else -> (bodyText ?: "").toRequestBody(mediaType)
-        }
-        val request = try {
-            requestBuilder.method(method, requestBody).build()
+            val bodyText = call.getString("body")
+            val mediaType = (headerValue(headerObject, "Content-Type") ?: DEFAULT_MEDIA_TYPE)
+                .toMediaTypeOrNull()
+            val requestBody = when (method) {
+                "GET", "HEAD" -> null
+                else -> (bodyText ?: "").toRequestBody(mediaType)
+            }
+            request = requestBuilder.method(method, requestBody).build()
+            saveTarget = resolveSaveTarget(call.getObject("saveTo"))
+            timeoutMs = call.getLong("timeoutMs") ?: DEFAULT_TIMEOUT_MS
+            require(timeoutMs in 0..Int.MAX_VALUE.toLong()) { "timeoutMs 超出允许范围" }
+            useCookies = call.getBoolean("useCookies") ?: true
+            responseBodyEncoding = call.getString("responseBodyEncoding") ?: "text"
+            val requestedMaxBytes = call.getLong("maxBodyBytes") ?: MAX_INLINE_BYTES
+            maxBodyBytes = requestedMaxBytes.coerceIn(1L, MAX_INLINE_BYTES)
         } catch (error: IllegalArgumentException) {
             call.reject("非法的请求参数：${error.message}")
             return
         }
 
-        val saveTarget = try {
-            resolveSaveTarget(call.getObject("saveTo"))
-        } catch (error: IllegalArgumentException) {
-            call.reject(error.message ?: "保存路径非法")
-            return
-        }
-
-        val timeoutMs = call.getLong("timeoutMs") ?: DEFAULT_TIMEOUT_MS
-        val useCookies = call.getBoolean("useCookies") ?: true
-        val responseBodyEncoding = call.getString("responseBodyEncoding") ?: "text"
-        val requestedMaxBytes = call.getLong("maxBodyBytes") ?: MAX_INLINE_BYTES
-        val maxBodyBytes = requestedMaxBytes.coerceIn(1L, MAX_INLINE_BYTES)
+        val initialUrl = request.url
         val executor = if (useCookies) client else anonymousClient
 
         executor
             .newBuilder()
+            .addNetworkInterceptor(HttpTransferPolicy.interceptor(initialUrl))
             .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .build()
             .newCall(request)
@@ -414,19 +447,30 @@ class SplayerHttpPlugin : Plugin() {
                                 )
                                 Base64.encodeToString(bytes, Base64.NO_WRAP)
                             } else {
-                                val bytes = readBytesLimited(
-                                    result.body?.byteStream(),
-                                    MAX_INLINE_BYTES + 1L,
-                                )
-                                decodeText(bytes)
+                                val stream = result.body?.byteStream()
+                                if (stream == null) {
+                                    ""
+                                } else {
+                                    stream.use {
+                                        BoundedRead.readBounded(it, MAX_INLINE_BYTES)
+                                            .toString(Charsets.UTF_8)
+                                    }
+                                }
                             }
                             payload.put("body", responseBody)
                             payload.put("savedPath", savedPath ?: JSONObject.NULL)
                             payload.put("savedBytes", savedFile?.bytes ?: 0L)
                             payload.put("finalUrl", result.request.url.toString())
                             call.resolve(payload)
+                        } catch (error: BoundedRead.LimitExceededException) {
+                            call.reject(
+                                "响应体超过 ${error.limit} 字节的内联上限，请改用 saveTo 落盘",
+                                error,
+                            )
                         } catch (error: IOException) {
                             call.reject(error.message ?: "写入文件失败", error)
+                        } catch (error: RuntimeException) {
+                            call.reject("处理响应失败：${error.message}")
                         }
                     }
                 }
@@ -470,22 +514,12 @@ class SplayerHttpPlugin : Plugin() {
             call.reject("url 不合法：$url")
             return
         }
-        val cookies =
-            cookie.split(";")
-                .mapNotNull { it.trim().takeIf { pair -> pair.isNotEmpty() } }
-                .mapNotNull { pair ->
-                    val separator = pair.indexOf('=')
-                    if (separator <= 0) return@mapNotNull null
-                    val name = pair.substring(0, separator).trim()
-                    val value = pair.substring(separator + 1).trim()
-                    if (name.isEmpty() || value.isEmpty()) return@mapNotNull null
-                    Cookie.Builder()
-                        .name(name)
-                        .value(value)
-                        .domain(httpUrl.host)
-                        .path("/")
-                        .build()
-                }
+        val cookies = try {
+            NativeCookiePolicy.parseScopedCookies(httpUrl, cookie)
+        } catch (error: IllegalArgumentException) {
+            call.reject(error.message ?: "非法的 Cookie", error)
+            return
+        }
         try {
             cookieJar.saveFromResponse(httpUrl, cookies)
             call.resolve()
@@ -538,22 +572,7 @@ class SplayerHttpPlugin : Plugin() {
      * @param cookie - 分号分隔的键值串
      */
     private fun setCookiesFromHeader(httpUrl: HttpUrl, cookie: String) {
-        val cookies =
-            cookie.split(";")
-                .mapNotNull { it.trim().takeIf { pair -> pair.isNotEmpty() } }
-                .mapNotNull { pair ->
-                    val separator = pair.indexOf('=')
-                    if (separator <= 0) return@mapNotNull null
-                    val name = pair.substring(0, separator).trim()
-                    val value = pair.substring(separator + 1).trim()
-                    if (name.isEmpty() || value.isEmpty()) return@mapNotNull null
-                    Cookie.Builder()
-                        .name(name)
-                        .value(value)
-                        .domain(httpUrl.host)
-                        .path("/")
-                        .build()
-                }
+        val cookies = NativeCookiePolicy.parseScopedCookies(httpUrl, cookie)
         cookieJar.saveFromResponse(httpUrl, cookies)
     }
 
@@ -576,9 +595,8 @@ class SplayerHttpPlugin : Plugin() {
         } else {
             File(cacheRoot, withSuffix(filename, suffix))
         }
-        val canonical = target.canonicalFile
-        val rootPath = cacheRoot.canonicalPath
-        if (!canonical.path.startsWith(rootPath + File.separator)) {
+        val canonical = AppFilePolicy.resolveInside(target.absolutePath, listOf(cacheRoot))
+        if (canonical == null || canonical == cacheRoot.canonicalFile) {
             throw IllegalArgumentException("saveTo 目标必须位于缓存目录内")
         }
         return canonical
@@ -610,18 +628,6 @@ class SplayerHttpPlugin : Plugin() {
         }
         val bytes = target.outputStream().use { sink -> stream.copyTo(sink, COPY_BUFFER_BYTES) }
         return SavedFile(target.absolutePath, bytes)
-    }
-
-    /**
-     * 按 UTF-8 解码响应文本
-     *
-     * 超过内联上限时返回空串，调用方应改用 `saveTo` 直接落盘
-     * @param bytes - 响应字节
-     * @returns 解码后的文本
-     */
-    private fun decodeText(bytes: ByteArray): String {
-        if (bytes.size > MAX_INLINE_BYTES) return ""
-        return bytes.toString(Charsets.UTF_8)
     }
 
     /**

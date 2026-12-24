@@ -15,6 +15,7 @@ import type {
   MusicUrlRes,
   PluginGrant,
   PluginInfo,
+  PluginInstallPreview,
   PluginInstallResult,
   PluginInvokeMenuArgs,
   PluginInvokeMenuResult,
@@ -22,6 +23,7 @@ import type {
   PluginManifest,
   PluginMarketResult,
   PluginPermissions,
+  PluginPreviewResult,
   PluginResolveUrlArgs,
   PluginSearchArgs,
   PluginSearchResult,
@@ -35,6 +37,7 @@ import { storePlugin } from "../plugins/store";
 import { errorCodeOf, pluginError, toErrorPayload } from "./errors";
 import { dispatchHostCall, type PluginHostDeps } from "./dispatch";
 import { isNewerVersion, loadScript, type LoadedScript } from "./manifest";
+import { findMarketEntry, readMarketScript } from "./market";
 import { matchPluginCover, matchPluginLyric } from "./metadata";
 import builtinChkszSource from "../builtin-plugins/chksz.splayer-source.js?raw";
 import { fetchMarket, fetchScript } from "./net";
@@ -96,11 +99,35 @@ let hostDeps: PluginHostDeps | null = null;
 /** 是否已完成初始化 */
 let initialized = false;
 
-/** 沙箱重启次数 */
-let restartAttempts = 0;
+/** 最近一次拉取市场时使用的索引列表，供市场来源更新校验复用 */
+let activeMarketSources: string[] = defaultMarketSources().map((item) => item.url);
 
-/** 沙箱重启定时器 */
-let restartTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * 解析本次市场校验使用的索引地址
+ * @param sources - 调用方显式传入的索引地址
+ * @returns 生效的索引地址列表
+ */
+const resolveMarketUrls = (sources?: string[]): string[] =>
+  sources?.length ? sources : activeMarketSources;
+
+/** 各插件独立统计的沙箱重启次数 */
+const restartAttempts = new Map<string, number>();
+
+/** 各插件独立的沙箱重启定时器 */
+const restartTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * 取消插件的崩溃重启调度并清空退避计数
+ * @param pluginId - 插件 id
+ */
+const clearRestart = (pluginId: string): void => {
+  const timer = restartTimers.get(pluginId);
+  if (timer) {
+    clearTimeout(timer);
+    restartTimers.delete(pluginId);
+  }
+  restartAttempts.delete(pluginId);
+};
 
 /**
  * 取插件数据根目录
@@ -510,7 +537,7 @@ const start = async (runtime: PluginRuntime): Promise<void> => {
     if (runtime.status.state !== "ready") setStatus(runtime, readyStatus(runtime));
   } catch (error) {
     if (runtime.sessionId !== session) return;
-    // 宿主整体崩溃由 onHostLost 统一重试
+    // 当前插件的崩溃由 onHostLost 单独退避重试，不把加载失败误判为脚本错误
     if (errorCodeOf(error) === PluginErrorCodes.WORKER_CRASHED) return;
     if (runtime.status.state === "error") return;
     setStatus(runtime, { state: "error", error: toErrorPayload(error) });
@@ -524,6 +551,7 @@ const start = async (runtime: PluginRuntime): Promise<void> => {
  * @param runtime - 插件运行时
  */
 const stop = async (runtime: PluginRuntime): Promise<void> => {
+  clearRestart(runtime.manifest.id);
   runtime.sessionId += 1;
   runtime.loading = false;
   unloadPlugin(runtime.manifest.id);
@@ -574,6 +602,7 @@ const loadInstalled = async (): Promise<void> => {
       ...script.manifest,
       id,
       origin,
+      installSource: manifest.installSource,
       updateUrl: script.manifest.updateUrl ?? manifest.updateUrl,
       installedAt: manifest.installedAt ?? script.manifest.installedAt,
       updatedAt: manifest.updatedAt,
@@ -644,39 +673,36 @@ const seedBuiltinPlugins = async (): Promise<void> => {
 };
 
 /**
- * 沙箱失联后的重启调度
+ * 单个插件沙箱失联后的独立重启调度
+ * @param pluginId - 失联的插件 id
  */
-const handleHostLost = (): void => {
-  if (restartTimer) return;
-  restartAttempts += 1;
+const handleHostLost = (pluginId: string): void => {
+  const runtime = runtimes.get(pluginId);
+  if (!runtime?.enabled || restartTimers.has(pluginId)) return;
+  const attempts = (restartAttempts.get(pluginId) ?? 0) + 1;
+  restartAttempts.set(pluginId, attempts);
+  runtime.loading = false;
 
-  if (restartAttempts > RESTART_MAX_ATTEMPTS) {
-    for (const runtime of runtimes.values()) {
-      if (!runtime.enabled) continue;
-      setStatus(runtime, {
-        state: "error",
-        error: {
-          code: PluginErrorCodes.WORKER_CRASHED,
-          message: "plugin host crashed too many times",
-        },
-      });
-    }
+  if (attempts > RESTART_MAX_ATTEMPTS) {
+    setStatus(runtime, {
+      state: "error",
+      error: {
+        code: PluginErrorCodes.WORKER_CRASHED,
+        message: `plugin "${pluginId}" worker crashed too many times`,
+      },
+    });
     return;
   }
 
-  for (const runtime of runtimes.values()) {
-    if (!runtime.enabled) continue;
-    runtime.loading = false;
-    setStatus(runtime, { state: "loading" });
-  }
+  setStatus(runtime, { state: "loading" });
 
-  const delay = [2_000, 8_000, 30_000][restartAttempts - 1] ?? 30_000;
-  restartTimer = setTimeout(() => {
-    restartTimer = null;
-    for (const runtime of runtimes.values()) {
-      if (runtime.enabled) void start(runtime);
-    }
+  const delay = [2_000, 8_000, 30_000][attempts - 1] ?? 30_000;
+  const timer = setTimeout(() => {
+    restartTimers.delete(pluginId);
+    const current = runtimes.get(pluginId);
+    if (current?.enabled) void start(current);
   }, delay);
+  restartTimers.set(pluginId, timer);
 };
 
 /**
@@ -685,7 +711,7 @@ const handleHostLost = (): void => {
 const registerCallbacks = (): void => {
   setPluginHostCallbacks({
     onReady: (pluginId, sources) => {
-      restartAttempts = 0;
+      clearRestart(pluginId);
       const runtime = runtimes.get(pluginId);
       if (!runtime) return;
       // 同 start()：ready 可能晚于脚本自己上报的音源
@@ -708,7 +734,7 @@ const registerCallbacks = (): void => {
       registerPluginLocales(pluginId, registration.locales);
       setStatus(runtime, readyStatus(runtime));
     },
-    onHostCall: (pluginId, callId, method, args) => {
+    onHostCall: (pluginId, callId, method, args, sessionId) => {
       if (!hostDeps) return;
       void dispatchHostCall(
         hostDeps,
@@ -723,6 +749,7 @@ const registerCallbacks = (): void => {
           // 否则 worker 内等待回包的 Promise 会永久挂起（例如加载期先请求版本接口的音源）
           return Boolean(runtime && runtime.enabled);
         },
+        sessionId,
       );
     },
     onLog: (pluginId, level, args) => {
@@ -732,6 +759,10 @@ const registerCallbacks = (): void => {
     onUpdateAvailable: (pluginId, info) => {
       const runtime = runtimes.get(pluginId);
       if (!runtime) return;
+      // 脚本自行上报的更新仅适用于内置插件或明确手动导入的插件，市场渠道不能被脚本劫持
+      if (runtime.manifest.origin !== "builtin" && runtime.manifest.installSource !== "manual") {
+        return;
+      }
       runtime.updateInfo = info;
       setStatus(runtime, runtime.status);
     },
@@ -740,7 +771,7 @@ const registerCallbacks = (): void => {
       if (!runtime) return;
       setStatus(runtime, { state: "error", error });
     },
-    onHostLost: () => handleHostLost(),
+    onHostLost: (pluginId) => handleHostLost(pluginId),
   });
 };
 
@@ -786,17 +817,20 @@ export const listPlugins = (): PluginInfo[] => {
  * 与桌面端一致：落盘解压后的明文源码，同 id 覆盖安装会先停掉旧实例再重新启用
  * @param raw - 脚本文本，可能带 `gz_` 前缀
  * @param originUrl - 脚本下载地址，脚本未声明 `@updateUrl` 时用它作为更新来源
+ * @param installSource - 宿主记录的实际安装渠道
  * @returns 安装结果，脚本首次加载失败时带 warning
  */
 export const installFromSource = async (
   raw: string,
   originUrl?: string,
+  installSource: "market" | "manual" = "manual",
 ): Promise<PluginInstallResult> => {
   try {
     const script = await loadScript(raw);
     const manifest = script.manifest;
     // 用户手动安装的插件标记为用户来源，同 id 时可覆盖内置版本并允许卸载 / 更新
     manifest.origin = "user";
+    manifest.installSource = installSource;
     // 音源脚本大多没写 @updateUrl，从链接安装时记住来源，后续才能检查更新
     if (originUrl && !manifest.updateUrl) manifest.updateUrl = originUrl;
     await ensureDirs();
@@ -840,10 +874,172 @@ export const installFromSource = async (
 export const installFromUrl = async (url: string): Promise<PluginInstallResult> => {
   try {
     const raw = await fetchScript(url);
-    return await installFromSource(raw, url);
+    return await installFromSource(raw, url, "manual");
   } catch (error) {
     return { ok: false, error: messageOf(error) };
   }
+};
+
+/**
+ * 按市场索引核对标识与版本后直接安装，不信任渲染端传入的脚本地址
+ * @param id - 市场插件标识
+ * @param version - 用户选定的版本
+ * @param sources - 可选的活跃市场索引地址列表
+ * @returns 安装结果
+ */
+export const installFromMarket = async (
+  id: string,
+  version: string,
+  sources?: string[],
+): Promise<PluginInstallResult> => {
+  try {
+    const entry = await findMarketEntry(id, resolveMarketUrls(sources));
+    if (!entry || entry.version !== version) {
+      return { ok: false, error: "Marketplace selection changed" };
+    }
+    const { raw, loaded } = await readMarketScript(entry);
+    const existing = runtimes.get(loaded.manifest.id);
+    if (existing && !isNewerVersion(version, existing.manifest.version)) {
+      return { ok: false, error: "Plugin is already up to date" };
+    }
+    return await installFromSource(raw, entry.updateUrl, "market");
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+};
+
+/** 等待用户确认的安装脚本有效期 */
+const PREVIEW_TTL = 5 * 60_000;
+
+/** 同时暂存的待确认安装数量上限 */
+const MAX_STAGED_PREVIEWS = 8;
+
+/** 待确认安装的暂存脚本 */
+interface StagedInstall {
+  raw: string;
+  originUrl?: string;
+  installSource: "market" | "manual";
+  expiresAt: number;
+}
+
+const stagedInstalls = new Map<string, StagedInstall>();
+let previewSequence = 0;
+
+/** 清理过期和超出数量上限的暂存脚本 */
+const pruneStaged = (): void => {
+  const now = Date.now();
+  for (const [token, staged] of stagedInstalls) {
+    if (staged.expiresAt <= now) stagedInstalls.delete(token);
+  }
+  while (stagedInstalls.size >= MAX_STAGED_PREVIEWS) {
+    const oldest = stagedInstalls.keys().next().value;
+    if (oldest === undefined) break;
+    stagedInstalls.delete(oldest);
+  }
+};
+
+/**
+ * 暂存脚本并生成安装确认摘要，不写入插件目录
+ * @param raw - 脚本文本或带 gz_ 前缀的压缩脚本
+ * @param originUrl - 脚本下载地址，用于继承更新来源
+ * @param installSource - 宿主记录的安装渠道
+ * @returns 清单摘要或解析错误
+ */
+export const previewPluginSource = async (
+  raw: string,
+  originUrl?: string,
+  installSource: "market" | "manual" = "manual",
+): Promise<PluginPreviewResult> => {
+  try {
+    const script = await loadScript(raw);
+    const manifest = script.manifest;
+    pruneStaged();
+    previewSequence += 1;
+    const token = `${Date.now().toString(36)}-${previewSequence.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    stagedInstalls.set(token, {
+      raw,
+      originUrl,
+      installSource,
+      expiresAt: Date.now() + PREVIEW_TTL,
+    });
+    const preview: PluginInstallPreview = {
+      token,
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+      description: manifest.description,
+      author: manifest.author,
+      homepage: manifest.homepage,
+      grant: [...manifest.grant],
+      installedVersion: runtimes.get(manifest.id)?.manifest.version,
+    };
+    return { ok: true, preview };
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+};
+
+/**
+ * 下载脚本并生成安装确认摘要，不安装
+ * @param url - 脚本地址
+ * @returns 清单摘要或下载解析错误
+ */
+export const previewPluginFromUrl = async (url: string): Promise<PluginPreviewResult> => {
+  try {
+    const raw = await fetchScript(url);
+    return await previewPluginSource(raw, url, "manual");
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+};
+
+/**
+ * 按市场索引核对标识与版本后暂存脚本并生成安装确认摘要
+ * @param id - 市场插件标识
+ * @param version - 用户选定的版本
+ * @param sources - 可选的活跃市场索引地址列表
+ * @returns 清单摘要或校验错误
+ */
+export const previewPluginFromMarket = async (
+  id: string,
+  version: string,
+  sources?: string[],
+): Promise<PluginPreviewResult> => {
+  try {
+    const entry = await findMarketEntry(id, resolveMarketUrls(sources));
+    if (!entry || entry.version !== version) {
+      return { ok: false, error: "Marketplace selection changed" };
+    }
+    const { raw, loaded } = await readMarketScript(entry);
+    const existing = runtimes.get(loaded.manifest.id);
+    if (existing && !isNewerVersion(version, existing.manifest.version)) {
+      return { ok: false, error: "Plugin is already up to date" };
+    }
+    return await previewPluginSource(raw, entry.updateUrl, "market");
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+};
+
+/**
+ * 使用用户确认过的令牌安装暂存脚本
+ * @param token - 预览令牌
+ * @returns 安装结果
+ */
+export const confirmPluginPreview = async (token: string): Promise<PluginInstallResult> => {
+  pruneStaged();
+  const staged = stagedInstalls.get(token);
+  stagedInstalls.delete(token);
+  if (!staged) return { ok: false, error: "plugin install confirmation expired" };
+  return installFromSource(staged.raw, staged.originUrl, staged.installSource);
+};
+
+/**
+ * 丢弃待确认的暂存脚本
+ * @param token - 预览令牌
+ */
+export const discardPluginPreview = (token: string): void => {
+  stagedInstalls.delete(token);
 };
 
 /**
@@ -892,6 +1088,7 @@ export const setPluginEnabled = async (pluginId: string, enabled: boolean): Prom
   await writePref(enabledKey(pluginId), enabled ? "1" : "0");
 
   if (enabled) {
+    clearRestart(pluginId);
     if (runtime.status.state !== "ready") await start(runtime);
   } else {
     await stop(runtime);
@@ -948,6 +1145,8 @@ export const setPluginSetting = async (
 
 /**
  * 检查插件更新
+ *
+ * 内置插件与手动导入插件沿用其声明的 `@updateUrl`，市场安装及未记录来源的旧安装仅从活跃市场索引核对
  * @param pluginId - 插件 id
  * @returns 更新检查结果
  */
@@ -957,16 +1156,39 @@ export const checkPluginUpdate = async (
   const runtime = runtimes.get(pluginId);
   if (!runtime) return { ok: false, hasUpdate: false };
 
-  const url = runtime.manifest.updateUrl;
-  if (!url) return { ok: false, hasUpdate: false, plugin: infoOf(runtime) };
+  const installed = runtime.manifest;
+  const usesDirectUpdateUrl =
+    installed.origin === "builtin" || installed.installSource === "manual";
 
   try {
-    const remote = await loadScript(await fetchScript(url));
-    const hasUpdate =
-      remote.manifest.id === pluginId &&
-      isNewerVersion(remote.manifest.version, runtime.manifest.version);
+    let remote: PluginManifest | undefined;
+    let url: string | undefined;
+    let digest: string | undefined;
 
-    if (!hasUpdate) {
+    if (usesDirectUpdateUrl) {
+      url = installed.updateUrl;
+      if (!url) return { ok: false, hasUpdate: false, plugin: infoOf(runtime) };
+      remote = (await loadScript(await fetchScript(url))).manifest;
+    } else {
+      const entry = await findMarketEntry(pluginId, resolveMarketUrls());
+      if (entry && isNewerVersion(entry.version, installed.version)) {
+        const candidate = await readMarketScript(entry);
+        remote = candidate.loaded.manifest;
+        url = entry.updateUrl;
+        digest = candidate.digest;
+      }
+    }
+
+    if (runtimes.get(pluginId) !== runtime || runtime.manifest !== installed) {
+      return { ok: false, hasUpdate: false };
+    }
+
+    runtime.marketDigest = digest;
+    const hasUpdate = Boolean(
+      remote && remote.id === pluginId && isNewerVersion(remote.version, installed.version),
+    );
+
+    if (!hasUpdate || !remote || !url) {
       if (runtime.updateInfo) {
         runtime.updateInfo = null;
         setStatus(runtime, runtime.status);
@@ -975,10 +1197,15 @@ export const checkPluginUpdate = async (
     }
 
     const info: PluginUpdateInfo = {
-      version: remote.manifest.version,
-      log: remote.manifest.changelog,
+      version: remote.version,
+      log: remote.changelog,
       updateUrl: url,
       updatedAt: Date.now(),
+      name: remote.name,
+      author: remote.author,
+      homepage: remote.homepage,
+      grant: [...remote.grant],
+      hash: remote.hash,
     };
     runtime.updateInfo = info;
     setStatus(runtime, runtime.status);
@@ -990,6 +1217,8 @@ export const checkPluginUpdate = async (
 
 /**
  * 应用插件更新
+ *
+ * 内置插件与手动插件按预览哈希复核直链脚本；市场插件额外复核市场条目仍存在且内容 SHA-256 摘要未变
  * @param pluginId - 插件 id
  * @returns 更新结果
  */
@@ -999,24 +1228,79 @@ export const applyPluginUpdate = async (
   const runtime = runtimes.get(pluginId);
   if (!runtime) return { ok: false, error: "plugin not found" };
 
-  const url = runtime.updateInfo?.updateUrl ?? runtime.manifest.updateUrl;
+  const installed = runtime.manifest;
+  const offer = runtime.updateInfo;
+  const usesDirectUpdateUrl =
+    installed.origin === "builtin" || installed.installSource === "manual";
+  const url = usesDirectUpdateUrl ? (offer?.updateUrl ?? installed.updateUrl) : offer?.updateUrl;
   if (!url) return { ok: false, error: "plugin has no update url" };
 
   try {
-    const raw = await fetchScript(url);
-    const script = await loadScript(raw, runtime.manifest.fileName);
+    let script: LoadedScript;
+    if (usesDirectUpdateUrl) {
+      const raw = await fetchScript(url);
+      script = await loadScript(raw, installed.fileName);
+    } else {
+      const digest = runtime.marketDigest;
+      const entry = await findMarketEntry(pluginId, resolveMarketUrls());
+      if (
+        !digest ||
+        !offer ||
+        !entry ||
+        entry.version !== offer.version ||
+        entry.updateUrl !== offer.updateUrl
+      ) {
+        return {
+          ok: false,
+          error: "Marketplace update changed; check again",
+          fallbackUrl: url,
+        };
+      }
+      const candidate = await readMarketScript(entry);
+      if (candidate.digest !== digest) {
+        return {
+          ok: false,
+          error: "Marketplace content changed; check again",
+          fallbackUrl: url,
+        };
+      }
+      script = {
+        ...candidate.loaded,
+        manifest: {
+          ...candidate.loaded.manifest,
+          fileName: installed.fileName,
+        },
+      };
+    }
+
+    if (
+      runtimes.get(pluginId) !== runtime ||
+      runtime.updateInfo !== offer ||
+      runtime.manifest !== installed
+    ) {
+      return { ok: false, error: "Plugin selection changed; check again", fallbackUrl: url };
+    }
     if (script.manifest.id !== pluginId) {
       return { ok: false, error: "plugin name changed, please reinstall manually" };
+    }
+    if (offer?.hash && offer.hash !== script.manifest.hash) {
+      return { ok: false, error: "plugin update changed, please check again", fallbackUrl: url };
     }
 
     await ensureDirs();
     const manifest: PluginManifest = {
       ...script.manifest,
-      origin: runtime.manifest.origin ?? "user",
+      origin: installed.origin ?? "user",
+      installSource:
+        installed.origin === "builtin"
+          ? installed.installSource
+          : usesDirectUpdateUrl
+            ? "manual"
+            : "market",
       // 新脚本可能没写 @updateUrl，沿用旧值以便下次还能检查更新
-      updateUrl: script.manifest.updateUrl ?? runtime.manifest.updateUrl,
-      fileName: runtime.manifest.fileName,
-      installedAt: runtime.manifest.installedAt,
+      updateUrl: script.manifest.updateUrl ?? installed.updateUrl,
+      fileName: installed.fileName,
+      installedAt: installed.installedAt,
       updatedAt: Date.now(),
     };
     const scripts = await scriptsDir();
@@ -1027,6 +1311,7 @@ export const applyPluginUpdate = async (
     runtime.manifest = manifest;
     runtime.source = script.source;
     runtime.updateInfo = null;
+    runtime.marketDigest = undefined;
     runtime.events = [];
     runtime.controls = false;
     runtime.settings = [];
@@ -1156,6 +1441,7 @@ export const matchCoverByPlugin = async (
  */
 export const listMarketPlugins = async (sources?: string[]): Promise<PluginMarketResult> => {
   const urls = sources?.length ? sources : defaultMarketSources().map((item) => item.url);
+  if (sources?.length) activeMarketSources = [...sources];
   const result = await fetchMarket(urls).catch((error: unknown) => ({
     plugins: [] as MarketPlugin[],
     errors: urls.map((url) => ({ url, message: messageOf(error) })),

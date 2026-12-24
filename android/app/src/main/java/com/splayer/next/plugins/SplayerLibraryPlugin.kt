@@ -189,6 +189,7 @@ class SplayerLibraryPlugin : Plugin() {
     /**
      * 把不可直接播放的媒体复制到私有缓存，返回 file:// 地址
      *
+     * content:// 交给系统解析，file:// 与裸路径仅允许应用私有目录，避免复制任意文件
      * @param call - 原生调用，需 `uri` 与 `token`
      */
     @PluginMethod
@@ -207,7 +208,7 @@ class SplayerLibraryPlugin : Plugin() {
                 playbackDir.mkdirs()
                 val target = File(playbackDir, "$token$extension")
                 if (!target.exists() || target.length() == 0L) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
+                    openMaterializeStream(context, uri)?.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     } ?: throw IllegalStateException("无法打开媒体")
                 }
@@ -389,16 +390,34 @@ class SplayerLibraryPlugin : Plugin() {
     /**
      * 打开歌词文件流
      *
+     * file:// 与裸路径仅允许应用私有目录，content:// 交由系统解析
      * @param context - 应用上下文
-     * @param path - content:// 或 file:// 地址，也可以是绝对路径
+     * @param path - content:// 地址、应用私有目录内的 file:// 地址或绝对路径
      * @returns 输入流，无法打开时为 null
      */
     private fun openLyricStream(context: Context, path: String): InputStream? {
         val uri = Uri.parse(path)
         return when (uri.scheme) {
             "content" -> context.contentResolver.openInputStream(uri)
-            "file" -> File(uri.path ?: return null).inputStream()
-            null -> File(path).inputStream()
+            "file" -> AppFilePolicy.resolveInside(uri.path, AppFilePolicy.roots(context))?.inputStream()
+            null -> AppFilePolicy.resolveInside(path, AppFilePolicy.roots(context))?.inputStream()
+            else -> null
+        }
+    }
+
+    /**
+     * 按来源打开待物化的媒体流
+     *
+     * content:// 交由系统解析；file:// 与裸路径仅允许应用私有目录，避免复制任意文件
+     * @param context - 应用上下文
+     * @param uri - 媒体地址
+     * @returns 输入流，来源不受支持或越界时为 null
+     */
+    private fun openMaterializeStream(context: Context, uri: Uri): InputStream? {
+        return when (uri.scheme) {
+            "content" -> context.contentResolver.openInputStream(uri)
+            "file" -> AppFilePolicy.resolveInside(uri.path, AppFilePolicy.roots(context))?.inputStream()
+            null -> AppFilePolicy.resolveInside(uri.path, AppFilePolicy.roots(context))?.inputStream()
             else -> null
         }
     }

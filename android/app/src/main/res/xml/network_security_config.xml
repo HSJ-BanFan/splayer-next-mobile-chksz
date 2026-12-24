@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 音源插件仍有 http 接口，全局保留明文以免旧音源失效 -->
+    <base-config cleartextTrafficPermitted="true" />
+    <!-- 网易登录与凭据域名只允许 HTTPS，配合 Cookie 强制 Secure 防止明文外泄 -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">163.com</domain>
+        <domain includeSubdomains="true">126.com</domain>
+    </domain-config>
+</network-security-config>

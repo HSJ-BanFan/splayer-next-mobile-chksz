@@ -31,6 +31,7 @@ const requiredGrant = (method: HostCallMethod): PluginGrant | null => {
   if (method.startsWith("storage.")) return null;
   if (method === "request" || method === "music.searchOnline") return "network";
   if (method === "music.searchLibrary") return "library";
+  if (method === "player.getQueue") return "library";
   if (method === "api.call") return "api";
   if (method === "notify") return "ui";
   if (method.startsWith("player.")) return "control";
@@ -172,6 +173,7 @@ const runMethod = async (
  * @param method - 宿主方法名
  * @param args - 方法参数
  * @param isActive - 调用是否仍然有效（插件未卸载、宿主未失联）
+ * @param sessionId - 发起调用的 Worker 会话，旧会话结果不得回传给新 Worker
  */
 export const dispatchHostCall = async (
   deps: PluginHostDeps,
@@ -181,32 +183,47 @@ export const dispatchHostCall = async (
   method: HostCallMethod,
   args: unknown[],
   isActive: () => boolean,
+  sessionId?: number,
 ): Promise<void> => {
   if (!isActive()) {
     // 不回包会让脚本里等待的 Promise 永久挂起，这里必须给出失败结果
-    sendHostResult(pluginId, callId, false, undefined, {
-      code: PluginErrorCodes.NOT_READY,
-      message: `plugin "${pluginId}" is not ready`,
-    });
+    sendHostResult(
+      pluginId,
+      callId,
+      false,
+      undefined,
+      {
+        code: PluginErrorCodes.NOT_READY,
+        message: `plugin "${pluginId}" is not ready`,
+      },
+      sessionId,
+    );
     return;
   }
 
   const grant = requiredGrant(method);
   if (grant && !getGrants().includes(grant)) {
-    sendHostResult(pluginId, callId, false, undefined, {
-      code: PluginErrorCodes.PERMISSION_DENIED,
-      message: `plugin "${pluginId}" lacks "${grant}" grant`,
-    });
+    sendHostResult(
+      pluginId,
+      callId,
+      false,
+      undefined,
+      {
+        code: PluginErrorCodes.PERMISSION_DENIED,
+        message: `plugin "${pluginId}" lacks "${grant}" grant`,
+      },
+      sessionId,
+    );
     return;
   }
 
   try {
     const data = await runMethod(deps, pluginId, method, args);
     if (!isActive()) return;
-    sendHostResult(pluginId, callId, true, data);
+    sendHostResult(pluginId, callId, true, data, undefined, sessionId);
   } catch (error) {
     if (!isActive()) return;
     const payload = toErrorPayload(error);
-    sendHostResult(pluginId, callId, false, undefined, payload);
+    sendHostResult(pluginId, callId, false, undefined, payload, sessionId);
   }
 };

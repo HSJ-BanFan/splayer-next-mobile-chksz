@@ -20,4 +20,5 @@ watchEffect(() => {
 <template>
   <AppBackground />
   <RouterView />
+  <PluginInstallDialog />
 </template>

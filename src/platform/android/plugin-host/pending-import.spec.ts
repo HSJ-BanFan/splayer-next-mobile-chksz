@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   take: vi.fn(),
   subscribe: vi.fn(),
-  install: vi.fn(),
+  preview: vi.fn(),
+  confirm: vi.fn(),
   listPlugins: vi.fn(),
   pluginsList: vi.fn(),
   success: vi.fn(),
@@ -16,8 +17,11 @@ vi.mock("../plugins/system", () => ({
   onScriptImportRequested: mocks.subscribe,
 }));
 vi.mock("./registry", () => ({
-  installFromSource: mocks.install,
+  previewPluginSource: mocks.preview,
   listPlugins: mocks.listPlugins,
+}));
+vi.mock("./install-preview", () => ({
+  requestInstallConfirmation: mocks.confirm,
 }));
 vi.mock("@/composables/useToast", () => ({
   toast: { success: mocks.success, error: mocks.error, warning: mocks.warning },
@@ -62,13 +66,26 @@ const createDocument = () => {
 
 let doc: ReturnType<typeof createDocument>;
 
+/** 预览返回的清单摘要 */
+const previewItem = {
+  token: "token-demo",
+  id: "demo",
+  name: "示例插件",
+  version: "1.0.0",
+  description: "",
+  author: "",
+  homepage: "",
+  grant: [],
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   doc = createDocument();
   vi.stubGlobal("document", doc);
   window.api = { plugins: { list: mocks.pluginsList } } as never;
   mocks.pluginsList.mockResolvedValue([]);
-  mocks.install.mockResolvedValue({ ok: true, id: "demo" });
+  mocks.preview.mockResolvedValue({ ok: true, preview: previewItem });
+  mocks.confirm.mockResolvedValue({ ok: true, id: "demo" });
   mocks.listPlugins.mockReturnValue([pluginInfo]);
   mocks.subscribe.mockReturnValue(vi.fn());
 });
@@ -78,16 +95,17 @@ afterEach(() => {
 });
 
 describe("consumePendingPluginScript", () => {
-  it("取到脚本后先初始化注册表再安装，并提示插件名", async () => {
+  it("取到脚本后先初始化注册表再预览并等待确认，通过后提示插件名", async () => {
     const { consumePendingPluginScript } = await importModule();
     mocks.take.mockResolvedValue(ready);
 
     await consumePendingPluginScript();
 
-    expect(mocks.install).toHaveBeenCalledWith("/* demo */");
-    // 安装必须排在列表调用之后，否则注册表还没初始化就落盘
+    expect(mocks.preview).toHaveBeenCalledWith("/* demo */");
+    expect(mocks.confirm).toHaveBeenCalledWith(previewItem);
+    // 预览必须排在列表调用之后，否则注册表还没初始化就落盘
     expect(mocks.pluginsList.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.install.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+      mocks.preview.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
     expect(mocks.success).toHaveBeenCalledWith(
       'settings.plugins.openWithSuccess:{"name":"示例插件"}',
@@ -107,14 +125,15 @@ describe("consumePendingPluginScript", () => {
     );
   });
 
-  it("原生读取失败时只报错不安装", async () => {
+  it("原生读取失败时只报错不预览安装", async () => {
     const { consumePendingPluginScript } = await importModule();
     mocks.take.mockResolvedValue({ status: "error", name: "big.js", error: "脚本超过 9 MB 上限" });
 
     await consumePendingPluginScript();
 
     expect(mocks.error).toHaveBeenCalledWith("脚本超过 9 MB 上限");
-    expect(mocks.install).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
   });
 
@@ -125,7 +144,8 @@ describe("consumePendingPluginScript", () => {
     await consumePendingPluginScript();
 
     expect(mocks.pluginsList).not.toHaveBeenCalled();
-    expect(mocks.install).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
   });
@@ -133,18 +153,31 @@ describe("consumePendingPluginScript", () => {
   it("脚本解析失败时透传注册表给出的原因", async () => {
     const { consumePendingPluginScript } = await importModule();
     mocks.take.mockResolvedValue(ready);
-    mocks.install.mockResolvedValue({ ok: false, error: "脚本缺少 @name" });
+    mocks.preview.mockResolvedValue({ ok: false, error: "脚本缺少 @name" });
 
     await consumePendingPluginScript();
 
     expect(mocks.error).toHaveBeenCalledWith("脚本缺少 @name");
+    expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it("用户取消安装确认时静默退出且不提示成功或失败", async () => {
+    const { consumePendingPluginScript } = await importModule();
+    mocks.take.mockResolvedValue(ready);
+    mocks.confirm.mockResolvedValue({ ok: false, cancelled: true });
+
+    await consumePendingPluginScript();
+
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.warning).not.toHaveBeenCalled();
   });
 
   it("装好但首次加载失败时走既有告警文案", async () => {
     const { consumePendingPluginScript } = await importModule();
     mocks.take.mockResolvedValue(ready);
-    mocks.install.mockResolvedValue({ ok: true, id: "demo", warning: "SyntaxError: bad" });
+    mocks.confirm.mockResolvedValue({ ok: true, id: "demo", warning: "SyntaxError: bad" });
 
     await consumePendingPluginScript();
 
@@ -161,7 +194,8 @@ describe("consumePendingPluginScript", () => {
     await Promise.all([consumePendingPluginScript(), consumePendingPluginScript()]);
 
     expect(mocks.take).toHaveBeenCalledTimes(2);
-    expect(mocks.install).toHaveBeenCalledTimes(1);
+    expect(mocks.preview).toHaveBeenCalledTimes(1);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
     expect(mocks.success).toHaveBeenCalledTimes(1);
   });
 });
@@ -175,7 +209,7 @@ describe("installScriptImport", () => {
     await flush();
 
     expect(mocks.subscribe).toHaveBeenCalledTimes(1);
-    expect(mocks.install).toHaveBeenCalledTimes(1);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
   });
 
   it("原生事件与回到前台都会补一次消费", async () => {
@@ -184,15 +218,15 @@ describe("installScriptImport", () => {
 
     installScriptImport();
     await flush();
-    expect(mocks.install).toHaveBeenCalledTimes(1);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
 
     const onScriptImport = mocks.subscribe.mock.calls[0]?.[0] as () => void;
     onScriptImport();
     await flush();
-    expect(mocks.install).toHaveBeenCalledTimes(2);
+    expect(mocks.confirm).toHaveBeenCalledTimes(2);
 
     doc.trigger("visibilitychange");
     await flush();
-    expect(mocks.install).toHaveBeenCalledTimes(3);
+    expect(mocks.confirm).toHaveBeenCalledTimes(3);
   });
 });

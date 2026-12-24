@@ -1,6 +1,12 @@
 import type { UpdateApi, UpdateEvent, UpdateMeta, UpdateState } from "@shared/types/update";
 import type { LatestReleaseDetail } from "@/apis/github";
-import { getLatestReleaseDetail, parseLatestReleaseAtom } from "@/apis/github";
+import {
+  applySha256Sums,
+  getLatestReleaseDetail,
+  normalizeDigest,
+  parseLatestReleaseAtom,
+  parseSha256Sums,
+} from "@/apis/github";
 import { openExternal } from "@/utils/url";
 import { buildMirrorUrls } from "@/utils/update-mirror";
 import { compareVersion } from "@/utils/version";
@@ -142,6 +148,7 @@ const fetchReleaseAtom = async (): Promise<LatestReleaseDetail | null> => {
         method: "GET",
         headers: { Accept: "application/atom+xml" },
         timeoutMs: 8000,
+        useCookies: false,
       });
       if (response.status < 200 || response.status >= 300) continue;
       const detail = parseLatestReleaseAtom(response.body ?? "", __APP_REPO_URL__);
@@ -166,34 +173,127 @@ const fetchLatestRelease = async (): Promise<LatestReleaseDetail | null> => {
   return getLatestReleaseDetail(__APP_REPO_URL__, readMirrors());
 };
 
-/** 一次下载所需的全部参数 */
-interface DownloadTarget {
-  /** 已排好序的候选下载地址，加速地址在前、原始地址兜底 */
-  urls: string[];
-  /** 安装包文件名 */
-  fileName: string;
-  /** 安装包字节数 */
-  size: number;
-}
+/**
+ * 拉取同版本的 SHA256SUMS.txt 校验和清单
+ *
+ * Atom 源不携带文件摘要，部分旧接口也不一定返回 digest；通过同版本发布的
+ * SHA256SUMS.txt 补齐每个安装包对应的 64 位 SHA-256 摘要，保证下载与安装链始终强校验。
+ * @param version - 目标版本号（不含 v 前缀）
+ * @returns 文件名到 `sha256:<64hex>` 的映射，全部候选地址失败时为空对象
+ */
+const fetchSha256Sums = async (version: string): Promise<Record<string, string>> => {
+  const tag = version.startsWith("v") || version.startsWith("V") ? version : `v${version}`;
+  const sumsUrl = `${__APP_REPO_URL__.replace(/\/+$/, "")}/releases/download/${encodeURIComponent(tag)}/SHA256SUMS.txt`;
+  for (const url of buildMirrorUrls(sumsUrl, readMirrors(), true)) {
+    try {
+      const response = await httpPlugin.request({
+        url,
+        method: "GET",
+        headers: { Accept: "text/plain" },
+        timeoutMs: 8000,
+        useCookies: false,
+      });
+      if (response.status < 200 || response.status >= 300) continue;
+      const sums = parseSha256Sums(response.body ?? "");
+      if (Object.keys(sums).length > 0) return sums;
+    } catch {
+      // 当前候选地址失败，继续尝试下一个
+    }
+  }
+  return {};
+};
 
 /**
- * 选出本次下载要用的安装包
- * @param detail - 检查结果
+ * 为目标架构安装包补齐 SHA-256 摘要
+ * @param detail - 发布信息
  * @param deviceAbi - 设备 ABI
- * @returns 下载目标，发布页没有匹配安装包时为 null
+ * @returns 已尝试补齐摘要的发布信息
  */
-const resolveTarget = (detail: LatestReleaseDetail, deviceAbi: string): DownloadTarget | null => {
+const ensureTargetDigest = async (
+  detail: LatestReleaseDetail,
+  deviceAbi: string,
+): Promise<LatestReleaseDetail> => {
   const index = pickApkIndex(
     detail.assets.map((asset) => asset.name),
     detail.version,
     deviceAbi,
   );
   const asset = index >= 0 ? detail.assets[index] : null;
-  if (!asset) return null;
+  if (!asset || normalizeDigest(asset.digest)) return detail;
+  const sums = await fetchSha256Sums(detail.version);
+  if (Object.keys(sums).length === 0) return detail;
+  return { ...detail, assets: applySha256Sums(detail.assets, sums) };
+};
+
+/** 一次下载所需的全部参数 */
+interface DownloadTarget {
+  /** 已排好序的候选下载地址，加速地址在前、原始地址兜底 */
+  urls: string[];
+  /** 安装包文件名 */
+  fileName: string;
+  /** 安装包字节数，Atom 源未知时为 0 */
+  size: number;
+  /** 发布附件给出的 SHA-256，64 位小写十六进制 */
+  sha256: string;
+}
+
+/** 解析下载目标的返回值，失败时带明确原因 */
+interface TargetResolution {
+  /** 校验了大小、摘要与 HTTPS 地址后的下载目标 */
+  target: DownloadTarget | null;
+  /** 元数据不符合完整性要求时的可读原因 */
+  error: string | null;
+}
+
+/**
+ * 读取目标安装包的大小用于展示
+ * @param detail - 检查结果
+ * @param deviceAbi - 设备 ABI
+ * @returns 目标安装包字节数，未匹配时为 0
+ */
+const previewTargetSize = (detail: LatestReleaseDetail, deviceAbi: string): number => {
+  const index = pickApkIndex(
+    detail.assets.map((asset) => asset.name),
+    detail.version,
+    deviceAbi,
+  );
+  const size = index >= 0 ? detail.assets[index]?.size : 0;
+  return typeof size === "number" && Number.isSafeInteger(size) && size > 0 ? size : 0;
+};
+
+/**
+ * 选出本次下载要用的安装包
+ * @param detail - 检查结果
+ * @param deviceAbi - 设备 ABI
+ * @returns 下载目标；缺少匹配包、合法大小、SHA-256 或 HTTPS 地址时给出原因
+ */
+const resolveTarget = (detail: LatestReleaseDetail, deviceAbi: string): TargetResolution => {
+  const index = pickApkIndex(
+    detail.assets.map((asset) => asset.name),
+    detail.version,
+    deviceAbi,
+  );
+  const asset = index >= 0 ? detail.assets[index] : null;
+  if (!asset) return { target: null, error: "发布页没有匹配当前设备的安装包" };
+  if (!Number.isSafeInteger(asset.size) || asset.size < 0) {
+    return { target: null, error: "发布安装包缺少有效的文件大小，已拒绝下载" };
+  }
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest);
+  if (!digest) {
+    return { target: null, error: "发布安装包缺少有效的 SHA-256 摘要，已拒绝下载" };
+  }
+  const urls = buildMirrorUrls(asset.url, readMirrors());
+  if (urls.length === 0) {
+    return { target: null, error: "下载地址不是安全的 HTTPS 地址，已拒绝下载" };
+  }
   return {
-    urls: buildMirrorUrls(asset.url, readMirrors()),
-    fileName: asset.name,
-    size: asset.size,
+    target: {
+      urls,
+      fileName: asset.name,
+      size: asset.size,
+      sha256: digest[1].toLowerCase(),
+    },
+    error: null,
   };
 };
 
@@ -298,7 +398,7 @@ export const createUpdateApi = (): UpdateApi => {
           version: detail.version,
           releaseNotes: detail.notes,
           releaseDate: detail.publishedAt,
-          size: resolveTarget(detail, await readAbi())?.size ?? 0,
+          size: previewTargetSize(detail, await readAbi()),
           releaseUrl: detail.url,
           htmlUrl: detail.url,
         },
@@ -307,8 +407,8 @@ export const createUpdateApi = (): UpdateApi => {
       return state;
     },
     download: async (): Promise<UpdateState> => {
-      const detail = release ?? (await fetchLatestRelease());
-      if (!detail) {
+      const rawDetail = release ?? (await fetchLatestRelease());
+      if (!rawDetail) {
         next({
           phase: "error",
           error: { source: "download", message: "没有可用的版本信息" },
@@ -316,12 +416,14 @@ export const createUpdateApi = (): UpdateApi => {
         emit("error");
         return state;
       }
+      const deviceAbi = await readAbi();
+      const detail = await ensureTargetDigest(rawDetail, deviceAbi);
       release = detail;
-      const target = resolveTarget(detail, await readAbi());
+      const { target, error } = resolveTarget(detail, deviceAbi);
       if (!target) {
         next({
           phase: "error",
-          error: { source: "download", message: "发布页没有匹配当前设备的安装包" },
+          error: { source: "download", message: error ?? "下载参数不完整，已拒绝下载" },
         });
         emit("error");
         return state;
@@ -333,6 +435,7 @@ export const createUpdateApi = (): UpdateApi => {
           urls: target.urls,
           fileName: target.fileName,
           expectedSize: target.size,
+          sha256: target.sha256,
         });
       } catch (error) {
         next({ phase: "error", error: { source: "download", message: messageOf(error) } });
