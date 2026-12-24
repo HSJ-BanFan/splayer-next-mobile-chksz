@@ -9,6 +9,7 @@ import { can } from "@/platform/capabilities";
 import { useLibraryStore } from "@/stores/library";
 import { useUserStore } from "@/stores/user";
 import { useStatusStore } from "@/stores/status";
+import { useHeartMode } from "@/composables/useHeartMode";
 import SongList from "@/components/list/SongList.vue";
 import { useBatchToggle } from "@/composables/useBatchToggle";
 import * as player from "@/core/player";
@@ -31,6 +32,7 @@ const { t } = useI18n();
 const library = useLibraryStore();
 const user = useUserStore();
 const status = useStatusStore();
+const { enterHeartMode } = useHeartMode();
 
 /** 在线能力是否可用，移动端为 false */
 const onlineAvailable = can("onlinePlatform");
@@ -113,18 +115,16 @@ const playbackContext = computed<PlaybackContext | undefined>(() => {
   };
 });
 
-/** 心动模式下点击喜欢页曲目：退出心动并按普通喜欢列表播放，不再触发心动模式换种子 */
-const playLikedTrack = (track: Track): Promise<void> => {
-  const index = currentTracks.value.findIndex((item) => item.id === track.id);
-  return player.playFrom(currentTracks.value, {
-    startIndex: Math.max(0, index),
-    context: playbackContext.value,
-  });
-};
+/** 心动模式下点击喜欢页曲目：以该曲为新种子重拉心动列表，保持心动模式 */
+const playLikedTrack = (track: Track): Promise<void> => enterHeartMode(track);
 
-/** 喜欢页播放全部，始终按普通列表播放（同时退出心动模式） */
+/** 喜欢页播放全部：在线心动模式下保持心动重开整轮，其余入口沿用普通列表播放 */
 const handlePlayAll = (): void => {
   if (currentTracks.value.length === 0) return;
+  if (tab.value === "online" && status.heartMode) {
+    void enterHeartMode(undefined, { fromPlayAll: true });
+    return;
+  }
   player.playFrom(currentTracks.value, { context: playbackContext.value });
 };
 
