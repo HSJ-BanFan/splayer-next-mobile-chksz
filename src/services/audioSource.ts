@@ -381,6 +381,8 @@ const resolveOnlineUrl = async (
  */
 export interface ResolvedTrackSource {
   source: string;
+  /** 命中歌曲缓存时用于后续淘汰的缓存键 */
+  cacheKey?: string;
   /** 下次打开网络音源前应当重新取址的时间戳，单位为毫秒 */
   refreshAt?: number;
   fromCache: boolean;
@@ -484,7 +486,7 @@ export const resolveTrackSource = async (
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
   if (cacheEnabled && !options.skipCache) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
-    if (cached) return { source: cached, fromCache: true, provider: "cache" };
+    if (cached) return { source: cached, fromCache: true, provider: "cache", cacheKey: cacheKey! };
   }
   // 流媒体
   if (track.source === "streaming") {

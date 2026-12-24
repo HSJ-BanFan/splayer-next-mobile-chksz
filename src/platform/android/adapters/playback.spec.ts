@@ -158,6 +158,33 @@ describe("Android 播放适配器的流媒体接线", () => {
     expect(resolveStreamingPlaybackSource).not.toHaveBeenCalled();
     expect(reportStreamingPlayback).not.toHaveBeenCalled();
   });
+
+  it("在线曲目推送锁屏信息时不把空封面路径写成有效文件路径", async () => {
+    vi.useFakeTimers();
+    try {
+      const { createNowPlayingApi } = await import("./playback");
+      const api = createNowPlayingApi();
+      const track: Track = {
+        id: "online-track",
+        title: "在线曲目",
+        source: "netease",
+        artists: [{ name: "歌手" }],
+        duration: 180_000,
+        cover: "https://cover.test/track.jpg",
+      };
+      api.update({ track, lyric: [], source: {} as never });
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(playerPlugin.updateNowPlaying).toHaveBeenCalledWith(
+        expect.objectContaining({
+          coverPath: null,
+          coverUrl: "https://cover.test/track.jpg",
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("原生播放失败归类", () => {

@@ -616,9 +616,10 @@ const writeOffset = (trackId: string, offsetMs: number): void => {
  * @returns 原生可读取的地址，不可用时为 null
  */
 const nativeCoverUrl = (cover: string | undefined): string | null => {
-  if (!cover) return null;
-  if (cover.startsWith("http") || cover.startsWith("file:")) return cover;
-  if (cover.includes("/_capacitor_file_")) return cover;
+  const normalized = cover?.trim();
+  if (!normalized) return null;
+  if (normalized.startsWith("http") || normalized.startsWith("file:")) return normalized;
+  if (normalized.includes("/_capacitor_file_")) return normalized;
   return null;
 };
 
@@ -628,13 +629,17 @@ const nativeCoverUrl = (cover: string | undefined): string | null => {
 const pushNowPlaying = (): void => {
   const track = currentMeta;
   if (!track) return;
+  const coverPath =
+    currentCoverPath && currentCoverPath !== "null" && currentCoverPath.trim()
+      ? currentCoverPath
+      : null;
   playerPlugin
     .updateNowPlaying({
       title: track.title,
       artist: track.artists.map((item) => item.name).join(" / "),
       album: track.album?.name ?? "",
-      coverPath: currentCoverPath,
-      coverUrl: currentCoverPath ? null : nativeCoverUrl(track.cover),
+      coverPath,
+      coverUrl: coverPath ? null : nativeCoverUrl(track.cover),
       duration: lastDuration || track.duration,
       hasPrev: queueIndex > 0,
       hasNext: queueIndex >= 0 && queueIndex < queueLength.value - 1,

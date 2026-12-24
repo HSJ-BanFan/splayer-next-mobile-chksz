@@ -57,6 +57,7 @@ const mocks = vi.hoisted(() => {
     fmStart: vi.fn(),
     fmNext: vi.fn(),
     transition: vi.fn(),
+    evict: vi.fn(),
     toast: vi.fn(),
     alert: vi.fn(),
   };
@@ -154,9 +155,18 @@ beforeEach(() => {
   mocks.seek.mockResolvedValue({ success: true });
   mocks.play.mockResolvedValue({ success: true });
   mocks.pause.mockResolvedValue({ success: true });
+  mocks.evict.mockResolvedValue(undefined);
   mocks.alert.mockResolvedValue(undefined);
   Object.assign(window, {
     api: {
+      cache: {
+        song: {
+          lookup: vi.fn(),
+          fetch: vi.fn(),
+          cancel: vi.fn(),
+          evict: mocks.evict,
+        },
+      },
       player: {
         load: mocks.load,
         stop: mocks.stop,
@@ -167,6 +177,43 @@ beforeEach(() => {
       },
     },
   });
+});
+
+describe("损坏歌曲缓存淘汰", () => {
+  it.each([ErrorCode.FILE_DECODE_ERROR, ErrorCode.PLAYBACK_FAILED])(
+    "缓存曲目报 %s 时淘汰单条缓存并回源重拉当前歌曲",
+    async (error) => {
+      mocks.resolve.mockResolvedValueOnce({
+        source: "https://localhost/_capacitor_file_/cache/song.mp3",
+        provider: "cache",
+        fromCache: true,
+        cacheKey: "o:netease:second:hq",
+      });
+      mocks.resolve.mockResolvedValueOnce({
+        source: "https://official/song.mp3",
+        provider: "official",
+        fromCache: false,
+      });
+      mocks.load.mockResolvedValueOnce({ success: false, error }).mockResolvedValueOnce({
+        success: true,
+        data: { detail: {}, mediaInfo: { duration: 10000 } },
+      });
+      const { nextTrack } = await import("./index");
+
+      await nextTrack();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mocks.evict).toHaveBeenCalledExactlyOnceWith("o:netease:second:hq");
+      expect(mocks.resolve.mock.calls[1]?.[1]).toMatchObject({ skipCache: true });
+      expect(mocks.load).toHaveBeenCalledTimes(2);
+      expect(mocks.load).toHaveBeenLastCalledWith(
+        "https://official/song.mp3",
+        expect.objectContaining({ autoPlay: true }),
+      );
+      expect(mocks.media.track?.id).toBe("second");
+      expect(mocks.status.state).toBe("playing");
+    },
+  );
 });
 
 afterEach(() => {

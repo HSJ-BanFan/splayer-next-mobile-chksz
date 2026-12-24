@@ -78,6 +78,7 @@ describe("Android songCache HTTP 校验", () => {
       headers: { "Content-Type": "audio/mpeg" },
       body: "",
       savedPath: "/cache/songs/good.mp3",
+      savedBytes: 12_345,
       finalUrl: "https://cdn.test/good.mp3",
     });
     const { songCache } = await import("./song-cache");
@@ -88,5 +89,51 @@ describe("Android songCache HTTP 校验", () => {
     expect(await songCache.lookup("track-ok")).toBe(
       "https://localhost/_capacitor_file_/cache/songs/good.mp3",
     );
+    expect(JSON.parse(localStorage.getItem("splayer:song-cache") ?? "{}")).toMatchObject({
+      version: 2,
+      entries: {
+        "track-ok": { path: "/cache/songs/good.mp3", size: 12_345 },
+      },
+    });
+  });
+
+  it("旧版扁平索引迁移时删除未经校验的历史缓存文件", async () => {
+    localStorage.setItem(
+      "splayer:song-cache",
+      JSON.stringify({
+        "legacy-track": { path: "/cache/songs/legacy.mp3", size: 4096, at: 1 },
+      }),
+    );
+    const { songCache } = await import("./song-cache");
+
+    expect(await songCache.lookup("legacy-track")).toBeNull();
+    expect(removePath).toHaveBeenCalledWith("/cache/songs/legacy.mp3");
+    expect(storeExists).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem("splayer:song-cache") ?? "{}")).toEqual({
+      version: 2,
+      entries: {},
+    });
+  });
+
+  it("淘汰单条缓存后删除文件和索引，后续查询回到未命中", async () => {
+    httpRequest.mockResolvedValueOnce({
+      status: 200,
+      headers: { "Content-Type": "audio/mpeg" },
+      body: "",
+      savedPath: "/cache/songs/corrupt.mp3",
+      savedBytes: 2048,
+      finalUrl: "https://cdn.test/corrupt.mp3",
+    });
+    const { songCache } = await import("./song-cache");
+    await songCache.fetch("track-corrupt", "netease", "https://cdn.test/corrupt.mp3");
+
+    await songCache.evict?.("track-corrupt");
+
+    expect(removePath).toHaveBeenCalledWith("/cache/songs/corrupt.mp3");
+    expect(await songCache.lookup("track-corrupt")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("splayer:song-cache") ?? "{}")).toEqual({
+      version: 2,
+      entries: {},
+    });
   });
 });
