@@ -48,8 +48,10 @@ export interface Album {
   serverId?: string;
   id?: string;
   name: string;
-  /** 封面 URL */
+  /** 专辑封面缩略图 URL */
   cover?: string;
+  /** 专辑封面原图 URL */
+  coverOriginal?: string;
   /** 专辑歌手字符串 */
   artist?: string;
   /** 曲目数 */

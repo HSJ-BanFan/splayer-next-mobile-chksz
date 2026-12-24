@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CommentSource, CommentTab, MusicCommentPage } from "@shared/types/comment";
+import { ALL_PLATFORMS, type Platform } from "@shared/types/platform";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import { formatDate } from "@/utils/time";
@@ -29,8 +30,48 @@ const requestTokens = reactive<Record<"hot" | "new", number>>({
   new: 0,
 });
 
+const SOURCE_PLATFORM_ALIASES: Readonly<Record<Platform, readonly string[]>> = {
+  netease: ["netease", "wy", "163"],
+  qqmusic: ["qqmusic", "qq", "tx"],
+  kugou: ["kugou", "kg"],
+  kuwo: ["kuwo", "kw"],
+  migu: ["migu", "mg"],
+};
+
+/** 从曲目来源推导平台，未知插件源保持为空以避免错误匹配其他平台 */
+const trackPlatform = computed<Platform | null>(() => {
+  const track = status.commentsTrack;
+  if (!track) return null;
+  const direct = ALL_PLATFORMS.find((platform) => platform === track.source);
+  if (direct) return direct;
+  if (track.source !== "plugin") return null;
+  const pluginSource = String(track.plugin?.source ?? "").toLowerCase();
+  return (
+    ALL_PLATFORMS.find((platform) => SOURCE_PLATFORM_ALIASES[platform].includes(pluginSource)) ??
+    null
+  );
+});
+
+const availableSources = computed(() => {
+  const track = status.commentsTrack;
+  if (!track) return sources.value;
+  if (track.source === "plugin") {
+    if (trackPlatform.value) {
+      return sources.value.filter((source) => source.platform === trackPlatform.value);
+    }
+    return sources.value.filter(
+      (source) =>
+        source.kind === "plugin" &&
+        source.pluginId === track.plugin?.pluginId &&
+        source.pluginSource === track.plugin?.source,
+    );
+  }
+  return trackPlatform.value
+    ? sources.value.filter((source) => source.platform === trackPlatform.value)
+    : sources.value;
+});
 const sourceOptions = computed(() =>
-  sources.value.map((source) => ({ value: source.id, label: source.name })),
+  availableSources.value.map((source) => ({ value: source.id, label: source.name })),
 );
 const selectedSource = computed(() => sources.value.find((source) => source.id === sourceId.value));
 const supportedTabs = computed<CommentTab[]>(() => selectedSource.value?.tabs ?? ["hot", "new"]);
@@ -52,13 +93,13 @@ const makeContextKey = (track: { id: string; extId?: string; source: string }, s
 
 const loadSources = async (): Promise<void> => {
   sources.value = await window.api.comments.sources();
-  const track = status.commentsTrack;
-  const preferred = sources.value.find((source) => source.platform === track?.source);
-  const nextSource =
-    preferred?.id ||
-    (sources.value.some((source) => source.id === sourceId.value) ? sourceId.value : "") ||
-    sources.value[0]?.id ||
-    "";
+  const preferred = availableSources.value.find((source) => source.id === sourceId.value);
+  const nextSource = preferred?.id || availableSources.value[0]?.id || "";
+  error.value = nextSource
+    ? ""
+    : sources.value.length > 0
+      ? t("comments.unsupported")
+      : t("comments.noSource");
   suppressSourceRefresh = true;
   sourceId.value = nextSource;
   await nextTick();
@@ -109,6 +150,7 @@ const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
 
 const refresh = async (): Promise<void> => {
   resetPages();
+  if (!sourceId.value) return;
   if (!supportedTabs.value.includes(activeTab.value)) activeTab.value = supportedTabs.value[0];
   await Promise.all(supportedTabs.value.map((type) => loadPage(type)));
   await nextTick();
@@ -184,18 +226,18 @@ watch(activeTab, async (next, prev) => {
           <SSelect
             v-model="sourceId"
             :options="sourceOptions"
-            :disabled="sources.length === 0 || loading"
+            :disabled="availableSources.length === 0 || loading"
           />
         </div>
       </div>
 
       <div
-        v-if="!sources.length"
+        v-if="!availableSources.length"
         class="flex flex-1 items-center justify-center text-on-surface-variant"
       >
         <div class="text-center text-on-surface-variant/60">
           <IconLucideMessageCircleOff class="mx-auto mb-4 size-14 opacity-30" />
-          <div class="text-sm">{{ t("comments.noSource") }}</div>
+          <div class="text-sm">{{ error || t("comments.noSource") }}</div>
         </div>
       </div>
       <div
@@ -290,7 +332,7 @@ watch(activeTab, async (next, prev) => {
       </div>
 
       <div
-        v-if="sources.length"
+        v-if="availableSources.length"
         class="flex shrink-0 items-center justify-between text-xs text-on-surface-variant"
       >
         <span>{{ t("comments.page", { page: page.page, total: maxPage }) }}</span>

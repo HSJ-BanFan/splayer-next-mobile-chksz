@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { marked } from "marked";
 import { useSettingsStore } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { APP_VERSION, IS_APPX } from "@/utils/config";
 import { formatFileSize } from "@/utils/format";
+import { renderReleaseNotes } from "@/utils/release-notes";
 import { openExternal } from "@/utils/url";
 
 const { t } = useI18n();
@@ -28,12 +28,8 @@ const title = computed(() => {
   return t("update.downloadFailedTitle");
 });
 
-/** release notes 渲染为 HTML */
-const notesHtml = computed(() =>
-  update.meta?.releaseNotes
-    ? (marked.parse(update.meta.releaseNotes, { async: false }) as string)
-    : "",
-);
+/** release notes 先净化再写入 v-html */
+const notesHtml = computed(() => renderReleaseNotes(update.meta?.releaseNotes ?? ""));
 
 /** 发布日期（本地化，空/非法则不显示） */
 const releaseDateText = computed(() => {

@@ -255,4 +255,31 @@ describe("更新弹窗的阶段动作", () => {
     expect(findButton(wrapper, "update.slowHint")).toBeUndefined();
     wrapper.unmount();
   });
+
+  it("发布说明中的脚本、事件处理器与危险协议链接不会进入 DOM", () => {
+    mocks.store.meta = {
+      version: "2.0.0",
+      releaseNotes: [
+        "## 更新内容",
+        '<img src=x onerror="alert(1)">',
+        '<script>window.api.system.openExternal("https://evil.example")</script>',
+        "[脚本](javascript:alert(1))",
+        "[发布页](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases)",
+      ].join("\n\n"),
+    };
+    const wrapper = mountDialog();
+    const notes = wrapper.find(".markdown-body");
+
+    expect(notes.find("h2").text()).toBe("更新内容");
+    expect(notes.find("script").exists()).toBe(false);
+    expect(notes.find("img").exists()).toBe(false);
+    expect(notes.find("[onerror]").exists()).toBe(false);
+    expect(notes.find("a[href^='javascript' i]").exists()).toBe(false);
+    expect(notes.text()).toContain("<script>");
+    expect(notes.find("a").attributes("href")).toBe(
+      "https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases",
+    );
+    expect(notes.find("a").attributes("rel")).toBe("noopener noreferrer");
+    wrapper.unmount();
+  });
 });

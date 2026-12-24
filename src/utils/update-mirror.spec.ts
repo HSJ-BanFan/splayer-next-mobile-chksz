@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMirrorUrls, normalizeMirror } from "./update-mirror";
+import { buildMirrorUrls, isHttpsUrl, normalizeMirror } from "./update-mirror";
 
 const ORIGIN =
   "https://github.com/LiuyeStudio/SPlayer-Next-Mobile/releases/download/v1.2.2/app.apk";
@@ -10,9 +10,14 @@ describe("normalizeMirror", () => {
     expect(normalizeMirror("  https://ghfast.top/proxy/  ")).toBe("https://ghfast.top/proxy/");
   });
 
-  it("不是 http(s) 地址时视为无效", () => {
+  it("只接受不带查询、片段和凭据的 HTTPS 地址", () => {
     expect(normalizeMirror("ghfast.top")).toBe("");
     expect(normalizeMirror("ftp://ghfast.top/")).toBe("");
+    expect(normalizeMirror("http://ghfast.top/")).toBe("");
+    expect(normalizeMirror("https://user:pass@ghfast.top/")).toBe("");
+    expect(normalizeMirror("https://ghfast.top/?next=evil")).toBe("");
+    expect(normalizeMirror("https://ghfast.top/#evil")).toBe("");
+    expect(normalizeMirror("https://ghfast.top/\nevil")).toBe("");
     expect(normalizeMirror("")).toBe("");
   });
 });
@@ -40,5 +45,15 @@ describe("buildMirrorUrls", () => {
 
   it("没有配置加速地址时只返回原始地址", () => {
     expect(buildMirrorUrls(ORIGIN, [])).toEqual([ORIGIN]);
+  });
+
+  it("原始地址与镜像只保留 HTTPS，HTTP 候选不会进入下载链", () => {
+    expect(buildMirrorUrls("http://github.com/app.apk", ["https://ghfast.top"])).toEqual([]);
+    expect(buildMirrorUrls(ORIGIN, ["http://ghfast.top", "https://a.top/"])).toEqual([
+      `https://a.top/${ORIGIN}`,
+      ORIGIN,
+    ]);
+    expect(buildMirrorUrls("javascript:alert(1)", ["https://ghfast.top"])).toEqual([]);
+    expect(isHttpsUrl("javascript:alert(1)")).toBe(false);
   });
 });

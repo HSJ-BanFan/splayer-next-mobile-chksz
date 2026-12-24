@@ -23,12 +23,21 @@ const props = withDefaults(
     size?: number;
     /** 是否渲染播放列表入口，移动端把队列按钮放到控制行 */
     showQueue?: boolean;
+    /** 是否由工具栏渲染 FM 模式入口，移动端统一收纳时设为 false */
+    showFmButton?: boolean;
     /** 追加在「更多」菜单末尾的入口 */
     extraItems?: DropdownMenuItem[];
     /** 是否把按钮摊平到调用方容器：根元素用 display:contents，按钮直接成为调用方 flex 的子项 */
     spread?: boolean;
   }>(),
-  { cover: false, compact: false, showQueue: true, extraItems: () => [], spread: false },
+  {
+    cover: false,
+    compact: false,
+    showQueue: true,
+    showFmButton: true,
+    extraItems: () => [],
+    spread: false,
+  },
 );
 
 const emit = defineEmits<{
@@ -160,7 +169,7 @@ const onMoreMenuSelect = (key: string): void => {
     </SButton>
     <!-- 私人 FM 模式调整 -->
     <SButton
-      v-if="status.fmMode"
+      v-if="showFmButton && status.fmMode"
       :type="buttonType"
       :variant="fmModeOpen ? 'tertiary' : 'ghost'"
       circle
@@ -222,6 +231,8 @@ const onMoreMenuSelect = (key: string): void => {
           circle
           :size="buttonSize"
           :class="mutedClass"
+          :title="t('common.more')"
+          :aria-label="t('common.more')"
         >
           <template #icon><IconLucideMoreVertical /></template>
         </SButton>
@@ -231,6 +242,6 @@ const onMoreMenuSelect = (key: string): void => {
     <SpeedDialog v-model:open="speedOpen" />
     <AbLoopDialog v-model:open="abLoopOpen" />
     <AutoCloseDialog v-model:open="autoCloseOpen" />
-    <FmModeDialog v-model:open="fmModeOpen" />
+    <FmModeDialog v-if="showFmButton" v-model:open="fmModeOpen" />
   </div>
 </template>

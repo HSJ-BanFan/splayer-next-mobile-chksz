@@ -7,7 +7,9 @@
 
 import type { LyricSearchCandidate } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
-import { requestJson } from "../plugins/http";
+import { getConfigValue } from "../core/settings-store";
+import { requestJson, requestText } from "../plugins/http";
+import { buildAmllDbUrl, normalizeAmllDbServer } from "./amll-server";
 import {
   getCandidateTags,
   getTTMLSearchText,
@@ -52,11 +54,40 @@ const requestData = async <T>(path: string): Promise<T | null> => {
 };
 
 /**
+ * 读取在线 TTML 开关
+ * @returns 是否允许请求在线 TTML 歌词
+ */
+const isOnlineTtmlEnabled = (): boolean => getConfigValue("lyric.enableOnlineTTMLLyric") === true;
+
+/**
+ * 按平台 ID 从已配置镜像取 TTML
+ * @param platform - 歌词平台
+ * @param id - 平台歌曲 ID
+ * @returns TTML 文本，未配置、请求失败或为空时为 null
+ */
+const fetchMirrorContent = async (
+  platform: "netease" | "qqmusic",
+  id: string,
+): Promise<string | null> => {
+  const server = normalizeAmllDbServer(getConfigValue("lyric.amllDbServer"));
+  if (!server) return null;
+  const url = buildAmllDbUrl(server, platform, id);
+  try {
+    const content = (await requestText({ url, timeoutMs: TIMEOUT_MS })).trim();
+    return content || null;
+  } catch (error) {
+    console.warn("[lyrics] TTML 镜像请求失败", error);
+    return null;
+  }
+};
+
+/**
  * 按 AMLL 条目 id 取 TTML 文本
  * @param id - AMLL 条目 id
  * @returns TTML 文本，不存在时为 null
  */
 export const fetchTTMLContent = async (id: string): Promise<string | null> => {
+  if (!isOnlineTtmlEnabled()) return null;
   const data = await requestData<{ lyrics?: string }>(`get?id=${encodeURIComponent(id)}`);
   const content = data?.lyrics?.trim();
   return content ? content : null;
@@ -89,6 +120,7 @@ export const searchTTMLCandidates = async (
   keyword: string,
   track: Track,
 ): Promise<LyricSearchCandidate[]> => {
+  if (!isOnlineTtmlEnabled()) return [];
   const query = new URLSearchParams({
     q: getTTMLSearchText(keyword, track),
     pageSize: SEARCH_PAGE_SIZE,
@@ -130,7 +162,7 @@ export const searchTTMLCandidates = async (
  * @returns TTML 文本，未匹配时为 null
  */
 export const searchTTMLContent = async (track: Track): Promise<string | null> => {
-  if (!track.title) return null;
+  if (!isOnlineTtmlEnabled() || !track.title) return null;
   const query = new URLSearchParams({ musicName: track.title, pageSize: SEARCH_PAGE_SIZE });
   const data = await requestData<{ items?: AmllSong[] }>(`search?${query}`);
   const items = Array.isArray(data?.items) ? data.items : [];
@@ -148,9 +180,16 @@ export const fetchTTMLByPlatform = async (
   platform: "netease" | "qqmusic",
   ids: readonly string[],
 ): Promise<string | null> => {
+  if (!isOnlineTtmlEnabled()) return null;
+  const mirror = normalizeAmllDbServer(getConfigValue("lyric.amllDbServer"));
   const param = platform === "netease" ? "ncmMusicId" : "qqMusicId";
   for (const id of ids) {
     if (!id) continue;
+    if (mirror) {
+      const content = await fetchMirrorContent(platform, id);
+      if (content) return content;
+      continue;
+    }
     const data = await requestData<{ lyrics?: string }>(`get?${param}=${encodeURIComponent(id)}`);
     const content = data?.lyrics?.trim();
     if (content) return content;

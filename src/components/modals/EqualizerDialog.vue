@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { EqualizerPreset } from "@shared/types/settings";
+import type { EqualizerPreset, EqualizerSettings } from "@shared/types/settings";
+import { detectPlatform } from "@/platform/detect";
 import { useSettingsStore } from "@/stores/settings";
 
 const EQ_PRESETS: Record<Exclude<EqualizerPreset, "custom">, number[]> = {
@@ -36,7 +37,7 @@ const matchPreset = (bands: number[]): EqualizerPreset => {
   return "custom";
 };
 
-defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean }>();
 
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
@@ -55,65 +56,126 @@ const FREQ_LABELS = FREQUENCIES.map((f) => (f >= 1000 ? `${f / 1000}k` : `${f}`)
 
 const BAND_MIN = -15;
 const BAND_MAX = 15;
-const PREAMP_MIN = -12;
+const isAndroid = detectPlatform() === "android";
+const PREAMP_MIN = isAndroid ? 0 : -12;
 const PREAMP_MAX = 12;
 
-const localBands = ref<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-const localPreamp = ref(0);
+const pendingEqualizer = shallowRef<EqualizerSettings>();
+const equalizer = computed(() => pendingEqualizer.value ?? settings.system.player.equalizer);
+const bandPreview = reactive<Partial<Record<number, number>>>({});
+const preampPreview = ref<number>();
+const localBands = computed(() =>
+  equalizer.value.bands.map((gain, index) => bandPreview[index] ?? gain),
+);
+const localPreamp = computed(() => preampPreview.value ?? equalizer.value.preamp);
 
-watchEffect(() => {
+/**
+ * 把前置增益限制在当前平台支持的范围
+ * @param value - 滑杆或旧配置中的前置增益
+ * @returns 平台允许的前置增益
+ */
+const normalizePreamp = (value: number): number =>
+  isAndroid ? Math.min(PREAMP_MAX, Math.max(PREAMP_MIN, value)) : value;
+
+/**
+ * 比较两组频段增益是否一致
+ * @param left - 第一组增益
+ * @param right - 第二组增益
+ * @returns 是否完全一致
+ */
+const sameBands = (left: number[], right: number[]): boolean =>
+  left.length === right.length && left.every((gain, index) => gain === right[index]);
+
+/**
+ * 将均衡器变更保存到当前已生效的字段路径，等待期间保留最新选择
+ * @param changes - 此次编辑的均衡器字段
+ */
+const saveEqualizer = async (changes: Partial<EqualizerSettings>): Promise<void> => {
+  const current = equalizer.value;
+  const next: EqualizerSettings = {
+    ...current,
+    ...changes,
+    bands: [...(changes.bands ?? current.bands)],
+    preamp: normalizePreamp(changes.preamp ?? current.preamp),
+  };
+  pendingEqualizer.value = next;
+  try {
+    const persisted = settings.system.player.equalizer;
+    const writes: Promise<void>[] = [];
+    if (next.enabled !== persisted.enabled) {
+      writes.push(settings.setSystem("player.equalizer.enabled", next.enabled));
+    }
+    if (next.preset !== persisted.preset) {
+      writes.push(settings.setSystem("player.equalizer.preset", next.preset));
+    }
+    if (!sameBands(next.bands, persisted.bands)) {
+      writes.push(settings.setSystem("player.equalizer.bands", next.bands));
+    }
+    if (next.preamp !== persisted.preamp) {
+      writes.push(settings.setSystem("player.equalizer.preamp", next.preamp));
+    }
+    await Promise.all(writes);
+  } finally {
+    if (pendingEqualizer.value === next) pendingEqualizer.value = undefined;
+  }
+};
+
+/** Android 旧存档的负前置增益在打开面板时归零，避免保存后无法启用均衡器 */
+const normalizeLegacyPreamp = (): void => {
+  if (!isAndroid || !props.open) return;
   const eq = settings.system.player.equalizer;
-  if (!eq) return;
-  localBands.value = [...eq.bands];
-  localPreamp.value = eq.preamp ?? 0;
-});
+  if (!eq || eq.preamp >= PREAMP_MIN) return;
+  void saveEqualizer({ preamp: PREAMP_MIN });
+};
 
-const enabled = computed({
-  get: () => settings.system.player.equalizer?.enabled ?? false,
-  set: (value: boolean) => settings.setSystem("player.equalizer.enabled", value),
-});
-
-const currentPreset = computed(
-  () => (settings.system.player.equalizer?.preset ?? "flat") as EqualizerPreset,
+watch(
+  () => [props.open, settings.system.player.equalizer?.preamp] as const,
+  () => normalizeLegacyPreamp(),
+  { immediate: true },
 );
 
+const enabled = computed({
+  get: () => equalizer.value.enabled,
+  set: (value: boolean) => void saveEqualizer({ enabled: value }),
+});
+
+const currentPreset = computed(() => equalizer.value.preset);
+
+/**
+ * 切换预设并同时应用它的频段
+ * @param key - 选择的预设
+ */
 const applyPreset = (key: EqualizerPreset): void => {
   if (!enabled.value) return;
-  if (key === "custom") {
-    settings.setSystem("player.equalizer.preset", "custom");
-    return;
-  }
-  const bands = [...EQ_PRESETS[key]];
-  localBands.value = bands;
-  settings.setSystem("player.equalizer.bands", bands);
-  settings.setSystem("player.equalizer.preset", key);
+  void saveEqualizer(key === "custom" ? { preset: key } : { preset: key, bands: EQ_PRESETS[key] });
 };
 
-const onBandChange = (index: number, value: number): void => {
-  localBands.value[index] = value;
+/**
+ * 保存松手时的频段值，其他仍在拖动的频段留作预览
+ * @param index - 频段索引
+ * @param value - 松手时的增益
+ */
+const onBandCommit = (index: number, value: number): void => {
+  const bands = [...equalizer.value.bands];
+  bands[index] = value;
+  void saveEqualizer({ bands, preset: matchPreset(bands) });
+  delete bandPreview[index];
 };
 
-const onBandCommit = (): void => {
-  const bands = [...localBands.value];
-  const matched = matchPreset(bands);
-  settings.setSystem("player.equalizer.bands", bands);
-  settings.setSystem("player.equalizer.preset", matched);
-};
-
-const onPreampChange = (value: number): void => {
-  localPreamp.value = value;
-};
-
-const onPreampCommit = (): void => {
-  settings.setSystem("player.equalizer.preamp", localPreamp.value);
+/**
+ * 保存松手时的前级增益
+ * @param value - 松手时的前级增益
+ */
+const onPreampCommit = (value: number): void => {
+  void saveEqualizer({ preamp: value });
+  preampPreview.value = undefined;
 };
 
 const formatDb = (value: number): string => `${value > 0 ? "+" : ""}${value}dB`;
 
+/** 同时恢复频段和前级的默认值 */
 const handleReset = (): void => {
-  applyPreset("flat");
-  localPreamp.value = 0;
-  settings.setSystem("player.equalizer.preamp", 0);
+  if (enabled.value) void saveEqualizer({ preset: "flat", bands: EQ_PRESETS.flat, preamp: 0 });
 };
 </script>
 
@@ -159,8 +221,8 @@ const handleReset = (): void => {
               center-fill
               :thumb-size="16"
               :track-height="5"
-              @change="onPreampChange"
-              @drag-end="onPreampCommit"
+              @change="preampPreview = $event"
+              @update:model-value="onPreampCommit"
             >
               <template #popover="{ value }">{{ formatDb(value) }}</template>
             </SSlider>
@@ -189,8 +251,8 @@ const handleReset = (): void => {
               center-fill
               :thumb-size="16"
               :track-height="5"
-              @change="onBandChange(index, $event)"
-              @drag-end="onBandCommit"
+              @change="bandPreview[index] = $event"
+              @update:model-value="onBandCommit(index, $event)"
             >
               <template #popover="{ value }">{{ formatDb(value) }}</template>
             </SSlider>

@@ -7,14 +7,49 @@
  */
 
 /**
- * 归一化单条加速地址
+ * 判断地址中是否含有空白、控制字符或反斜杠
+ * @param value - 待校验的地址
+ * @returns 含有不安全字符时为 true
+ */
+const hasUnsafeUrlCharacter = (value: string): boolean =>
+  Array.from(value).some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return char.trim() === "" || code <= 0x1f || code === 0x7f || char === "\\";
+  });
+
+/**
+ * 判断更新地址是否为不含凭据、片段或控制字符的 HTTPS 地址
+ * @param value - 待校验的地址
+ * @returns 可交给更新请求与下载使用的 HTTPS 地址
+ */
+export const isHttpsUrl = (value: string): boolean => {
+  if (!value || hasUnsafeUrlCharacter(value)) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      Boolean(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * 归一化单条加速地址，只接受纯 HTTPS 源
  * @param mirror - 用户填写的地址
- * @returns 带尾部斜杠的前缀，不是 http(s) 地址时为空串
+ * @returns 带尾部斜杠的前缀，非 HTTPS 或带查询、片段、凭据时为空串
  */
 export const normalizeMirror = (mirror: string): string => {
   const value = mirror.trim();
-  if (!/^https?:\/\//i.test(value)) return "";
-  return value.endsWith("/") ? value : `${value}/`;
+  if (!isHttpsUrl(value)) return "";
+  const url = new URL(value);
+  if (url.search) return "";
+  const path = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
+  return `${url.origin}${path}`;
 };
 
 /**
@@ -25,9 +60,11 @@ export const normalizeMirror = (mirror: string): string => {
  * @returns 去重后的候选地址列表
  */
 export const buildMirrorUrls = (url: string, mirrors: string[], directFirst = false): string[] => {
+  if (!isHttpsUrl(url)) return [];
   const forwarded = mirrors
     .map(normalizeMirror)
     .filter(Boolean)
-    .map((prefix) => `${prefix}${url}`);
+    .map((prefix) => `${prefix}${url}`)
+    .filter(isHttpsUrl);
   return [...new Set(directFirst ? [url, ...forwarded] : [...forwarded, url])];
 };

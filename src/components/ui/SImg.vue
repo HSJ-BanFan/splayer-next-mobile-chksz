@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import defaultFallback from "@/assets/images/song.jpg";
+import { useDecodedImage } from "@/composables/useDecodedImage";
 
 export interface SImgProps {
   /** 图片地址 */
@@ -19,21 +20,16 @@ const emit = defineEmits<{
   load: [el: HTMLImageElement];
 }>();
 
-const isLoaded = ref(false);
+const {
+  decoded: isLoaded,
+  imageRef,
+  handleLoad: onLoad,
+  handleError: onError,
+} = useDecodedImage(() => props.src);
 
-const onLoad = (e: Event) => {
-  const target = e.target as HTMLImageElement;
-  target.style.opacity = "1";
-  isLoaded.value = true;
-  emit("load", target);
-};
-
-watch(
-  () => props.src,
-  () => {
-    isLoaded.value = false;
-  },
-);
+watch(isLoaded, (ready) => {
+  if (ready && imageRef.value) emit("load", imageRef.value);
+});
 </script>
 
 <template>
@@ -49,7 +45,7 @@ watch(
         class="absolute inset-0 w-full h-full object-cover z-0"
       />
     </Transition>
-    <!-- 封面：Transition 控制外层 div 的交叉淡入淡出，img 的 opacity 由 @load 单独控制 -->
+    <!-- 占位图保留到异步解码完成，避免未解码的封面出现空白或半张 -->
     <Transition
       enter-active-class="transition-opacity duration-200"
       leave-active-class="transition-opacity duration-200"
@@ -58,14 +54,16 @@ watch(
     >
       <div v-if="src" :key="src" class="absolute inset-0 z-1">
         <img
+          ref="imageRef"
           :src="src"
           :alt="alt"
           data-cover-image
-          class="w-full h-full object-cover opacity-0 transition-opacity duration-200"
+          class="w-full h-full object-cover transition-opacity duration-200"
+          :class="isLoaded ? 'opacity-100' : 'opacity-0'"
           decoding="async"
           loading="lazy"
           @load="onLoad"
-          @error="isLoaded = false"
+          @error="onError"
         />
       </div>
     </Transition>
