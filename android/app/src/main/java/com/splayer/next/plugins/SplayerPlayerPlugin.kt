@@ -528,6 +528,12 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 最近一次原生自动切歌尚未真正出声的曲目令牌，用于在切歌后迟到的 BUFFERING 时补挂看门狗 */
     private var pendingTransitionToken: String = ""
 
+    /** 后台播放出错后延迟执行的原生兜底跳下一首任务 */
+    private var backgroundErrorSkipTask: Runnable? = null
+
+    /** 本轮连续后台自动跳过的次数，重新载入、暂停、停止、回前台或播放恢复时清零 */
+    private var consecutiveBackgroundErrorSkips: Int = 0
+
     /** 最近一次未恢复的播放错误，供 WebView 后台冻结回前台后经快照补发恢复 */
     private var lastErrorMessage: String? = null
     private var lastErrorHttpStatus: Int? = null
@@ -1361,6 +1367,8 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     fun onAppForeground() {
         appInForeground = true
+        cancelBackgroundErrorSkip()
+        consecutiveBackgroundErrorSkips = 0
         val kind = focusWatchKind()
         if (kind == FocusWatchKind.NONE) return
         Log.i(TAG_SERVICE, "应用回到前台，检查焦点恢复 kind=$kind")
@@ -1522,6 +1530,8 @@ class SplayerPlaybackService : MediaSessionService() {
                 Player.STATE_READY -> {
                     ensureEqualizerApplied()
                     cancelTransitionWatchdog()
+                    cancelBackgroundErrorSkip()
+                    consecutiveBackgroundErrorSkips = 0
                     clearLastError()
                     resolvePrepared()
                     emitStateChanged()
@@ -1592,6 +1602,7 @@ class SplayerPlaybackService : MediaSessionService() {
                     }
                 } else {
                     cancelTransitionWatchdog()
+                    cancelBackgroundErrorSkip()
                     mainHandler.removeCallbacks(networkRecoverTask)
                     clearFocusObservationState()
                     player?.volume = targetVolume()
@@ -1642,6 +1653,7 @@ class SplayerPlaybackService : MediaSessionService() {
             SplayerPlayerBridge.emit("error", payload)
             failed?.invoke(message)
             emitStateChanged()
+            scheduleBackgroundErrorSkip(currentToken)
         }
     }
 
@@ -2000,6 +2012,7 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.removeCallbacks(positionTask)
         mainHandler.removeCallbacks(notificationKeepAliveTask)
         mainHandler.removeCallbacks(networkRecoverTask)
+        cancelBackgroundErrorSkip()
         lyricTimelines.clear()
         cancelTransitionWatchdog()
         if (networkCallbackRegistered) {
@@ -2068,6 +2081,8 @@ class SplayerPlaybackService : MediaSessionService() {
         onPrepareFailed = onFailed
         // 换曲前还在跑的淡入淡出与旧中断观察必须作废，否则收尾回调会把新曲的音量改掉
         cancelTransitionWatchdog()
+        cancelBackgroundErrorSkip()
+        consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         clearFocusObservationState()
         fadeInPending = false
@@ -2176,6 +2191,8 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 暂停播放，按设置淡出后再真正暂停，用户主动暂停要放弃焦点并清掉焦点中断标记 */
     fun pause() {
         val exo = player ?: return
+        cancelBackgroundErrorSkip()
+        consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         wantsPlay = false
         clearFocusObservationState()
@@ -2208,6 +2225,8 @@ class SplayerPlaybackService : MediaSessionService() {
     fun stop() {
         val exo = player ?: return
         cancelTransitionWatchdog()
+        cancelBackgroundErrorSkip()
+        consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         failPrepared("播放已停止")
         clearLastError()
@@ -3169,6 +3188,7 @@ class SplayerPlaybackService : MediaSessionService() {
         Log.i("SplayerSkip", "skip via transition mediaId=${mediaItem.mediaId}")
         // 曲目已经换了，上一首还在跑的淡入淡出、看门狗与旧错误记录必须作废
         cancelTransitionWatchdog()
+        cancelBackgroundErrorSkip()
         clearLastError()
         fadeInPending = false
         cancelFade()
@@ -3291,6 +3311,7 @@ class SplayerPlaybackService : MediaSessionService() {
             payload.put("position", position)
             SplayerPlayerBridge.emit("error", payload)
             emitStateChanged()
+            scheduleBackgroundErrorSkip(currentToken)
         }
         transitionWatchdogTask = task
         mainHandler.postDelayed(task, TRANSITION_PREPARE_TIMEOUT_MS)
@@ -3301,6 +3322,123 @@ class SplayerPlaybackService : MediaSessionService() {
         transitionWatchdogTask?.let { mainHandler.removeCallbacks(it) }
         transitionWatchdogTask = null
         pendingTransitionToken = ""
+    }
+
+    /** 取消尚未执行的后台错误兜底跳下一首任务 */
+    private fun cancelBackgroundErrorSkip() {
+        backgroundErrorSkipTask?.let { mainHandler.removeCallbacks(it) }
+        backgroundErrorSkipTask = null
+    }
+
+    /**
+     * 判断当前媒体项之后预置的下一首是否本地媒体
+     * @param exo - 播放器
+     * @returns 下一首存在且为 file:// 或 content:// 时返回 true
+     */
+    private fun isNextMediaItemLocal(exo: ExoPlayer): Boolean {
+        val current = exo.currentMediaItemIndex
+        val next = current + 1
+        if (current < 0 || next >= exo.mediaItemCount) return false
+        return isLocalMediaUri(exo.getMediaItemAt(next).localConfiguration?.uri?.toString())
+    }
+
+    /**
+     * 为后台播放错误安排原生兜底跳下一首
+     *
+     * 先给渲染层一个宽限期，期间唤醒的 WebView 可自行刷新地址并接管；
+     * 宽限期结束后由 [tryNativeBackgroundErrorSkip] 重新核对实时状态再决定是否跳过
+     * @param expectedToken - 出错时的当前曲目令牌
+     */
+    private fun scheduleBackgroundErrorSkip(expectedToken: String) {
+        cancelBackgroundErrorSkip()
+        val exo = player ?: return
+        val currentIndex = exo.currentMediaItemIndex
+        val canSchedule = shouldScheduleBackgroundErrorSkip(
+            appInForeground = appInForeground,
+            wantsPlay = wantsPlay,
+            pausedForFocus = focusInterrupted || sideChannelPaused,
+            repeatOne = repeatOne,
+            currentMediaItemIndex = currentIndex,
+            mediaItemCount = exo.mediaItemCount,
+            consecutiveSkips = consecutiveBackgroundErrorSkips,
+            networkConnected = networkConnected,
+            nextItemIsLocal = isNextMediaItemLocal(exo),
+        )
+        if (!canSchedule) {
+            val hasNextItem = currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount
+            if (!appInForeground &&
+                consecutiveBackgroundErrorSkips >= MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS &&
+                hasNextItem
+            ) {
+                ProcessGuard.note(
+                    this,
+                    "后台连续自动跳下一首已达上限 skips=$consecutiveBackgroundErrorSkips/$MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS token=$expectedToken",
+                )
+            }
+            return
+        }
+        val task = Runnable { tryNativeBackgroundErrorSkip(expectedToken) }
+        backgroundErrorSkipTask = task
+        mainHandler.postDelayed(task, BACKGROUND_ERROR_SKIP_DELAY_MS)
+        ProcessGuard.note(
+            this,
+            "后台播放出错，已安排 ${BACKGROUND_ERROR_SKIP_DELAY_MS}ms 后原生兜底跳下一首 token=$expectedToken state=${exo.playbackState}",
+        )
+    }
+
+    /**
+     * 宽限期结束后核对实时状态，仍停在后台空闲错误态时由原生跳到下一首预置曲目
+     * @param expectedToken - 调度兜底时的曲目令牌
+     */
+    private fun tryNativeBackgroundErrorSkip(expectedToken: String) {
+        backgroundErrorSkipTask = null
+        val exo = player ?: return
+        val decision = decideBackgroundErrorSkip(
+            appInForeground = appInForeground,
+            wantsPlay = wantsPlay,
+            pausedForFocus = focusInterrupted || sideChannelPaused,
+            playbackStateIdle = exo.playbackState == Player.STATE_IDLE,
+            expectedToken = expectedToken,
+            currentToken = currentToken,
+            lastErrorToken = lastErrorToken,
+            hasLastError = lastErrorMessage != null,
+            repeatOne = repeatOne,
+            currentMediaItemIndex = exo.currentMediaItemIndex,
+            mediaItemCount = exo.mediaItemCount,
+            consecutiveSkips = consecutiveBackgroundErrorSkips,
+            networkConnected = networkConnected,
+            nextItemIsLocal = isNextMediaItemLocal(exo),
+        )
+        if (decision is BackgroundErrorSkipDecision.NoSkip) {
+            ProcessGuard.note(
+                this,
+                "后台兜底跳下一首取消 reason=${decision.reason} token=$expectedToken",
+            )
+            return
+        }
+        val nextIndex = (decision as BackgroundErrorSkipDecision.SkipToIndex).nextIndex
+        consecutiveBackgroundErrorSkips += 1
+        Log.w(
+            TAG_SERVICE,
+            "后台错误兜底跳下一首 fromToken=$expectedToken toIndex=$nextIndex skips=$consecutiveBackgroundErrorSkips/$MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS",
+        )
+        ProcessGuard.note(
+            this,
+            "后台冻结兜底跳下一首 fromToken=$expectedToken toIndex=$nextIndex skips=$consecutiveBackgroundErrorSkips/$MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS",
+        )
+        mainHandler.removeCallbacks(networkRecoverTask)
+        clearLastError()
+        acquireFocusForPlayback()
+        exo.seekTo(nextIndex, 0L)
+        exo.prepare()
+        startPlayback()
+        if (exo.playbackState != Player.STATE_READY &&
+            currentToken.isNotEmpty() &&
+            transitionWatchdogTask == null
+        ) {
+            pendingTransitionToken = currentToken
+            armTransitionWatchdog(currentToken)
+        }
     }
 
     /** 就绪后把时长与格式回给渲染层 */
