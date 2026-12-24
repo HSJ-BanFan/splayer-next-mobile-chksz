@@ -534,6 +534,8 @@ export interface SystemConfig {
     neteaseScrobbleMode: NeteaseScrobbleMode;
     /** 通知栏把当前歌词行当作标题，曲名与歌手移到副标题 */
     notificationLyricAsTitle: boolean;
+    /** 通知栏歌词优先显示翻译，缺失译文时仍显示原文 */
+    notificationLyricShowTranslation: boolean;
     /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */
     registerOrpheusProtocol: boolean;
   };

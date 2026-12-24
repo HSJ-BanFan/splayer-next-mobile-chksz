@@ -474,7 +474,8 @@
       "daily": {
         "tag": "每日推薦",
         "title": "從「{song}」聽起",
-        "subtitle": "根據你的口味精選 · {count} 首"
+        "subtitle": "根據你的口味精選 · {count} 首",
+        "publicSubtitle": "官方公開推薦 · {count} 首"
       },
       "local": {
         "tag": "本機音樂庫",
@@ -1076,7 +1077,11 @@
         "lyrics": "類 Apple Music 歌詞顯示元件庫",
         "neteaseApi": "NCM API 備份 + 增強",
         "chkszSource": "開源音源外掛（ChKSz + 波點免費備援）"
-      }
+      },
+      "officialSite": "官方網站",
+      "qq": "QQ 群組",
+      "studio": "流葉科技工作室",
+      "afdian": "愛發電"
     },
     "storeVersion": "Store",
     "language": {
@@ -1638,7 +1643,10 @@
     },
     "desktopLyricFontWeight": {
       "label": "字重",
-      "description": "桌面歌詞的文字粗細"
+      "description": "桌面歌詞的文字粗細",
+      "normal": "常規",
+      "bold": "粗體",
+      "androidDescription": "Android 桌面歌詞僅支援常規與粗體"
     },
     "desktopLyricShowTranslation": {
       "label": "顯示翻譯",
@@ -2067,7 +2075,8 @@
         "desktopLyric": "桌面歌詞",
         "dynamicIsland": "靈動島歌詞",
         "taskbarLyric": "工作列歌詞"
-      }
+      },
+      "descriptionAndroid": "設定應用程式與歌詞字型，桌面歌詞請使用系統字型"
     },
     "systemMediaControls": {
       "label": "系統媒體控制",
@@ -2134,7 +2143,8 @@
       "desc": "登入後可取得對應平台的播放位址",
       "platform": {
         "qqmusic": "QQ 音樂",
-        "kugou": "酷狗音樂"
+        "kugou": "酷狗音樂",
+        "netease": "網易雲音樂"
       },
       "loginWeb": "網頁登入",
       "loginQr": "掃碼登入",
@@ -2152,8 +2162,29 @@
         "loginFailed": "{name} 登入失敗，請重試",
         "logoutDone": "已登出 {name}",
         "cookieSuccess": "{name} Cookie 設定成功",
-        "cookieInvalid": "Cookie 無效，請檢查後重試"
-      }
+        "cookieInvalid": "Cookie 無效，請檢查後重試",
+        "logoutFailed": "{name} 登出失敗，請重試"
+      },
+      "chooseLoginMethod": "選擇一種登入方式",
+      "stages": {
+        "opening": "正在開啟 {name} 登入頁…",
+        "awaitingUser": "請在登入頁完成 {name} 登入，完成後返回應用程式…",
+        "returning": "正在返回應用程式…",
+        "verifying": "正在確認 {name} 登入狀態…"
+      },
+      "notice": {
+        "canceled": "已取消登入，目前帳號未變更，可重新選擇登入方式",
+        "timeout": "登入逾時，請重新開啟網頁登入，或改用其他登入方式",
+        "webviewUnavailable": "目前裝置無法開啟登入頁，請改用其他登入方式",
+        "navigationBlocked": "登入頁跳轉被攔截，請重試或改用其他登入方式",
+        "bridgeError": "登入頁發生異常，請重試或改用其他登入方式",
+        "profileUnavailable": "未能確認 {name} 登入狀態，請重試或改用其他登入方式"
+      },
+      "alternatives": {
+        "generic": "{name} 網頁登入不可用時，可改用下方其他方式登入"
+      },
+      "cookieHint": "登入網頁版 {name} 後，從瀏覽器開發者工具複製 Cookie 並貼到下方",
+      "openWebLogin": "開啟 {name} 網頁登入"
     },
     "rememberWindowState": {
       "label": "記住視窗狀態",
@@ -2376,14 +2407,16 @@
       "description": "將全部設定項目還原為預設值，不影響播放清單與本機音樂庫",
       "button": "重設",
       "confirmTitle": "重設設定並重新啟動？",
-      "confirmDesc": "系統設定、介面偏好與主題將恢復為預設值，應用程式將重新啟動"
+      "confirmDesc": "系統設定、介面偏好與主題將恢復為預設值，應用程式將重新啟動",
+      "done": "設定已重設"
     },
     "resetAll": {
       "label": "清除全部資料",
       "description": "清空全部播放清單、登入狀態、快取並重設設定",
       "button": "清除",
       "confirmTitle": "清除全部資料並重新啟動？",
-      "confirmDesc": "將清空全部播放清單、登入狀態、快取並重設設定，應用程式將重新啟動，此操作無法復原"
+      "confirmDesc": "將清空全部播放清單、登入狀態、快取並重設設定，應用程式將重新啟動，此操作無法復原",
+      "done": "全部資料已清除"
     },
     "pluginImport": {
       "label": "匯入外掛"
@@ -2505,7 +2538,22 @@
         "apiLevel": "API 等級",
         "installed": "安裝",
         "updated": "更新",
-        "homepage": "首頁"
+        "homepage": "首頁",
+        "onlineCapabilities": "線上能力",
+        "onlineCapabilitiesNone": "未宣告線上平台能力",
+        "onlineFeatures": {
+          "search": "搜尋",
+          "songUrl": "播放位址",
+          "songDetail": "歌曲詳情",
+          "lyrics": "歌詞",
+          "comments": "評論",
+          "cover": "封面",
+          "album": "專輯",
+          "artist": "歌手",
+          "playlist": "歌單",
+          "recommend": "推薦",
+          "user": "使用者"
+        }
       },
       "grant": {
         "network": {
@@ -2725,6 +2773,17 @@
       "label": "服務條款與隱私權政策",
       "description": "查看目前生效的《服務條款》與《隱私權政策》全文",
       "open": "查看"
+    },
+    "audioFocusEnabled": {
+      "label": "音訊焦點",
+      "description": "不與其他應用程式一起播放"
+    },
+    "currentPlatformAccount": {
+      "label": "平台帳號"
+    },
+    "notificationLyricShowTranslation": {
+      "label": "顯示為翻譯",
+      "description": "開啟後通知列優先顯示翻譯歌詞，沒有翻譯時仍顯示原文"
     }
   },
   "collection": {
@@ -2938,5 +2997,49 @@
     "finish": "完成",
     "footer": "可隨時在「設定」中調整本次未設定的內容",
     "skip": "跳過"
+  },
+  "online": {
+    "actions": {
+      "search": "搜尋音樂",
+      "settings": "平台與帳號設定"
+    },
+    "loginRequired": {
+      "netease": "請先登入網易雲音樂後使用此功能"
+    },
+    "unavailable": {
+      "action": "目前選擇的平台暫不支援此功能，請前往搜尋或切換平台"
+    },
+    "home": {
+      "fallback": {
+        "title": "{platform}暫未提供此內容，目前由網易雲音樂備援",
+        "description": "推薦與個人化內容來自已登入的網易雲音樂帳號；搜尋與播放仍依所選平台路由"
+      },
+      "loginRequired": {
+        "title": "{platform}暫未接入個人化推薦，網易雲音樂備援還需要登入",
+        "description": "登入網易雲音樂後可使用推薦與私人 FM；也可以前往設定切換平台或調整網易雲音樂備援"
+      },
+      "unavailable": {
+        "title": "{platform}暫未接入首頁推薦與私人 FM",
+        "description": "可以使用搜尋尋找歌曲，或前往設定切換平台、開啟網易雲音樂備援"
+      }
+    },
+    "fallbackNote": "目前由網易雲音樂為{platform}備援提供{feature}",
+    "features": {
+      "personalFm": "私人 FM",
+      "dailyRecommend": "每日推薦",
+      "heartMode": "心動模式",
+      "likedSongs": "我喜歡的音樂",
+      "favorites": "我的收藏",
+      "homeDiscover": "首頁推薦"
+    },
+    "pages": {
+      "dailyLoginTitle": "登入網易雲音樂後查看每日推薦",
+      "dailyUnavailableTitle": "{platform}暫未提供每日推薦",
+      "favoritesLoginTitle": "登入網易雲音樂後管理收藏",
+      "favoritesUnavailableTitle": "{platform}暫未提供我的收藏",
+      "likedLoginTitle": "登入網易雲音樂後查看喜歡的音樂",
+      "likedUnavailableTitle": "{platform}暫未提供我喜歡的音樂",
+      "unavailableHint": "可以使用搜尋尋找音樂，或前往設定切換平台、開啟網易雲音樂備援"
+    }
   }
 }

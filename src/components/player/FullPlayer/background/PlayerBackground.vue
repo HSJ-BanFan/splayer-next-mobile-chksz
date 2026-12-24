@@ -3,6 +3,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
+import { resolveTrackCover } from "@shared/utils/track";
 import type { TitaniumRendererOptions } from "@applemusic-like-lyrics/core";
 
 /** 流体渲染器按需加载 */
@@ -59,7 +60,7 @@ const bgPlaying = computed(() => {
 });
 
 // 模糊模式：双缓冲层，切歌时交叉淡入淡出
-const initialCover = media.track?.cover || DEFAULT_COVER;
+const initialCover = resolveTrackCover(media.track) || DEFAULT_COVER;
 const blurLayers = reactive([
   { src: initialCover, active: true },
   { src: "", active: false },
@@ -68,44 +69,47 @@ let currentLayerIndex = 0;
 let preloadImg: HTMLImageElement | null = null;
 let switchToken = 0;
 
-watch([() => media.track?.cover, () => status.isPlayerExpanded], ([newCover, expanded]) => {
-  const targetCover = newCover || DEFAULT_COVER;
-  // 相同不切换
-  if (blurLayers[currentLayerIndex].src === targetCover) return;
-  const token = ++switchToken;
+watch(
+  [() => resolveTrackCover(media.track), () => status.isPlayerExpanded],
+  ([newCover, expanded]) => {
+    const targetCover = newCover || DEFAULT_COVER;
+    // 相同不切换
+    if (blurLayers[currentLayerIndex].src === targetCover) return;
+    const token = ++switchToken;
 
-  if (preloadImg) {
-    preloadImg.src = "";
-    preloadImg = null;
-  }
-  const nextIndex = currentLayerIndex === 0 ? 1 : 0;
-  const switchLayer = (src: string) => {
-    if (token !== switchToken) return;
-    preloadImg = null;
-    // 收起时直接替换当前图层，避免下次展开残留旧封面
-    if (!expanded) {
-      blurLayers[currentLayerIndex].src = src;
-      return;
+    if (preloadImg) {
+      preloadImg.src = "";
+      preloadImg = null;
     }
-    blurLayers[nextIndex].src = src;
-    nextTick(() => {
+    const nextIndex = currentLayerIndex === 0 ? 1 : 0;
+    const switchLayer = (src: string) => {
       if (token !== switchToken) return;
-      requestAnimationFrame(() => {
+      preloadImg = null;
+      // 收起时直接替换当前图层，避免下次展开残留旧封面
+      if (!expanded) {
+        blurLayers[currentLayerIndex].src = src;
+        return;
+      }
+      blurLayers[nextIndex].src = src;
+      nextTick(() => {
         if (token !== switchToken) return;
-        blurLayers[nextIndex].active = true;
-        blurLayers[currentLayerIndex].active = false;
-        currentLayerIndex = nextIndex;
+        requestAnimationFrame(() => {
+          if (token !== switchToken) return;
+          blurLayers[nextIndex].active = true;
+          blurLayers[currentLayerIndex].active = false;
+          currentLayerIndex = nextIndex;
+        });
       });
-    });
-  };
-  const img = new Image();
-  preloadImg = img;
-  img.src = targetCover;
-  img
-    .decode()
-    .then(() => switchLayer(targetCover))
-    .catch(() => switchLayer(DEFAULT_COVER));
-});
+    };
+    const img = new Image();
+    preloadImg = img;
+    img.src = targetCover;
+    img
+      .decode()
+      .then(() => switchLayer(targetCover))
+      .catch(() => switchLayer(DEFAULT_COVER));
+  },
+);
 
 onBeforeUnmount(() => {
   switchToken++;
@@ -146,7 +150,7 @@ onBeforeUnmount(() => {
     @transitionend="onFluidTransitionEnd"
   >
     <BackgroundRender
-      :album="media.track?.cover || DEFAULT_COVER"
+      :album="resolveTrackCover(media.track) || DEFAULT_COVER"
       :playing="bgPlaying"
       :fps="settings.player.playerBgFps"
       :flow-speed="settings.player.playerBgFlowSpeed"

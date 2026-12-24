@@ -4,7 +4,7 @@ import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 import ExternalApiStatusCard from "@/components/settings/custom/ExternalApiStatusCard.vue";
 import LastfmPanel from "@/components/settings/custom/LastfmPanel.vue";
-import { can } from "@/platform/capabilities";
+import { can, platform } from "@/platform/capabilities";
 import IconLucideGlobe from "~icons/lucide/globe";
 
 const servicesCategory: SettingCategory = {
@@ -13,6 +13,8 @@ const servicesCategory: SettingCategory = {
   sections: [
     {
       id: "network",
+      // Android 网络栈不读取桌面代理与网易云 RealIP 配置
+      visible: () => platform !== "android",
       items: [
         {
           key: "networkProxyProtocol",
@@ -73,6 +75,8 @@ const servicesCategory: SettingCategory = {
     },
     {
       id: "media",
+      // Android 由 Media3 固定接管系统媒体控制
+      visible: () => platform !== "android",
       items: [
         {
           key: "systemMediaControls",
@@ -84,6 +88,8 @@ const servicesCategory: SettingCategory = {
     },
     {
       id: "discord",
+      // Android 未接入 Discord RPC
+      visible: () => platform !== "android",
       items: [
         {
           key: "discordEnabled",
@@ -114,6 +120,8 @@ const servicesCategory: SettingCategory = {
     },
     {
       id: "lastfm",
+      // Android 未接入 Last.fm 授权与 Scrobble
+      visible: () => platform !== "android",
       items: [
         {
           key: "lastfmEnabled",

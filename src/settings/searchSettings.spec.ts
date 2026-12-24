@@ -7,11 +7,13 @@ vi.mock("@/settings/schema", () => ({ settingsSchema: fixtures.schema }));
 
 const messages: Record<string, string> = {
   "settings.group.player": "播放",
+  "settings.group.services": "服务",
   "settings.fade.label": "淡入淡出",
   "settings.fadeDuration.label": "淡入时长",
   "settings.hiddenItem.label": "隐藏项",
   "settings.keywordItem.label": "均衡器",
   "settings.keywordItem.kw": "EQ",
+  "settings.networkProxyProtocol.label": "网络代理",
 };
 
 const translate = (key: string): string => messages[key] ?? key;
@@ -59,5 +61,43 @@ describe("searchSettings", () => {
 
   it("空关键词不返回结果", () => {
     expect(searchSettings("  ", translate, hasKey)).toEqual([]);
+  });
+
+  it("隐藏分类、隐藏分区及无可见项的分区不参与搜索", () => {
+    fixtures.schema.push(
+      {
+        id: "hiddenServices",
+        icon: {},
+        visible: () => false,
+        sections: [
+          {
+            id: "network",
+            items: [{ key: "networkProxyProtocol", type: "select" }],
+          },
+        ],
+      },
+      {
+        id: "emptyServices",
+        icon: {},
+        sections: [
+          {
+            id: "network",
+            visible: () => false,
+            items: [{ key: "networkProxyProtocol", type: "select" }],
+          },
+          {
+            id: "empty",
+            items: [
+              {
+                key: "networkProxyProtocol",
+                type: "select",
+                visible: () => false,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    expect(searchSettings("网络代理", translate, hasKey)).toEqual([]);
   });
 });

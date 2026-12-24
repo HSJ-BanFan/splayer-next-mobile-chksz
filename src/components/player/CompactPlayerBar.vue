@@ -2,7 +2,7 @@
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { setPlayerExpanded } from "@/services/playerTransition";
-import { formatArtists } from "@shared/utils/track";
+import { formatArtists, resolveTrackCover } from "@shared/utils/track";
 import * as player from "@/core/player";
 import QueuePanel from "@/components/player/FullPlayer/shared/QueuePanel.vue";
 
@@ -14,7 +14,7 @@ const { isPlaying, isLoading } = storeToRefs(status);
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 
 /** 底栏只有 44px 见方，只取 300px 缩略图，不为这么小的尺寸解码大图 */
-const cover = computed(() => displayTrack.value?.cover);
+const cover = computed(() => resolveTrackCover(displayTrack.value));
 
 /** 歌手合并成一行纯文本，歌手跳转统一放在全屏播放页 */
 const artists = computed(() => formatArtists(displayTrack.value?.artists));

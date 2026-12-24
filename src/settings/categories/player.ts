@@ -7,7 +7,7 @@ import { getActiveDeviceId } from "@/core/player";
 import { setDeviceVolume } from "@/services/deviceVolume";
 import { useStatusStore } from "@/stores/status";
 import AutoMixComponents from "@/components/settings/custom/AutoMixComponents.vue";
-import { can } from "@/platform/capabilities";
+import { can, platform } from "@/platform/capabilities";
 
 const playerCategory: SettingCategory = {
   id: "player",
@@ -49,6 +49,7 @@ const playerCategory: SettingCategory = {
         {
           key: "loudnessNormalization",
           type: "switch",
+          visible: () => platform !== "android",
           binding: { store: "settings", path: "system.player.loudnessNormalization" },
           defaultValue: false,
           tag: { text: "Beta" },
@@ -105,6 +106,7 @@ const playerCategory: SettingCategory = {
         {
           key: "preloadNextTrack",
           type: "switch",
+          visible: () => platform !== "android",
           binding: { store: "settings", path: "player.preloadNextTrack" },
           defaultValue: false,
           confirm: {
@@ -130,6 +132,7 @@ const playerCategory: SettingCategory = {
     },
     {
       id: "playbackTransition",
+      visible: () => platform !== "android",
       tag: { text: "Beta" },
       items: [
         {
@@ -196,6 +199,7 @@ const playerCategory: SettingCategory = {
     },
     {
       id: "scrobble",
+      visible: () => platform !== "android",
       tag: { text: "Beta" },
       items: [
         {
@@ -257,6 +261,7 @@ const playerCategory: SettingCategory = {
 
     {
       id: "device",
+      visible: () => platform !== "android",
       items: [
         {
           key: "outputDevice",

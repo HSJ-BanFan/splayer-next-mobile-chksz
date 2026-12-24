@@ -16,6 +16,7 @@ import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
 import { formatTime } from "@/utils/time";
 import { handleError } from "@/utils/errors";
 import { formatFileSize } from "@/utils/format";
+import { resolveTrackCover } from "@shared/utils/track";
 import * as player from "@/core/player";
 import IconLucideLoaderCircle from "~icons/lucide/loader-circle";
 import IconLucideDownload from "~icons/lucide/download";
@@ -210,7 +211,10 @@ defineExpose({ playAll });
           </div>
           <!-- 信息 -->
           <div class="flex-1 min-w-0 flex items-center gap-3 lt-compact:gap-2">
-            <SImg :src="item.track.cover" class="size-12 rounded-lg shrink-0 lt-compact:size-10" />
+            <SImg
+              :src="resolveTrackCover(item.track)"
+              class="size-12 rounded-lg shrink-0 lt-compact:size-10"
+            />
             <div class="flex-1 min-w-0">
               <div class="flex items-start gap-1.5 min-w-0">
                 <span

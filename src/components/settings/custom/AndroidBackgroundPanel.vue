@@ -24,7 +24,7 @@ const openSystemSettings = (): void => {
           {{ t("settings.androidBackgroundPanel.description") }}
         </div>
       </div>
-      <SButton class="shrink-0 min-h-11" variant="secondary" @click="openSystemSettings">
+      <SButton class="shrink-0" variant="secondary" @click="openSystemSettings">
         {{ t("settings.androidBackgroundPanel.openSettings") }}
       </SButton>
     </div>

@@ -2,7 +2,21 @@ import type { SettingCategory, SettingSection } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import { isMac } from "@/utils/config";
 import { can, platform } from "@/platform/capabilities";
+import ExternalLyricFontWeight from "@/components/settings/custom/ExternalLyricFontWeight.vue";
+import {
+  resolveExternalLyricAlignOptions,
+  resolveExternalLyricAvailability,
+} from "@/settings/appearanceAvailability";
 import IconLucideMonitor from "~icons/lucide/monitor";
+
+const isAndroid = platform === "android";
+
+/** 读取当前平台与排列方向下 Android 浮窗真实支持的样式选项 */
+const currentLyricAvailability = () =>
+  resolveExternalLyricAvailability({
+    isAndroid,
+    orientation: useSettingsStore().system.desktopLyric.orientation,
+  });
 
 const desktopLyricSection: SettingSection = {
   id: "desktopLyric",
@@ -36,20 +50,32 @@ const desktopLyricSection: SettingSection = {
         return { value: n, label: `${n} px` };
       }),
     },
-    {
-      key: "desktopLyricFontWeight",
-      type: "slider",
-      binding: { store: "settings", path: "system.desktopLyric.fontWeight" },
-      min: 100,
-      max: 900,
-      step: 100,
-      defaultValue: 600,
-      marks: { 100: "100", 400: "400", 700: "700", 900: "900" },
-    },
+    ...(isAndroid
+      ? [
+          {
+            key: "desktopLyricFontWeight",
+            type: "custom" as const,
+            component: ExternalLyricFontWeight,
+            descriptionKey: "settings.desktopLyricFontWeight.androidDescription",
+          },
+        ]
+      : [
+          {
+            key: "desktopLyricFontWeight",
+            type: "slider" as const,
+            binding: { store: "settings" as const, path: "system.desktopLyric.fontWeight" },
+            min: 100,
+            max: 900,
+            step: 100,
+            defaultValue: 600,
+            marks: { 100: "100", 400: "400", 700: "700", 900: "900" },
+          },
+        ]),
     {
       key: "desktopLyricDoubleLine",
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.doubleLine" },
+      visible: () => currentLyricAvailability().doubleLine,
       defaultValue: true,
     },
     {
@@ -91,18 +117,14 @@ const desktopLyricSection: SettingSection = {
       key: "desktopLyricAlign",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.align" },
-      options: [
-        { value: "left", labelKey: "settings.desktopLyricAlign.left" },
-        { value: "center", labelKey: "settings.desktopLyricAlign.center" },
-        { value: "right", labelKey: "settings.desktopLyricAlign.right" },
-        { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
-      ],
+      options: resolveExternalLyricAlignOptions(isAndroid),
       defaultValue: "center",
     },
     {
       key: "desktopLyricWordByWord",
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.wordByWord" },
+      visible: () => currentLyricAvailability().wordByWord,
       defaultValue: true,
     },
     {
@@ -157,7 +179,6 @@ const desktopLyricSection: SettingSection = {
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.animation" },
       defaultValue: true,
-      visible: () => platform !== "android",
     },
     {
       key: "desktopLyricLimitBounds",
