@@ -64,6 +64,13 @@ vi.mock("../plugins/http", () => ({
   httpPlugin: { request: vi.fn(), clearCookies: vi.fn() },
 }));
 
+vi.mock("@/stores/library", () => ({
+  useLibraryStore: () => ({
+    setLiked: vi.fn(),
+    mergeNativeLikeChanges: vi.fn(async () => undefined),
+  }),
+}));
+
 // 原生预置下一项依赖完整 store（settings/status/media），单测里只关心适配器接线
 vi.mock("./nativeNextItem", () => ({
   armNativeNextItem: vi.fn(),
@@ -163,6 +170,86 @@ describe("原生播放失败归类", () => {
 
     expect(result.success).toBe(false);
     expect(result.success === false ? result.error : "").toBe(ErrorCode.MEDIA_URL_REJECTED);
+  });
+
+  it("中文载入超时归类为 NETWORK_TIMEOUT 而非通用 PLAYBACK_FAILED", async () => {
+    playerPlugin.load.mockRejectedValueOnce(new Error("载入超时"));
+    const api = await createApi();
+    const result = await api.load("https://m/slow.mp3");
+
+    expect(result.success).toBe(false);
+    expect(result.success === false ? result.error : "").toBe(ErrorCode.NETWORK_TIMEOUT);
+  });
+
+  it("HTTP 410 归类为直链失效，ExoPlayer 网络断流归类为 NETWORK_ERROR", async () => {
+    const api = await createApi();
+    await api.load("https://m/song.mp3");
+    const errors: unknown[] = [];
+    api.onEvent((event) => {
+      if (event.type === "sourceError") errors.push(event.data);
+    });
+
+    nativeHandlers.get("error")?.({
+      message: "[HttpStatus:410] ERROR_CODE_IO_BAD_HTTP_STATUS: Gone",
+      httpStatus: 410,
+      position: 54_321,
+      token: "1",
+    });
+    nativeHandlers.get("error")?.({
+      message: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: Connection reset",
+      position: 61_000,
+      token: "1",
+    });
+
+    expect(errors).toEqual([
+      expect.objectContaining({
+        error: ErrorCode.MEDIA_URL_REJECTED,
+        httpStatus: 410,
+        position: 54_321,
+      }),
+      expect.objectContaining({
+        error: ErrorCode.NETWORK_ERROR,
+        position: 61_000,
+      }),
+    ]);
+  });
+
+  it("后台冻结漏收 error 事件时，回前台对账从快照 lastError 补发一次 sourceError", async () => {
+    const api = await createApi();
+    await api.load("https://m/song.mp3");
+    const errors: unknown[] = [];
+    api.onEvent((event) => {
+      if (event.type === "sourceError") errors.push(event.data);
+    });
+
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "idle",
+      position: 0,
+      duration: 180_000,
+      volume: 1,
+      token: "1",
+      lastError: {
+        message: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: Socket closed",
+        position: 48_000,
+        token: "1",
+      },
+    });
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    await Promise.resolve();
+    // 同一报错再次回前台不重复补发
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(errors).toEqual([
+      expect.objectContaining({
+        error: ErrorCode.NETWORK_ERROR,
+        position: 48_000,
+      }),
+    ]);
   });
 });
 

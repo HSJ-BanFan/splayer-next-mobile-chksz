@@ -4,6 +4,18 @@ import { registerNativePlugin, subscribeNativeEvent } from "../native";
 /** 原生播放状态 */
 export type NativePlaybackState = "idle" | "buffering" | "playing" | "paused" | "stopped";
 
+/** 原生记录的最近一次未恢复播放错误，用于渲染层冻结后回前台补发恢复 */
+export interface NativePlayerError {
+  /** 原生异常描述 */
+  message: string;
+  /** 媒体 HTTP 状态码（仅 HTTP 错误存在） */
+  httpStatus?: number;
+  /** 报错时的播放位置毫秒 */
+  position?: number;
+  /** 错误所属曲目令牌 */
+  token: string;
+}
+
 /** 原生播放器快照 */
 export interface NativePlayerStatus {
   /** 播放状态 */
@@ -20,6 +32,8 @@ export interface NativePlayerStatus {
   currentMediaId?: string;
   /** 已预置进队列的下一首标识 */
   armedMediaId?: string;
+  /** 最近一次未恢复的播放错误，仅在播放器因报错停在 idle 时附带 */
+  lastError?: NativePlayerError;
 }
 
 /** 载入参数 */

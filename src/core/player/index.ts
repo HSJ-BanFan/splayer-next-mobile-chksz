@@ -355,8 +355,39 @@ const canRefreshUrl = (track: Track, failure: { error?: string; httpStatus?: num
   return (
     failure.error === ErrorCode.MEDIA_URL_EXPIRED ||
     failure.httpStatus === 401 ||
-    failure.httpStatus === 403
+    failure.httpStatus === 403 ||
+    failure.httpStatus === 410
   );
+};
+
+/** 播放途中发生网络断流、超时或直链被拒时允许原地重取地址续播 */
+const MID_PLAYBACK_RECOVERABLE_ERRORS = new Set<string>([
+  ErrorCode.NETWORK_ERROR,
+  ErrorCode.NETWORK_TIMEOUT,
+  ErrorCode.PLAYBACK_FAILED,
+  ErrorCode.MEDIA_URL_REJECTED,
+]);
+
+/**
+ * 判断播放进行中收到的原生输入故障是否适合重新取址并从断流位置续播
+ *
+ * 与首次加载时的 `canRefreshUrl` 区分：首次加载遇到网络故障不应放大成重复请求或自动换源，
+ * 但已经在播的在线/流媒体曲目遇到切网、超时、CDN 断连时，重取地址并定位到断流点续播
+ * 能避免无声停播；仍受 `sourceRecovery` 单位置单次恢复上限约束，不会无限循环
+ * @param track - 正在播放的歌曲
+ * @param failure - 原生播放故障
+ * @returns 是否允许原地重连续播
+ */
+const canRecoverMidPlayback = (
+  track: Track,
+  failure: { error?: string; httpStatus?: number; generation?: number },
+): boolean => {
+  if (track.source === "local" || failure.generation === undefined) return false;
+  if (failure.error && MID_PLAYBACK_RECOVERABLE_ERRORS.has(failure.error)) return true;
+  if (track.source !== "streaming" && (failure.httpStatus === 404 || failure.httpStatus === 410)) {
+    return true;
+  }
+  return false;
 };
 
 /**
@@ -628,7 +659,8 @@ export const recoverFromSourceFailure = async (
     isSkippableError(error)
       ? activeSourceProvider
       : undefined;
-  const canReload = brokenDiskSource || canRefreshUrl(track, failure);
+  const canReload =
+    brokenDiskSource || canRefreshUrl(track, failure) || canRecoverMidPlayback(track, failure);
   const position = failure.position;
   const progressed =
     failure.generation !== undefined &&

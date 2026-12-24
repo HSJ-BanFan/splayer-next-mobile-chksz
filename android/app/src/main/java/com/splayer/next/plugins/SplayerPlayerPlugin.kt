@@ -42,6 +42,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
@@ -69,6 +70,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.cos
@@ -162,6 +164,47 @@ private const val FOCUS_TRANSIENT_RESUME_DELAY_MS = 1_500L
 
 /** 中断期间观察其他应用播放活动的巡检间隔 */
 private const val FOCUS_WATCH_INTERVAL_MS = 500L
+
+/** 永久丢焦点后始终未观察到对方发声（静音视频广告/短促提示音）时的兜底续播等待（毫秒） */
+internal const val FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS = 4_000L
+
+/** 短暂丢焦点后既未收到 GAIN 又未观察到对方发声时的兜底续播等待（毫秒） */
+internal const val FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS = 6_000L
+
+/** 流媒体网络重试最少次数，吸收 Wi-Fi 与蜂窝切换时的短暂抖动 */
+private const val MEDIA_LOAD_MIN_RETRY_COUNT = 5
+
+/**
+ * 未观察到对方发声时，需要连续静默多久才触发兜底续播
+ * @param permanentLoss - 是否收到过永久丢失
+ * @returns 连续静默阈值（毫秒）
+ */
+internal fun unarmedFocusResumeDelayMs(permanentLoss: Boolean): Long =
+    if (permanentLoss) FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS
+    else FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS
+
+/**
+ * 判断尚未观察到对方发声时是否已满足兜底续播条件
+ *
+ * 静音自动播放广告或短于 400ms 的提示音抢占焦点后，系统里不会出现其他活跃音频配置；
+ * 确认当前没有通话、录音、闹钟等硬中断后，前台立即放行、后台连续静默达阈值即兜底恢复，
+ * 避免焦点状态机无限空转导致永久停播
+ * @param permanentLoss - 是否收到过永久丢失
+ * @param silentForMs - 无其他发声且无硬中断的连续静默毫秒数
+ * @param hardSideInterruption - 当前是否处于通话、录音或闹钟等硬中断
+ * @param appInForeground - 应用当前是否在前台
+ * @returns 是否应当置位续播条件
+ */
+internal fun shouldArmUnarmedFocusResume(
+    permanentLoss: Boolean,
+    silentForMs: Long,
+    hardSideInterruption: Boolean,
+    appInForeground: Boolean,
+): Boolean {
+    if (hardSideInterruption) return false
+    if (appInForeground) return true
+    return silentForMs >= unarmedFocusResumeDelayMs(permanentLoss)
+}
 
 /**
  * 判断丢失焦点后能否重新申请焦点续播
@@ -351,6 +394,27 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 载入失败回调 */
     private var onPrepareFailed: ((String) -> Unit)? = null
+
+    /** 载入超时任务，就绪、失败或重新载入时必须取消，避免旧任务误杀新曲加载 */
+    private var prepareTimeoutTask: Runnable? = null
+
+    /** 最近一次未恢复的播放错误，供 WebView 后台冻结回前台后经快照补发恢复 */
+    private var lastErrorMessage: String? = null
+    private var lastErrorHttpStatus: Int? = null
+    private var lastErrorPositionMs: Long = 0L
+    private var lastErrorToken: String = ""
+
+    /** 服务级复用的 OkHttp 客户端，共享连接池并放宽移动网络超时 */
+    private val sharedHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     /** 位置轮询句柄 */
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -720,6 +784,12 @@ class SplayerPlaybackService : MediaSessionService() {
             scheduleFocusReclaim(0L)
             return
         }
+        if (kind == FocusWatchKind.PAUSED && hasHardSideInterruption()) {
+            otherAudioQuietSince = 0L
+            mainHandler.removeCallbacks(focusReclaimTask)
+            rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+            return
+        }
         if (otherAudioActiveFor(kind)) {
             armResume()
             otherAudioQuietSince = 0L
@@ -727,14 +797,24 @@ class SplayerPlaybackService : MediaSessionService() {
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
-        if (!resumeArmed) {
-            otherAudioQuietSince = 0L
-            rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
-            return
-        }
         if (otherAudioQuietSince == 0L) otherAudioQuietSince = now
-        val requiredDelay = quietDelayFor(kind)
         val quietFor = now - otherAudioQuietSince
+        if (!resumeArmed) {
+            val permanent = kind == FocusWatchKind.COEXIST || focusLostPermanently
+            if (!shouldArmUnarmedFocusResume(
+                    permanentLoss = permanent,
+                    silentForMs = quietFor,
+                    hardSideInterruption = false,
+                    appInForeground = appInForeground,
+                )
+            ) {
+                rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+                return
+            }
+            resumeArmed = true
+            Log.i(TAG_SERVICE, "其他应用持续静默 ${quietFor}ms，触发兜底恢复焦点 kind=$kind")
+        }
+        val requiredDelay = quietDelayFor(kind)
         mainHandler.removeCallbacks(focusWatchTask)
         if (quietFor < requiredDelay) {
             scheduleFocusReclaim(requiredDelay - quietFor)
@@ -773,6 +853,11 @@ class SplayerPlaybackService : MediaSessionService() {
                 return
             }
         }
+        if (kind == FocusWatchKind.PAUSED && hasHardSideInterruption()) {
+            otherAudioQuietSince = 0L
+            rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+            return
+        }
         val active = otherAudioActiveFor(kind)
         if (active) {
             armResume()
@@ -780,14 +865,24 @@ class SplayerPlaybackService : MediaSessionService() {
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
-        if (!resumeArmed) {
-            otherAudioQuietSince = 0L
-            rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
-            return
-        }
         if (otherAudioQuietSince == 0L) otherAudioQuietSince = now
-        val requiredDelay = quietDelayFor(kind)
         val quietFor = now - otherAudioQuietSince
+        if (!resumeArmed) {
+            val permanent = kind == FocusWatchKind.COEXIST || focusLostPermanently
+            if (!shouldArmUnarmedFocusResume(
+                    permanentLoss = permanent,
+                    silentForMs = quietFor,
+                    hardSideInterruption = false,
+                    appInForeground = appInForeground,
+                )
+            ) {
+                rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+                return
+            }
+            resumeArmed = true
+            Log.i(TAG_SERVICE, "其他应用持续静默 ${quietFor}ms，触发兜底恢复焦点 kind=$kind")
+        }
+        val requiredDelay = quietDelayFor(kind)
         if (quietFor < requiredDelay) {
             scheduleFocusReclaim(requiredDelay - quietFor)
             return
@@ -1042,9 +1137,22 @@ class SplayerPlaybackService : MediaSessionService() {
             evaluateFocusRecovery(SystemClock.elapsedRealtime())
             return
         }
-        // 永久丢失后对方即使从未出声也不会再由系统递回 GAIN，回到前台可视为具备续播条件；
-        // 短暂丢失只有确实观察到对方发声才放行，避免打断录音等静默占用焦点的场景
-        if (focusLostPermanently) resumeArmed = true
+        if (hasHardSideInterruption()) {
+            otherAudioQuietSince = 0L
+            mainHandler.removeCallbacks(focusReclaimTask)
+            rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+            return
+        }
+        // 回到前台且没有通话、录音、闹钟等硬中断时，无论永久还是未归还的短暂丢失都放行续播检查
+        if (shouldArmUnarmedFocusResume(
+                permanentLoss = focusLostPermanently,
+                silentForMs = 0L,
+                hardSideInterruption = false,
+                appInForeground = true,
+            )
+        ) {
+            resumeArmed = true
+        }
         if (hasOtherAudioPlaying()) {
             armResume()
             otherAudioQuietSince = 0L
@@ -1112,6 +1220,7 @@ class SplayerPlaybackService : MediaSessionService() {
             RendererKeepAlive.update(playbackState != Player.STATE_IDLE, state)
             when (playbackState) {
                 Player.STATE_READY -> {
+                    clearLastError()
                     resolvePrepared()
                     emitStateChanged()
                     // 就绪后才有时长的真值，这里回写一次给会话元数据
@@ -1179,12 +1288,21 @@ class SplayerPlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             val failed = onPrepareFailed
             clearPrepared()
+            val message = describeError(error)
+            val status = httpStatusOf(error)
+            val position = max(0L, player?.currentPosition ?: 0L)
+            lastErrorMessage = message
+            lastErrorHttpStatus = status
+            lastErrorPositionMs = position
+            lastErrorToken = currentToken
+            Log.w(TAG_SERVICE, "播放出错 token=$currentToken pos=${position}ms msg=$message")
             val payload = JSObject()
-            payload.put("message", describeError(error))
+            payload.put("message", message)
             payload.put("token", currentToken)
-            httpStatusOf(error)?.let { payload.put("httpStatus", it) }
+            payload.put("position", position)
+            status?.let { payload.put("httpStatus", it) }
             SplayerPlayerBridge.emit("error", payload)
-            failed?.invoke(describeError(error))
+            failed?.invoke(message)
             emitStateChanged()
         }
     }
@@ -1571,6 +1689,9 @@ class SplayerPlaybackService : MediaSessionService() {
             onFailed("播放器尚未初始化")
             return
         }
+        // 新的载入请求取代尚未结束的旧请求，同时作废旧的超时任务，避免 15 秒后误杀本次加载
+        failPrepared("载入已取消")
+        clearLastError()
         currentToken = token
         onPrepared = onReady
         onPrepareFailed = onFailed
@@ -1596,7 +1717,9 @@ class SplayerPlaybackService : MediaSessionService() {
         val httpFactory = OkHttpDataSource.Factory(httpClient())
             .setDefaultRequestProperties(headers)
         val dataSource = DefaultDataSource.Factory(this, httpFactory)
-        val source = ProgressiveMediaSource.Factory(dataSource).createMediaSource(item)
+        val source = ProgressiveMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(MEDIA_LOAD_MIN_RETRY_COUNT))
+            .createMediaSource(item)
 
         exo.setMediaSource(source)
         // 只有确定会淡入时才先静音，关掉淡入淡出时必须直接给用户音量
@@ -1618,12 +1741,15 @@ class SplayerPlaybackService : MediaSessionService() {
         exo.playWhenReady = autoPlay
         exo.prepare()
 
-        mainHandler.postDelayed({ failPrepared("载入超时") }, PREPARE_TIMEOUT_MS)
+        val timeout = Runnable { failPrepared("载入超时") }
+        prepareTimeoutTask = timeout
+        mainHandler.postDelayed(timeout, PREPARE_TIMEOUT_MS)
     }
 
     /** 开始播放，从暂停或停止态起步时按设置淡入 */
     fun play() {
         if (player == null) return
+        clearLastError()
         wantsPlay = true
         clearFocusObservationState()
         acquireFocusForPlayback()
@@ -1704,6 +1830,8 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 停止播放并清空媒体项，事件里的 token 随之失效 */
     fun stop() {
         val exo = player ?: return
+        failPrepared("播放已停止")
+        clearLastError()
         wantsPlay = false
         clearFocusObservationState()
         abandonAudioFocus()
@@ -1838,7 +1966,9 @@ class SplayerPlaybackService : MediaSessionService() {
             .setMediaId(item.mediaId)
             .setMediaMetadata(withDurationFallback(item.metadata, baseMetadata.durationMs))
             .build()
-        return ProgressiveMediaSource.Factory(dataSource).createMediaSource(mediaItem)
+        return ProgressiveMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(MEDIA_LOAD_MIN_RETRY_COUNT))
+            .createMediaSource(mediaItem)
     }
 
     /** 把单曲循环与窗口循环落到播放器上，两者互斥 */
@@ -1965,6 +2095,15 @@ class SplayerPlaybackService : MediaSessionService() {
         payload.put("token", currentToken)
         payload.put("currentMediaId", exo?.currentMediaItem?.mediaId.orEmpty())
         payload.put("armedMediaIds", JSArray(armedMediaIds))
+        val errorMessage = lastErrorMessage
+        if (errorMessage != null && lastErrorToken == currentToken) {
+            val errorPayload = JSObject()
+            errorPayload.put("message", errorMessage)
+            errorPayload.put("position", lastErrorPositionMs)
+            errorPayload.put("token", lastErrorToken)
+            lastErrorHttpStatus?.let { errorPayload.put("httpStatus", it) }
+            payload.put("lastError", errorPayload)
+        }
         return payload
     }
 
@@ -2294,13 +2433,10 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun resolveUri(raw: String): Uri = resolveCompatUri(raw)
 
     /**
-     * 复用一份 OkHttp 客户端，跟随媒体数据传输
+     * 复用服务级 OkHttp 客户端，共享连接池并跟随媒体数据传输重定向
      * @returns OkHttp 客户端
      */
-    private fun httpClient(): OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private fun httpClient(): OkHttpClient = sharedHttpClient
 
     /**
      * 把播放器状态翻译成渲染层的状态名
@@ -2335,7 +2471,8 @@ class SplayerPlaybackService : MediaSessionService() {
             "advance reason=$reason mediaId=${mediaItem.mediaId} index=${exo.currentMediaItemIndex}/${exo.mediaItemCount} armed=$armedMediaIds",
         )
         Log.i("SplayerSkip", "skip via transition mediaId=${mediaItem.mediaId}")
-        // 曲目已经换了，上一首还在跑的淡入淡出必须作废，否则收尾回调会把新曲的音量改掉
+        // 曲目已经换了，上一首还在跑的淡入淡出与旧错误记录必须作废
+        clearLastError()
         fadeInPending = false
         cancelFade()
         // 窗口循环回到队首时 Media3 报的是 REPEAT，但曲目已经换了，按重播上报会让渲染层把进度归零
@@ -2395,10 +2532,20 @@ class SplayerPlaybackService : MediaSessionService() {
         callback?.invoke(message)
     }
 
-    /** 清空载入回调 */
+    /** 清空载入回调与超时任务 */
     private fun clearPrepared() {
+        prepareTimeoutTask?.let { mainHandler.removeCallbacks(it) }
+        prepareTimeoutTask = null
         onPrepared = null
         onPrepareFailed = null
+    }
+
+    /** 清空最近一次未恢复的播放错误记录 */
+    private fun clearLastError() {
+        lastErrorMessage = null
+        lastErrorHttpStatus = null
+        lastErrorPositionMs = 0L
+        lastErrorToken = ""
     }
 
     /**
