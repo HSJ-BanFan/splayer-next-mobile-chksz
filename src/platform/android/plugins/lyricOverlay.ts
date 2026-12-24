@@ -94,10 +94,20 @@ export interface SplayerLyricOverlayPlugin {
   isShowing: () => Promise<{ showing: boolean }>;
   /** 下发整首歌词 */
   setLines: (options: {
+    itemKey: string;
     lines: NativeOverlayLine[];
     title: string;
     artist: string;
   }) => Promise<void>;
+  /** 预取后续曲目的歌词，不立即替换当前浮窗 */
+  prefetchLines: (options: {
+    itemKey: string;
+    lines: NativeOverlayLine[];
+    title: string;
+    artist: string;
+  }) => Promise<void>;
+  /** 清空原生缓存的歌词时间轴 */
+  clearLyricCache: () => Promise<void>;
   /** 下发样式快照 */
   setStyle: (options: NativeOverlayStyle) => Promise<void>;
   /** 锚定播放进度 */

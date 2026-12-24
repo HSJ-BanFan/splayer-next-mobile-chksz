@@ -511,6 +511,26 @@ export const useSettingsStore = defineStore(
           console.warn("[settings] apply fade settings failed", error);
         }
       }
+      if (keyPath.startsWith("player.equalizer.")) {
+        const eq = system.player.equalizer;
+        if (eq) {
+          try {
+            let result: { success: boolean } | undefined;
+            if (keyPath === "player.equalizer.bands") {
+              result = await window.api.player.setEqualizerBands([...eq.bands]);
+            } else if (keyPath === "player.equalizer.preamp") {
+              result = await window.api.player.setPreampGain(eq.preamp);
+            } else if (keyPath === "player.equalizer.enabled") {
+              result = await window.api.player.setEqualizerEnabled(eq.enabled);
+            }
+            if (result && !result.success) {
+              console.error("[settings] 均衡器未能应用到当前输出", keyPath);
+            }
+          } catch (error) {
+            console.error("[settings] 均衡器应用失败", keyPath, error);
+          }
+        }
+      }
       return true;
     };
 

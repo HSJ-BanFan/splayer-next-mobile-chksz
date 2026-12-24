@@ -116,4 +116,24 @@ class AudioFocusPolicyTest {
         assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.VOICE_CALL))
         assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.CAMCORDER))
     }
+
+    @Test
+    fun tracksFocusRequestGenerationAndRejectsStaleCallbacks() {
+        val tracker = AudioFocusRequestTracker()
+        assertFalse(tracker.isCurrentRequest(0L))
+
+        val first = tracker.beginRequest()
+        assertTrue(tracker.isCurrentRequest(first))
+
+        tracker.invalidateRequests()
+        assertFalse(tracker.isCurrentRequest(first))
+
+        val second = tracker.beginRequest()
+        assertFalse(tracker.isCurrentRequest(first))
+        assertTrue(tracker.isCurrentRequest(second))
+
+        val third = tracker.beginRequest()
+        assertFalse(tracker.isCurrentRequest(second))
+        assertTrue(tracker.isCurrentRequest(third))
+    }
 }

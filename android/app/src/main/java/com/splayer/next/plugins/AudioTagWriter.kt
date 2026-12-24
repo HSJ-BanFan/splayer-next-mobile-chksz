@@ -360,6 +360,7 @@ internal object AudioTagWriter {
         val out = ByteArrayOutputStream()
         out.write(1)
         out.write("und".toByteArray(Charsets.ISO_8859_1))
+        out.write(byteArrayOf(0xFF.toByte(), 0xFE.toByte()))
         out.write(byteArrayOf(0, 0))
         out.write(byteArrayOf(0xFF.toByte(), 0xFE.toByte()))
         out.write(text.toByteArray(Charsets.UTF_16LE))

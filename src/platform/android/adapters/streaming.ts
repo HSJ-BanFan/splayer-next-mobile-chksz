@@ -1,4 +1,5 @@
 import type { Album, Artist, Playlist, Track } from "@shared/types/player";
+import type { LastfmApi } from "@shared/types/lastfm";
 import type {
   StreamingApi,
   StreamingConnectResult,
@@ -13,6 +14,7 @@ import type {
   StreamingSyncState,
 } from "@shared/types/streaming";
 import { parseStreamingSource } from "@shared/utils/streamingSource";
+import { getConfigValue } from "../core/settings-store";
 import { createOnlineApisApi } from "../online";
 import { joinPath, storePlugin } from "../plugins/store";
 import {
@@ -33,7 +35,6 @@ import type {
   StreamingPlaybackReport,
   StreamingPlaybackSource,
 } from "./streaming/types";
-import { stubApi } from "./stub";
 
 /** 服务器配置在 SharedPreferences 中的键，明文 JSON 存储 */
 const SERVERS_KEY = "streaming.servers";
@@ -45,6 +46,10 @@ const SNAPSHOT_DIR = "streaming";
 const SNAPSHOT_FORMAT = 1;
 /** 初始化时补齐封面的数量上限 */
 const COVER_BUDGET = 60;
+/** 流媒体总开关的配置路径 */
+const STREAMING_ENABLED_KEY = "streaming.enabled";
+/** 流媒体总开关关闭时的统一失败说明 */
+const STREAMING_DISABLED_ERROR = "流媒体已关闭，请在设置中启用";
 
 /** 持久化的服务器记录，含明文密码 */
 interface StoredServer {
@@ -96,12 +101,24 @@ interface SnapshotFile {
   playlists: Playlist[];
 }
 
+/** 一次同步任务的代次与取消控制器 */
+interface SyncRun {
+  /** 本次同步的取消控制器 */
+  controller: AbortController;
+  /** 单调递增的任务序号，用于隔离旧任务 */
+  id: number;
+}
+
 /** 内存中的登录会话，连接成功后缓存，断开即清除 */
 const sessions = new Map<string, StreamingAuthSession>();
 /** 正在进行的同步任务 */
-const runningSync = new Map<string, AbortController>();
+const runningSync = new Map<string, SyncRun>();
 /** 已完成同步的服务器，避免重复枚举 */
 const syncedServers = new Set<string>();
+/** 同步任务序号，每次启动或取消都会推进代次 */
+let nextSyncRunId = 0;
+/** 每台服务器串行发布快照，保证旧任务不能在写指针阶段覆盖新任务 */
+const publishQueues = new Map<string, Promise<unknown>>();
 /** 收藏变更监听 */
 const favoriteListeners = new Set<(change: StreamingFavoriteChange) => void>();
 /** 同步状态监听 */
@@ -208,6 +225,12 @@ const requireServer = (store: StoredStore, serverId: string): StoredServer => {
 };
 
 /**
+ * 判断流媒体总开关是否启用
+ * @returns 是否允许读取或连接流媒体服务
+ */
+const isStreamingEnabled = (): boolean => getConfigValue(STREAMING_ENABLED_KEY) === true;
+
+/**
  * 取得已登录的运行时配置
  *
  * Jellyfin / Emby 的会话缓存在内存中，失效后重新登录一次
@@ -223,6 +246,7 @@ const prepareRequest = async (
   adapter: StreamingAdapter;
   config: StreamingRuntimeConfig;
 }> => {
+  if (!isStreamingEnabled()) throw new Error(STREAMING_DISABLED_ERROR);
   const store = await readStore();
   const server = requireServer(store, serverId);
   const adapter = resolveStreamingAdapter(server.type);
@@ -355,32 +379,99 @@ const emptySnapshot = (): StreamingLibrarySnapshot => ({
  * 原生插件没有重命名能力，因此用代际文件名加指针代替 rename
  * @param server - 服务器记录
  * @param data - 已枚举完成的媒体库
+ * @param isCurrent - 发布期间同步任务是否仍是当前代次
  * @returns 无返回值
  */
 const publishSnapshot = async (
   server: StoredServer,
   data: Omit<SnapshotFile, "format" | "serverId" | "mediaRevision" | "syncedAt">,
+  isCurrent: () => boolean,
 ): Promise<void> => {
-  const payload: SnapshotFile = {
-    format: SNAPSHOT_FORMAT,
-    serverId: server.id,
-    mediaRevision: server.mediaRevision ?? 0,
-    syncedAt: Date.now(),
-    ...data,
+  const task = async (): Promise<void> => {
+    if (!isCurrent()) throw syncAbortedError();
+    const payload: SnapshotFile = {
+      format: SNAPSHOT_FORMAT,
+      serverId: server.id,
+      mediaRevision: server.mediaRevision ?? 0,
+      syncedAt: Date.now(),
+      ...data,
+    };
+    const paths = await storePlugin.getPaths();
+    const previous = await readSnapshotPointer(server.id);
+    const target = joinPath(paths, SNAPSHOT_DIR, `${server.id}-${crypto.randomUUID()}.json`);
+    const pointerKey = `${SNAPSHOT_POINTER_PREFIX}${server.id}`;
+    await storePlugin.writeText({ path: target, text: JSON.stringify(payload) });
+    if (!isCurrent()) {
+      await storePlugin.remove({ path: target }).catch(() => undefined);
+      throw syncAbortedError();
+    }
+    await storePlugin.setPref({ key: pointerKey, value: target });
+    if (!isCurrent()) {
+      // 指针写入期间被取消或取代，持有发布锁时回滚，旧任务不能留下可见结果
+      let rolledBack = true;
+      try {
+        if (previous && previous !== target) {
+          await storePlugin.setPref({ key: pointerKey, value: previous });
+        } else {
+          await storePlugin.removePref({ key: pointerKey });
+        }
+      } catch (error) {
+        rolledBack = false;
+        console.warn(`[android] 快照指针回滚失败 ${pointerKey}`, error);
+      }
+      if (rolledBack) await storePlugin.remove({ path: target }).catch(() => undefined);
+      throw syncAbortedError();
+    }
+    if (previous && previous !== target)
+      await storePlugin.remove({ path: previous }).catch((error: unknown) => {
+        console.warn(`[android] 旧快照删除失败 ${previous}`, error);
+      });
   };
-  const paths = await storePlugin.getPaths();
-  const previous = await readSnapshotPointer(server.id);
-  const generation = `${server.id}-${Date.now()}`;
-  const target = joinPath(paths, SNAPSHOT_DIR, `${generation}.json`);
-  await storePlugin.writeText({ path: target, text: JSON.stringify(payload) });
-  await storePlugin.setPref({
-    key: `${SNAPSHOT_POINTER_PREFIX}${server.id}`,
-    value: target,
-  });
-  if (previous && previous !== target)
-    await storePlugin.remove({ path: previous }).catch((error: unknown) => {
-      console.warn(`[android] 旧快照删除失败 ${previous}`, error);
-    });
+  const previousTask = publishQueues.get(server.id) ?? Promise.resolve();
+  const queued = previousTask.then(task, task);
+  publishQueues.set(server.id, queued);
+  const cleanup = (): void => {
+    if (publishQueues.get(server.id) === queued) publishQueues.delete(server.id);
+  };
+  void queued.then(cleanup, cleanup);
+  return queued;
+};
+
+/**
+ * 等待指定服务器的发布队列全部落定
+ * @param serverId - 服务器 ID
+ * @returns 当前队列无待处理任务时返回
+ */
+const waitForPublishQueue = async (serverId: string): Promise<void> => {
+  let pending = publishQueues.get(serverId);
+  while (pending) {
+    await pending.catch(() => undefined);
+    pending = publishQueues.get(serverId);
+  }
+};
+
+/**
+ * 构造同步取消错误
+ * @returns AbortError 异常
+ */
+const syncAbortedError = (): DOMException => new DOMException("同步已取消", "AbortError");
+
+/**
+ * 判断同步任务是否仍为当前代次
+ * @param serverId - 服务器 ID
+ * @param run - 发起任务时的同步代次
+ * @returns 是否仍可提交状态与结果
+ */
+const isCurrentSyncRun = (serverId: string, run: SyncRun): boolean =>
+  runningSync.get(serverId)?.id === run.id && !run.controller.signal.aborted;
+
+/**
+ * 要求同步任务仍是当前代次，否则中断执行
+ * @param serverId - 服务器 ID
+ * @param run - 发起任务时的同步代次
+ */
+const assertCurrentSyncRun = (serverId: string, run: SyncRun): void => {
+  if (!isCurrentSyncRun(serverId, run)) throw syncAbortedError();
 };
 
 /**
@@ -413,11 +504,12 @@ const emitFavoriteChanged = (change: StreamingFavoriteChange): void => {
  * @returns 是否有任务被取消
  */
 export const cancelStreamingSync = (serverId: string): boolean => {
-  const controller = runningSync.get(serverId);
-  if (!controller) return false;
-  controller.abort();
+  const run = runningSync.get(serverId);
+  if (!run) return false;
   runningSync.delete(serverId);
   syncedServers.delete(serverId);
+  run.controller.abort();
+  emitSyncState({ serverId, state: "cancelled" });
   return true;
 };
 
@@ -427,37 +519,49 @@ export const cancelStreamingSync = (serverId: string): boolean => {
  * @returns 是否成功
  */
 const runSync = async (serverId: string): Promise<boolean> => {
+  const run: SyncRun = { controller: new AbortController(), id: (nextSyncRunId += 1) };
+  runningSync.set(serverId, run);
   emitSyncState({ serverId, state: "running" });
-  const controller = new AbortController();
-  runningSync.set(serverId, controller);
   try {
-    const { server, adapter, config } = await prepareRequest(serverId, controller.signal);
+    const { server, adapter, config } = await prepareRequest(serverId, run.controller.signal);
+    assertCurrentSyncRun(serverId, run);
     const songs: Track[] = [];
     if (adapter.scanSongs) {
-      for await (const batch of adapter.scanSongs(config)) songs.push(...batch);
+      for await (const batch of adapter.scanSongs(config)) {
+        assertCurrentSyncRun(serverId, run);
+        songs.push(...batch);
+      }
     } else {
       songs.push(
         ...(await streamPages(
           (params) => adapter.listSongs(config, params),
           (track) => track.originalId,
-          controller.signal,
+          run.controller.signal,
         )),
       );
     }
+    assertCurrentSyncRun(serverId, run);
     const albums = await streamPages(
       (params) => adapter.listAlbums(config, params),
       (album) => album.id,
-      controller.signal,
+      run.controller.signal,
     );
+    assertCurrentSyncRun(serverId, run);
     const artists = await adapter.listArtists(config);
+    assertCurrentSyncRun(serverId, run);
     const playlists = await adapter.listPlaylists(config);
-    if (controller.signal.aborted) throw new DOMException("同步已取消", "AbortError");
-    await publishSnapshot(server, { songs, albums, artists, playlists });
+    assertCurrentSyncRun(serverId, run);
+    await publishSnapshot(server, { songs, albums, artists, playlists }, () =>
+      isCurrentSyncRun(serverId, run),
+    );
+    if (!isCurrentSyncRun(serverId, run)) return false;
     syncedServers.add(server.id);
     emitSyncState({ serverId, state: "completed" });
     emitLibraryUpdated(serverId);
     return true;
   } catch (error) {
+    // 被新代次取代或主动取消的任务已经由取消方通知状态，旧任务不得再改状态
+    if (!isCurrentSyncRun(serverId, run)) return false;
     const aborted = error instanceof DOMException && error.name === "AbortError";
     syncedServers.delete(serverId);
     emitSyncState({
@@ -467,8 +571,7 @@ const runSync = async (serverId: string): Promise<boolean> => {
     });
     return false;
   } finally {
-    // 强制重新同步时旧任务可能晚于新任务结束，只在仍是自己注册时清理
-    if (runningSync.get(serverId) === controller) runningSync.delete(serverId);
+    if (runningSync.get(serverId)?.id === run.id) runningSync.delete(serverId);
   }
 };
 
@@ -539,6 +642,7 @@ export const createStreamingApi = (): StreamingApi => {
         password: normalized.password || server.password,
       };
       if (identityChanged(server, merged)) {
+        cancelStreamingSync(serverId);
         merged.revision = (server.revision ?? 0) + 1;
         merged.mediaRevision = (server.mediaRevision ?? 0) + 1;
         merged.lastConnected = undefined;
@@ -558,6 +662,8 @@ export const createStreamingApi = (): StreamingApi => {
       store.servers = store.servers.filter((item) => item.id !== serverId);
       if (store.activeServerId === serverId) store.activeServerId = null;
       await writeStore(store);
+      // 取消只设置中止标记，写指针中的发布仍需等待其回滚或清理后再删除最终结果
+      await waitForPublishQueue(serverId);
       const pointer = await readSnapshotPointer(serverId);
       if (pointer)
         await storePlugin.remove({ path: pointer }).catch((error: unknown) => {
@@ -575,6 +681,8 @@ export const createStreamingApi = (): StreamingApi => {
     },
 
     async testConnection(input, serverId) {
+      if (!isStreamingEnabled())
+        return { ok: false, error: STREAMING_DISABLED_ERROR, code: "unknown" };
       const normalized = normalizeInput(input);
       let password = normalized.password;
       if (!password && serverId) {
@@ -649,6 +757,10 @@ export const createStreamingApi = (): StreamingApi => {
       const server = requireServer(store, serverId);
       const snapshot = await readSnapshot(server);
       if (!snapshot) return emptySnapshot();
+      if (!isStreamingEnabled()) {
+        const { songs, albums, artists, playlists } = snapshot;
+        return { songs, albums, artists, playlists };
+      }
       try {
         const { adapter, config } = await prepareRequest(serverId);
         return {
@@ -670,6 +782,7 @@ export const createStreamingApi = (): StreamingApi => {
     },
 
     async sync(serverId, force) {
+      if (!isStreamingEnabled()) return false;
       if (runningSync.has(serverId)) {
         if (!force) return true;
         cancelStreamingSync(serverId);
@@ -805,7 +918,38 @@ export const reportStreamingPlayback = async (
 export const createApisApi = (): Window["api"]["apis"] => createOnlineApisApi();
 
 /**
- * 创建 Last.fm 占位实现
- * @returns 恒为不支持结果的 API
+ * 创建 Android Last.fm 实现
+ *
+ * Android 未接入 Last.fm 授权与 Scrobble，连接返回失败，喜欢同步明确拒绝
+ * @returns Last.fm API
  */
-export const createLastfmApi = () => stubApi<Window["api"]["lastfm"]>("lastfm");
+export const createLastfmApi = (): LastfmApi => ({
+  /**
+   * 返回未授权失败
+   * @returns 连接结果为失败
+   */
+  async connect() {
+    return { connected: false, reason: "error" };
+  },
+  /**
+   * 没有可取消的授权流程
+   */
+  cancelConnect: () => Promise.resolve(),
+  /**
+   * 没有可断开的授权
+   */
+  disconnect: () => Promise.resolve(),
+  /**
+   * 返回未连接状态
+   * @returns Last.fm 状态
+   */
+  async getStatus() {
+    return { connected: false, username: "" };
+  },
+  /**
+   * 明确拒绝喜欢同步
+   */
+  async love() {
+    throw new Error("当前平台不支持 Last.fm");
+  },
+});

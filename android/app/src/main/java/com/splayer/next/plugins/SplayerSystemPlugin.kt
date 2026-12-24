@@ -35,6 +35,9 @@ class SplayerSystemPlugin : Plugin() {
         /** 脚本送达事件，渲染层收到后立刻去取待导入脚本 */
         private const val EVENT_SCRIPT_IMPORT = "scriptImport"
 
+        /** 单张图片回传上限，避免把超大原图整体读入内存并做 Base64 */
+        private const val MAX_PICK_IMAGE_BYTES = 10L * 1024L * 1024L
+
         /** 当前插件实例，渲染层还没加载时为空 */
         @Volatile
         private var instance: SplayerSystemPlugin? = null
@@ -175,13 +178,17 @@ class SplayerSystemPlugin : Plugin() {
         val resolver = getContext().contentResolver
         Thread {
             try {
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes = resolver.openInputStream(uri)?.use { stream ->
+                    BoundedRead.readBounded(stream, MAX_PICK_IMAGE_BYTES)
+                }
                     ?: throw IllegalStateException("无法读取所选图片")
                 val mimeType = resolver.getType(uri) ?: "application/octet-stream"
                 call.resolve(JSObject().apply {
                     put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
                     put("mimeType", mimeType)
                 })
+            } catch (error: BoundedRead.LimitExceededException) {
+                call.reject("所选图片超过 ${error.limit} 字节上限", "IMAGE_TOO_LARGE")
             } catch (error: Exception) {
                 call.reject("读取图片失败: ${error.message}", "IMAGE_READ_FAILED")
             }

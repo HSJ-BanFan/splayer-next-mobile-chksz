@@ -112,6 +112,38 @@ internal fun shouldDuckForFocusLoss(
     playWhenReady: Boolean,
 ): Boolean = wantsPlay && !interrupted && playWhenReady
 
+/**
+ * 音频焦点请求代次追踪器
+ *
+ * 每次创建或放弃系统焦点请求时递增代次，监听器回调先校验代次是否仍有效，
+ * 避免系统迟到的旧回调误暂停或误续播
+ */
+internal class AudioFocusRequestTracker {
+    /** 当前有效请求代次，0 表示尚无有效请求 */
+    private var requestGeneration: Long = 0L
+
+    /**
+     * 开启新一轮焦点请求并返回本次代次
+     * @returns 新请求的代次令牌
+     */
+    fun beginRequest(): Long {
+        requestGeneration += 1
+        return requestGeneration
+    }
+
+    /** 作废当前及此前所有请求，使迟到的系统焦点回调全部失效 */
+    fun invalidateRequests() {
+        requestGeneration += 1
+    }
+
+    /**
+     * 判断系统焦点回调是否仍属于当前有效请求
+     * @param token - 创建焦点监听时捕获的代次令牌
+     * @returns 代次仍为当前请求时为 true
+     */
+    fun isCurrentRequest(token: Long): Boolean = token > 0L && token == requestGeneration
+}
+
 /** 音频模式偏好读写，播放服务被系统或通知重启时仍能拿到上次选择 */
 internal object AudioFocusModeStore {
     private const val PREFS_NAME = "splayer_audio_focus"
