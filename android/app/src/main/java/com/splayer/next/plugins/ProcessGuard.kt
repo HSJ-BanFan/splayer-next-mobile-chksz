@@ -26,6 +26,12 @@ object ProcessGuard {
     /** 外部存储上的日志文件名 */
     private const val LOG_FILE = "keepalive.log"
 
+    /** 日志文件体积上限（256KB），超过后保留最新一半，避免长期驻留撑大存储 */
+    private const val MAX_LOG_BYTES = 256 * 1024L
+
+    /** 截断后保留的尾部大小（128KB） */
+    private const val KEEP_LOG_BYTES = 128 * 1024
+
     /** 日志标签 */
     private const val TAG = "SplayerKeepalive"
 
@@ -70,8 +76,28 @@ object ProcessGuard {
         Log.w(TAG, line)
         runCatching {
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
-            File(dir, LOG_FILE).appendText("${format(System.currentTimeMillis())} $line\n")
+            val file = File(dir, LOG_FILE)
+            trimIfOversized(file)
+            file.appendText("${format(System.currentTimeMillis())} $line\n")
         }
+    }
+
+    /** 超过体积上限时按行边界保留最新尾部内容 */
+    private fun trimIfOversized(file: File) {
+        if (!file.exists() || file.length() <= MAX_LOG_BYTES) return
+        val bytes = file.readBytes()
+        if (bytes.size <= KEEP_LOG_BYTES) return
+        val start = bytes.size - KEEP_LOG_BYTES
+        val newline = bytes.indexOf('\n'.code.toByte(), start)
+        val cut = if (newline in start until bytes.size - 1) newline + 1 else start
+        file.writeBytes(bytes.copyOfRange(cut, bytes.size))
+    }
+
+    private fun ByteArray.indexOf(target: Byte, fromIndex: Int): Int {
+        for (i in fromIndex until size) {
+            if (this[i] == target) return i
+        }
+        return -1
     }
 
     /**

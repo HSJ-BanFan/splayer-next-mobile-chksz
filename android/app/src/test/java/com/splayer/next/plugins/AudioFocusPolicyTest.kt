@@ -87,4 +87,33 @@ class AudioFocusPolicyTest {
         assertTrue(hasOtherPlaybackAmongConfigs(2))
         assertTrue(hasOtherPlaybackAmongConfigs(3))
     }
+
+    @Test
+    fun filtersNonCompetingSystemPlaybackUsages() {
+        assertFalse(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION))
+        assertFalse(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_NOTIFICATION))
+        assertFalse(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT))
+        assertFalse(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY))
+        assertFalse(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING))
+
+        assertTrue(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_MEDIA))
+        assertTrue(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION))
+        assertTrue(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_ALARM))
+        assertTrue(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE))
+        assertTrue(isCompetingPlaybackUsage(android.media.AudioAttributes.USAGE_GAME))
+    }
+
+    @Test
+    fun excludesAlwaysOnAndSystemRecordingSourcesFromHardInterruptions() {
+        assertFalse(isHardRecordingSource(1999)) // HOTWORD
+        assertFalse(isHardRecordingSource(1998)) // RADIO_TUNER
+        assertFalse(isHardRecordingSource(1997)) // ECHO_REFERENCE
+        assertFalse(isHardRecordingSource(android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX))
+        assertFalse(isHardRecordingSource(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION))
+
+        assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.MIC))
+        assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION))
+        assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.VOICE_CALL))
+        assertTrue(isHardRecordingSource(android.media.MediaRecorder.AudioSource.CAMCORDER))
+    }
 }
