@@ -4,7 +4,14 @@ import type { QualityLevel } from "@/utils/quality";
 import { qqmusicCall } from "@/apis/qqmusic";
 
 export type QQMusicPlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
+  | {
+      available: true;
+      url: string;
+      isTrial: boolean;
+      quality?: string;
+      isFallback?: boolean;
+    }
+  | { available: false; errorCode: ErrorCode };
 
 interface SongUrlData {
   id: string;
@@ -42,6 +49,8 @@ export const resolveQQMusicUrl = async (
         available: true,
         url: item.url,
         isTrial: false,
+        quality: item.level,
+        isFallback: item.isFallback,
       };
     }
 

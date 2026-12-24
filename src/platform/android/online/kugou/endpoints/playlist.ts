@@ -1,21 +1,19 @@
 /**
- * 酷狗歌单详情与曲目
+ * 酷狗公开歌单详情
  *
- * 与 electron/main/apis/kugou/modules/playlist.ts 协议对齐：
- * 数字旧歌单 ID 先解析为 global_specialid，再分页拉取完整曲目
+ * 数字歌单先换为 global_collection_id，再按起始索引分页取完整歌曲
  */
 
-import type { KGSong } from "@shared/types/platform/kugou";
 import type { PlatformModule } from "../../http";
 import { decodeName, fillCover } from "../config";
-import { fetchAllPages } from "../pagination";
+import { fetchAllPages } from "../core/pagination";
+import { normalizeKGSong } from "../core/song";
 import { kgGatewayRequest, kgRequest } from "../request";
-import { normalizeKGSong } from "../song";
 
-/** 每页条数，与桌面版一致 */
+/** 歌单每页条数，同时作为起始索引步长 */
 const PAGE_SIZE = 300;
 
-/** 歌单基础信息 */
+/** 歌单元数据 */
 interface RawPlaylistInfo {
   name?: string;
   intro?: string;
@@ -23,7 +21,7 @@ interface RawPlaylistInfo {
   list_create_username?: string;
 }
 
-/** 歌单曲目原始字段 */
+/** 新版歌单歌曲字段 */
 interface RawPlaylistSong {
   hash: string;
   audio_id?: number;
@@ -42,22 +40,18 @@ interface RawPlaylistSong {
   trans_param?: { union_cover?: string; songname_suffix?: string };
 }
 
-/** 歌单分页响应 */
+/** 歌单歌曲分页响应 */
 interface PlaylistPageResponse {
-  data?: {
-    count?: number;
-    list_info?: RawPlaylistInfo;
-    songs?: RawPlaylistSong[];
-  };
+  data: { count: number; list_info: RawPlaylistInfo; songs: RawPlaylistSong[] };
 }
 
 /**
- * 把歌单曲目适配为统一的 KGSong
- * @param raw - 歌单歌曲上游字段
- * @returns 包含专辑与歌手身份的歌曲
+ * 把新版歌单歌曲适配为公共歌曲结构
+ * @param raw - 歌单歌曲
+ * @returns 包含专辑和歌手身份的歌曲
  */
-const normalizePlaylistSong = (raw: RawPlaylistSong): KGSong => {
-  const variants = new Map((raw.relate_goods ?? []).map((variant) => [variant.level, variant]));
+const normalizePlaylistSong = (raw: RawPlaylistSong) => {
+  const variants = new Map(raw.relate_goods?.map((variant) => [variant.level, variant]));
   const name = raw.name || "";
   const separator = name.indexOf(" - ");
   return normalizeKGSong({
@@ -94,9 +88,9 @@ const normalizePlaylistSong = (raw: RawPlaylistSong): KGSong => {
 };
 
 /**
- * 获取歌单详情与完整曲目，兼容旧版数字歌单 ID
- * @param params - `{ id }`，支持 global_specialid 或数字 specialid
- * @returns `{ code: 200, id, name, creator, cover, total, songs }`
+ * 获取公开歌单详情与完整歌曲
+ * @param params - `{ id }`，也兼容 specialid 与 special_id
+ * @returns 歌单资料与全量歌曲
  */
 export const kgPlaylist: PlatformModule = async (params) => {
   const id = String(params.id ?? params.specialid ?? params.special_id ?? "").trim();
@@ -105,7 +99,7 @@ export const kgPlaylist: PlatformModule = async (params) => {
   let globalId = id;
   if (/^\d+$/.test(id)) {
     const response = await kgRequest<{ data?: { global_specialid?: string } }>(
-      `http://mobilecdn.kugou.com/api/v3/special/info?specialid=${encodeURIComponent(id)}&format=json`,
+      `https://mobilecdn.kugou.com/api/v3/special/info?specialid=${id}&format=json`,
     );
     globalId = response.data?.global_specialid ?? "";
     if (!globalId) throw new Error("KG 歌单不存在或不可访问");
@@ -128,11 +122,8 @@ export const kgPlaylist: PlatformModule = async (params) => {
         },
       },
     );
-    if (page === 1) info = response.data?.list_info;
-    return {
-      items: (response.data?.songs ?? []).map(normalizePlaylistSong),
-      total: response.data?.count,
-    };
+    if (page === 1) info = response.data.list_info;
+    return { items: response.data.songs.map(normalizePlaylistSong), total: response.data.count };
   }, PAGE_SIZE);
 
   return {

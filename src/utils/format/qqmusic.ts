@@ -65,7 +65,8 @@ const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number
 };
 
 export const qqSongToTrack = (song: QMSong): Track => {
-  const cover = song.cover || (song.albumMid ? qqAlbumCover(song.albumMid) : undefined);
+  const cover = song.cover?.trim() || undefined;
+  const albumCover = song.albumMid ? qqAlbumCover(song.albumMid) : undefined;
   const audio = qqTrackQuality(song);
   return {
     id: song.mid || song.id,
@@ -78,7 +79,15 @@ export const qqSongToTrack = (song: QMSong): Track => {
       : song.artist
         ? [{ name: song.artist }]
         : [],
-    album: song.album ? { id: song.albumMid, name: song.album, cover, year: song.year } : undefined,
+    album: song.album
+      ? {
+          id: song.albumMid,
+          name: song.album,
+          cover: albumCover,
+          coverOriginal: song.albumMid ? qqAlbumCover(song.albumMid, 800) : undefined,
+          year: song.year,
+        }
+      : undefined,
     disc: song.disc,
     track: song.track,
     year: song.year,
@@ -87,9 +96,8 @@ export const qqSongToTrack = (song: QMSong): Track => {
     fileSize: audio?.fileSize,
     fee: qqTrackFee(song),
     explicit: song.explicit || undefined,
-    cover,
-    coverOriginal:
-      song.coverOriginal || (song.albumMid ? qqAlbumCover(song.albumMid, 800) : undefined),
+    cover: cover,
+    coverOriginal: song.coverOriginal?.trim() || cover,
   };
 };
 

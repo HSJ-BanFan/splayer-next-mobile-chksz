@@ -1,15 +1,14 @@
 /**
- * 酷狗资源歌曲归一化
+ * 酷狗资源歌曲的统一归一化
  *
- * 与 electron/main/apis/kugou/core/song.ts 的字段规则保持一致，
- * 把专辑、歌手等列表接口返回的扁平歌曲结构转成渲染层使用的 KGSong
+ * 歌单、专辑与歌手接口返回的歌曲结构不同，统一适配到 KGSong 供渲染层直接使用
  */
 
 import type { KGSong, Quality } from "@shared/types/platform/kugou";
 import { isExplicitLabel, stripExplicitLabel } from "@shared/utils/explicit";
-import { decodeName, fillCover } from "./config";
+import { decodeName, fillCover } from "../config";
 
-/** 酷狗音频信息，含音质 hash 与大小 */
+/** 各音质档位对应的体积与时长字段 */
 export interface KGAudioInfo {
   hash?: string;
   hash_128?: string;
@@ -33,7 +32,7 @@ export interface KGAudioInfo {
   timelength_high?: number;
 }
 
-/** 列表接口的歌曲结构 */
+/** 酷狗结构化资源歌曲，也是其他列表归一化时的公共输入 */
 export interface KGResourceSong {
   base?: {
     audio_id?: number;
@@ -45,7 +44,7 @@ export interface KGResourceSong {
   audio_info?: KGAudioInfo;
   authors?: Array<{ author_id?: string | number; author_name?: string }>;
   album_info?: { album_name?: string; cover?: string };
-  /** 碟片信息，disc 从 1 开始 */
+  /** 专辑内碟片信息，disc 从 1 开始 */
   extend?: { disc?: number; cd_name?: string };
   trans_param?: { union_cover?: string; songname_suffix?: string };
   deprecated?: {
@@ -57,8 +56,8 @@ export interface KGResourceSong {
   copyright?: { privilege?: number };
 }
 
-/** 集合接口已知的专辑补充字段 */
-interface SongDefaults {
+/** 集合本身提供的专辑与曲序信息 */
+export interface SongDefaults {
   albumId?: string;
   albumName?: string;
   albumArtist?: string;
@@ -68,10 +67,10 @@ interface SongDefaults {
 }
 
 /**
- * 把资源歌曲归一化为统一的 KGSong
- * @param raw - 适配后的歌曲结构
+ * 统一歌单、专辑和歌手接口的歌曲身份、音质及展示字段
+ * @param raw - 适配为资源结构的歌曲
  * @param defaults - 集合中已知的专辑信息
- * @returns 时长为毫秒的酷狗歌曲
+ * @returns 时长为毫秒的 KG 歌曲
  */
 export const normalizeKGSong = (raw: KGResourceSong, defaults: SongDefaults = {}): KGSong => {
   const base = raw.base ?? {};
@@ -117,6 +116,8 @@ export const normalizeKGSong = (raw: KGResourceSong, defaults: SongDefaults = {}
   const hash = audio.hash_128 || audio.hash || "";
   const rawName = decodeName(base.audio_name);
   const explicit = isExplicitLabel(raw.trans_param?.songname_suffix) || isExplicitLabel(rawName);
+  const coverSmall = fillCover(cover, 300);
+  const coverLarge = fillCover(cover, 480);
 
   return {
     id: String(base.audio_id || hash),
@@ -129,14 +130,16 @@ export const normalizeKGSong = (raw: KGResourceSong, defaults: SongDefaults = {}
     artistId: artists[0]?.id,
     artists,
     album: decodeName(raw.album_info?.album_name || defaults.albumName),
-    albumId: Number(base.album_id) > 0 ? String(base.album_id) : (defaults.albumId ?? ""),
+    albumId: Number(base.album_id) > 0 ? String(base.album_id) : defaults.albumId || "",
     disc: raw.extend?.disc || undefined,
     discTitle: decodeName(raw.extend?.cd_name) || undefined,
     track: defaults.track && defaults.track > 0 ? defaults.track : undefined,
     year: defaults.year,
     albumArtist: defaults.albumArtist || undefined,
-    cover: fillCover(cover, 300),
-    coverOriginal: fillCover(cover, 480),
+    albumCover: coverSmall,
+    albumCoverOriginal: coverLarge,
+    cover: coverSmall,
+    coverOriginal: coverLarge,
     interval: duration / 1000,
     duration,
     qualities: Object.keys(hashes) as Quality[],

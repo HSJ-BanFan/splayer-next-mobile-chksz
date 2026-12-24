@@ -6,6 +6,7 @@
  */
 
 import type { PlatformModule } from "../../http";
+import { safeErrorSummary } from "../../safeLog";
 import { QM_SONG_URL_HEADERS, secureUrl } from "../config";
 import { hash33 } from "../crypto";
 import { qmPost } from "../request";
@@ -137,7 +138,7 @@ export const qqSongUrl: PlatformModule = async (params) => {
     const vkey = response as VkeyResponse;
     data = vkey.code === 0 && vkey.req_0?.code === 0 ? vkey.req_0.data : undefined;
   } catch (error) {
-    console.warn("[qqmusic] 取址请求失败", error);
+    console.warn("[qqmusic] 取址请求失败", safeErrorSummary(error));
     return {
       status: 200,
       body: { code: 502, message: "取址接口不可用", data: [{ id: mid, url: "" }] },

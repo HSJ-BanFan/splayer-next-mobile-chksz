@@ -54,20 +54,6 @@ export const signatureAndroidParams = (params: Record<string, unknown>, data = "
 };
 
 /**
- * 计算参数密钥签名
- * 算法为 `md5(appid + salt + clientver + data)`
- * @param data - 签名数据，如时间戳或 hash
- * @param appid - 客户端标识
- * @param clientver - 客户端版本号
- * @returns 32 位小写十六进制签名
- */
-export const signParamsKey = (
-  data: string | number,
-  appid = KG_APPID,
-  clientver = KG_CLIENTVER,
-): string => md5Hex(`${appid}${ANDROID_SIGN_SALT}${clientver}${data}`);
-
-/**
  * 计算取址接口的 key 参数
  * @param hash - 音频 hash
  * @param userid - 用户 ID，匿名会话为 0
@@ -81,6 +67,19 @@ export const signKey = (
   mid = getDeviceMid(),
   appid = KG_APPID,
 ): string => md5Hex(`${hash}${SIGN_KEY_SALT}${appid}${mid}${userid}`);
+
+/**
+ * 计算个性化接口请求体里的 key 参数
+ * @param data - 参与签名的数据，个性化接口传毫秒时间戳
+ * @param appid - 客户端标识
+ * @param clientver - 客户端版本
+ * @returns 32 位小写十六进制签名
+ */
+export const signParamsKey = (
+  data: string | number,
+  appid: number | string = KG_APPID,
+  clientver: number | string = KG_CLIENTVER,
+): string => md5Hex(`${appid}${ANDROID_SIGN_SALT}${clientver}${data}`);
 
 /**
  * 去掉响应体首尾的酷狗标记注释

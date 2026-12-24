@@ -54,6 +54,10 @@ export interface SplayerHttpPlugin {
   clearCookies: (options?: { domain?: string }) => Promise<void>;
   /** 把 cookie 串写入原生持久 cookie 罐 */
   setCookies: (options: { url: string; cookie: string }) => Promise<void>;
+  /** 读取目标平台持久罐中的有效 cookie，原生未实现时按匿名处理 */
+  getPlatformCookies?: (options: {
+    platform: string;
+  }) => Promise<{ cookie?: string; canceled?: boolean }>;
   /** 打开网易云网页登录页，登录完成后回传 cookie */
   openNeteaseLogin: () => Promise<NeteaseLoginResult>;
 }

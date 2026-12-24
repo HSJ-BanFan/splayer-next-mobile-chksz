@@ -22,7 +22,8 @@ export const fetchQQMusicAlbum = async (
   const album: Album = {
     id: body.mid ?? mid,
     name: first?.album?.name || fallbackName,
-    cover: first?.cover,
+    cover: first?.album?.cover,
+    coverOriginal: first?.album?.coverOriginal,
     artist: first?.artists.map((artist) => artist.name).join(" / "),
     trackCount: body.total ?? tracks.length,
     year: first?.year,

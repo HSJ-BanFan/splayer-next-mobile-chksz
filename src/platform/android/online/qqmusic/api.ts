@@ -8,17 +8,39 @@
 import type { PlatformModule, PlatformResponse } from "../http";
 import { qqAlbum } from "./endpoints/album";
 import { qqArtist } from "./endpoints/artist";
+import { qqComment } from "./endpoints/comment";
+import { qqCover } from "./endpoints/cover";
+import { qqLeaderboard } from "./endpoints/leaderboard";
+import { qqLyric } from "./endpoints/lyric";
+import { qqMatch } from "./endpoints/match";
+import { qqRecommend } from "./endpoints/recommend";
 import { qqSearch } from "./endpoints/search";
+import { qqSongInfo } from "./endpoints/songInfo";
 import { qqSongList } from "./endpoints/songList";
 import { qqSongUrl } from "./endpoints/songUrl";
+import { qqUserDetail } from "./endpoints/userDetail";
 
 /** 全部已实现接口 */
 const modules: Record<string, PlatformModule> = {
   search: qqSearch,
   song_url: qqSongUrl,
-  artist: qqArtist,
+  songUrl: qqSongUrl,
+  song_info: qqSongInfo,
+  songDetail: qqSongInfo,
+  lyric: qqLyric,
+  comment: qqComment,
   album: qqAlbum,
+  artist: qqArtist,
   song_list: qqSongList,
+  playlist: qqSongList,
+  songList: qqSongList,
+  leaderboard: qqLeaderboard,
+  match: qqMatch,
+  user_detail: qqUserDetail,
+  userDetail: qqUserDetail,
+  user: qqUserDetail,
+  cover: qqCover,
+  recommend: qqRecommend,
 };
 
 /**

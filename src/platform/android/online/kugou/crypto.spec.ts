@@ -5,8 +5,9 @@
  * 用来锁定盐值、键序与设备 MID 的算法细节
  */
 
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { getDeviceMid, signKey, signatureAndroidParams } from "./crypto";
+import { getDeviceMid, signKey, signParamsKey, signatureAndroidParams } from "./crypto";
 import { KG_DEVICE_GUID } from "./config";
 
 describe("酷狗签名", () => {
@@ -33,5 +34,13 @@ describe("酷狗签名", () => {
     expect(signatureAndroidParams({ qualities: ["128", "320"] })).not.toBe(
       signatureAndroidParams({ qualities: ["128"] }),
     );
+  });
+
+  it("个性化接口 key 由 appid、盐、clientver 与数据拼接", () => {
+    const salt = "OIlwieks28dk2k092lksi2UIkp";
+    const data = "1766123456789";
+    const expected = createHash("md5").update(`1005${salt}20489${data}`).digest("hex");
+    expect(signParamsKey(1766123456789)).toBe(expected);
+    expect(signParamsKey(1766123456789, 2048, "20489")).not.toBe(expected);
   });
 });

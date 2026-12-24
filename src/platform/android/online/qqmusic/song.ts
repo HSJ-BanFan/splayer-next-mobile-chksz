@@ -46,6 +46,20 @@ export interface QMAudioInfo {
 }
 
 /**
+ * 根据官方歌曲或歌手 MID 拼接封面地址
+ * @param mid - 专辑或歌手 MID
+ * @param size - 官方支持的图像边长
+ * @param kind - T002 为专辑封面，T001 为歌手头像
+ * @returns 封面地址，缺少 MID 时为空串
+ */
+export const qmPictureUrl = (
+  mid: string | undefined,
+  size: 300 | 800 = 300,
+  kind: "T001" | "T002" = "T002",
+): string =>
+  mid ? `https://y.gtimg.cn/music/photo_new/${kind}R${size}x${size}M000${mid}.jpg` : "";
+
+/**
  * 从发行日期字符串提取年份
  * @param raw - 发行日期，如 `2023-06-19`
  * @returns 有效年份，无法解析时返回 undefined
@@ -94,9 +108,7 @@ export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
     sizeHiRes: song.file?.size_hires || song.file?.size_new?.[0] || 0,
     hiResSampleRate: song.file?.hires_sample ?? 0,
     hiResBitDepth: song.file?.hires_bitdepth ?? 0,
-    cover: pictureMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${pictureMid}.jpg` : "",
-    coverOriginal: pictureMid
-      ? `https://y.gtimg.cn/music/photo_new/T002R800x800M000${pictureMid}.jpg`
-      : "",
+    cover: qmPictureUrl(pictureMid),
+    coverOriginal: qmPictureUrl(pictureMid, 800),
   };
 };

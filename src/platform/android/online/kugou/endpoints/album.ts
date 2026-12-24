@@ -1,20 +1,20 @@
 /**
- * 酷狗专辑详情与曲目
+ * 酷狗专辑详情
  *
- * 与 electron/main/apis/kugou/modules/album.ts 协议对齐：
- * 专辑名或 ID 先解析为专辑 ID，再并行拉取详情与全量曲目
+ * 先取专辑资料，再分页拉取完整曲目，并把集合级封面与曲序补进每首歌
  */
 
 import type { PlatformModule } from "../../http";
 import { decodeName, fillCover } from "../config";
-import { fetchAllPages } from "../pagination";
+import { fetchAllPages } from "../core/pagination";
+import { normalizeKGSong } from "../core/song";
+import type { KGResourceSong } from "../core/song";
 import { kgGatewayRequest } from "../request";
-import { normalizeKGSong, type KGResourceSong } from "../song";
 
-/** 每页条数，与桌面版一致 */
+/** 专辑曲目每页条数 */
 const PAGE_SIZE = 50;
 
-/** 专辑详情 */
+/** 专辑资料字段 */
 interface RawAlbumDetail {
   album_id?: string | number;
   album_name?: string;
@@ -27,12 +27,12 @@ interface RawAlbumDetail {
 
 /** 专辑曲目分页响应 */
 interface AlbumPageResponse {
-  data?: KGResourceSong[] | { songs?: KGResourceSong[]; total?: number };
   total?: number;
+  data: { songs: KGResourceSong[]; total?: number } | KGResourceSong[];
 }
 
 /**
- * 把专辑名称解析为接口所需的专辑 ID
+ * 把旧记录中的专辑名称解析为专辑 ID
  * @param idOrName - 专辑 ID 或名称
  * @returns 专辑 ID
  */
@@ -58,8 +58,8 @@ const resolveAlbumId = async (idOrName: string): Promise<string> => {
 
 /**
  * 获取专辑详情与完整曲目
- * @param params - `{ id }`，支持专辑 ID 或名称
- * @returns `{ code: 200, id, name, cover, artist, songs, ... }`
+ * @param params - `{ id }`，也兼容 album_id；可为数字 ID 或旧记录中的名称
+ * @returns 专辑资料与全量歌曲
  */
 export const kgAlbum: PlatformModule = async (params) => {
   const rawId = String(params.id ?? params.album_id ?? "").trim();
@@ -67,7 +67,7 @@ export const kgAlbum: PlatformModule = async (params) => {
   const id = await resolveAlbumId(rawId);
 
   const [detailResponse, result] = await Promise.all([
-    kgGatewayRequest<{ data?: RawAlbumDetail[] }>("/kmr/v2/albums", {
+    kgGatewayRequest<{ data: RawAlbumDetail[] }>("/kmr/v2/albums", {
       method: "POST",
       data: {
         data: [{ album_id: id }],
@@ -81,18 +81,13 @@ export const kgAlbum: PlatformModule = async (params) => {
         data: { album_id: id, is_buy: "", page, pagesize: PAGE_SIZE },
         headers: { "x-router": "openapi.kugou.com", "kg-tid": "255" },
       });
-      const data = response.data;
-      if (Array.isArray(data)) {
-        return { items: data, total: response.total };
-      }
-      return {
-        items: data?.songs ?? [],
-        total: data?.total ?? response.total,
-      };
+      return Array.isArray(response.data)
+        ? { items: response.data, total: response.total }
+        : { items: response.data.songs, total: response.data.total ?? response.total };
     }, PAGE_SIZE),
   ]);
 
-  const detail = detailResponse.data?.[0];
+  const detail = detailResponse.data[0];
   if (!detail) throw new Error("KG 专辑不存在或不可访问");
   const rawYear = detail.publish_date ? parseInt(detail.publish_date.slice(0, 4), 10) : NaN;
   const year = Number.isFinite(rawYear) && rawYear >= 1800 && rawYear <= 9999 ? rawYear : undefined;

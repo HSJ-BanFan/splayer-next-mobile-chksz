@@ -1,8 +1,7 @@
 /**
  * QQ 音乐接口常量与公共参数
  *
- * 与 electron/main/apis/qqmusic/core/config.ts 对齐，只保留匿名会话需要的部分：
- * 原生 HTTP 插件不提供读取 cookie 的接口，uin 与 musickey 一律按未登录处理
+ * 与 electron/main/apis/qqmusic/core/config.ts 对齐；持久 cookie 始终由原生请求层管理
  */
 
 /** 未签名接口入口 */

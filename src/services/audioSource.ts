@@ -125,6 +125,10 @@ export type OnlineResolveResult =
       refreshAt?: number;
       provider: "official" | "plugin" | "trial";
       pluginId?: string;
+      /** 官方实际返回的音质档位，用于展示降档提示 */
+      quality?: string;
+      /** 官方返回的音质是否低于请求档位 */
+      isFallback?: boolean;
     }
   | { ok: false; errorCode: ErrorCode };
 
@@ -297,7 +301,12 @@ const resolveOnlineUrl = async (
   options: ResolveTrackSourceOptions = {},
 ): Promise<OnlineResolveResult> => {
   const settings = useSettingsStore();
-  let trial: { url: string; refreshAt?: number } | null = null;
+  let trial: {
+    url: string;
+    refreshAt?: number;
+    quality?: string;
+    isFallback?: boolean;
+  } | null = null;
   let officialErrorCode: ErrorCode | null = null;
   if (track.source === "netease" && !options.skipOfficialOnline) {
     const resolved = await resolveNeteaseOfficial(track, songLevel);
@@ -319,7 +328,14 @@ const resolveOnlineUrl = async (
     try {
       const resolved = await resolveQQMusicUrl(track, songLevel);
       if (resolved.available) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          ...(resolved.quality ? { quality: resolved.quality } : {}),
+          ...(resolved.isFallback !== undefined ? { isFallback: resolved.isFallback } : {}),
+        };
       }
       officialErrorCode = resolved.errorCode;
     } catch (err) {
@@ -330,10 +346,20 @@ const resolveOnlineUrl = async (
   if (track.source === "kugou" && !options.skipOfficialOnline) {
     try {
       const resolved = await resolveKugouUrl(track, songLevel);
-      if (resolved.available) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+      if (!resolved.available) {
+        officialErrorCode = resolved.errorCode;
+      } else if (!resolved.isTrial) {
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          ...(resolved.quality ? { quality: resolved.quality } : {}),
+          ...(resolved.isFallback !== undefined ? { isFallback: resolved.isFallback } : {}),
+        };
+      } else {
+        trial = resolved;
       }
-      officialErrorCode = resolved.errorCode;
     } catch (err) {
       console.warn("[audio-source] official Kugou URL resolve failed:", err);
       officialErrorCode = ErrorCode.NETWORK_ERROR;
@@ -363,6 +389,8 @@ const resolveOnlineUrl = async (
       refreshAt: trial.refreshAt,
       isTrial: true,
       provider: "trial",
+      ...(trial.quality ? { quality: trial.quality } : {}),
+      ...(trial.isFallback !== undefined ? { isFallback: trial.isFallback } : {}),
     };
   }
   if (trial) return { ok: false, errorCode: ErrorCode.NETEASE_TRIAL_DISABLED };
@@ -388,6 +416,10 @@ export interface ResolvedTrackSource {
   fromCache: boolean;
   provider: "local" | "download" | "cache" | "streaming" | "official" | "plugin" | "trial";
   pluginId?: string;
+  /** 官方实际返回的音质档位 */
+  quality?: string;
+  /** 官方返回的音质是否低于请求档位 */
+  isFallback?: boolean;
   /**
    * 下载音源并返回可供原生预载使用的缓存路径
    * @param preloadId - 可选的预载消费者标识，用于缓存租约和独立取消
@@ -530,6 +562,8 @@ export const resolveTrackSource = async (
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
+        ...(resolved.quality ? { quality: resolved.quality } : {}),
+        ...(resolved.isFallback !== undefined ? { isFallback: resolved.isFallback } : {}),
       };
       if (cacheEnabled && !resolved.isTrial) {
         result.cacheRequest = async (preloadId, signal) => {
