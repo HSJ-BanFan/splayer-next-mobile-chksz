@@ -36,6 +36,7 @@ import {
   setShuffleMode,
   shouldContinuePlayback,
   stop,
+  syncPlaybackIntent,
   trySmartTransition,
 } from "./index";
 
@@ -94,6 +95,7 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
         invalidatePlaybackOperation();
       }
       status.state = event.data.state;
+      syncPlaybackIntent(event.data.state);
       // seek 期间不从 status 事件更新 position，避免回跳；position 更新统一由 position 事件负责
       if (!isSeeking()) {
         status.position = playback.setCurrentTime(event.data.position);

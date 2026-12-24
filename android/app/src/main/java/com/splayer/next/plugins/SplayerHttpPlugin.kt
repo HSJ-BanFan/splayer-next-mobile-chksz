@@ -382,9 +382,13 @@ class SplayerHttpPlugin : Plugin() {
                 override fun onResponse(httpCall: Call, response: Response) {
                     response.use { result ->
                         try {
-                            val savedPath = saveTarget?.let { target ->
-                                val stream = result.body?.byteStream()
-                                if (stream == null) null else stream.use { writeStream(target, it) }
+                            val savedPath = if (result.isSuccessful) {
+                                saveTarget?.let { target ->
+                                    val stream = result.body?.byteStream()
+                                    if (stream == null) null else stream.use { writeStream(target, it) }
+                                }
+                            } else {
+                                null
                             }
                             val payload = JSObject()
                             payload.put("status", result.code)

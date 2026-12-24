@@ -140,6 +140,21 @@ const fetchToCache = async (
     });
     const savedPath = response.savedPath;
     if (!savedPath) return null;
+    // 仅允许 2xx 且非文本/HTML/JSON/XML 错误页入库，避免 403/404/500 响应永久污染歌曲缓存
+    const contentType = String(
+      Object.entries(response.headers ?? {}).find(
+        ([key]) => key.toLowerCase() === "content-type",
+      )?.[1] ?? "",
+    ).toLowerCase();
+    const isErrorPayload =
+      contentType.startsWith("text/") ||
+      contentType.includes("json") ||
+      contentType.includes("xml") ||
+      contentType.includes("html");
+    if (response.status < 200 || response.status >= 300 || isErrorPayload) {
+      await removePath(savedPath);
+      return null;
+    }
     if (cancelled.has(cacheKey)) {
       await removePath(savedPath);
       return null;
