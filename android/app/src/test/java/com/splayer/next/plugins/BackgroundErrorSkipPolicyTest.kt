@@ -21,7 +21,11 @@ class BackgroundErrorSkipPolicyTest {
         mediaItemCount: Int = 5,
         consecutiveSkips: Int = 0,
         networkConnected: Boolean = true,
+        networkValidated: Boolean = true,
         nextItemIsLocal: Boolean = false,
+        errorHttpStatus: Int? = null,
+        errorPositionMs: Long = 0L,
+        loopWindow: Boolean = false,
         maxConsecutiveSkips: Int = MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS,
     ): BackgroundErrorSkipDecision = decideBackgroundErrorSkip(
         appInForeground = appInForeground,
@@ -37,7 +41,11 @@ class BackgroundErrorSkipPolicyTest {
         mediaItemCount = mediaItemCount,
         consecutiveSkips = consecutiveSkips,
         networkConnected = networkConnected,
+        networkValidated = networkValidated,
         nextItemIsLocal = nextItemIsLocal,
+        errorHttpStatus = errorHttpStatus,
+        errorPositionMs = errorPositionMs,
+        loopWindow = loopWindow,
         maxConsecutiveSkips = maxConsecutiveSkips,
     )
 
@@ -50,7 +58,11 @@ class BackgroundErrorSkipPolicyTest {
         mediaItemCount: Int = 5,
         consecutiveSkips: Int = 0,
         networkConnected: Boolean = true,
+        networkValidated: Boolean = true,
         nextItemIsLocal: Boolean = false,
+        errorHttpStatus: Int? = null,
+        errorPositionMs: Long = 0L,
+        loopWindow: Boolean = false,
         maxConsecutiveSkips: Int = MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS,
     ): Boolean = shouldScheduleBackgroundErrorSkip(
         appInForeground = appInForeground,
@@ -61,14 +73,19 @@ class BackgroundErrorSkipPolicyTest {
         mediaItemCount = mediaItemCount,
         consecutiveSkips = consecutiveSkips,
         networkConnected = networkConnected,
+        networkValidated = networkValidated,
         nextItemIsLocal = nextItemIsLocal,
+        errorHttpStatus = errorHttpStatus,
+        errorPositionMs = errorPositionMs,
+        loopWindow = loopWindow,
         maxConsecutiveSkips = maxConsecutiveSkips,
     )
 
     @Test
     fun usesExpectedGracePeriodAndSkipCap() {
-        assertEquals(3_000L, BACKGROUND_ERROR_SKIP_DELAY_MS)
+        assertEquals(4_500L, BACKGROUND_ERROR_SKIP_DELAY_MS)
         assertEquals(3, MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS)
+        assertEquals(1_000L, BACKGROUND_ERROR_STARTUP_POSITION_MAX_MS)
     }
 
     @Test
@@ -215,6 +232,14 @@ class BackgroundErrorSkipPolicyTest {
             decide(networkConnected = false, nextItemIsLocal = false),
         )
         assertFalse(schedule(networkConnected = false, nextItemIsLocal = false))
+        // 网络已连通但未通过系统校验时仍按不可用处理，避免在假连通上跳到远程曲目
+        assertEquals(
+            BackgroundErrorSkipDecision.NoSkip(BackgroundErrorSkipBlockReason.OFFLINE_REMOTE_NEXT),
+            decide(networkConnected = true, networkValidated = false, nextItemIsLocal = false),
+        )
+        assertFalse(
+            schedule(networkConnected = true, networkValidated = false, nextItemIsLocal = false),
+        )
     }
 
     @Test
@@ -224,6 +249,81 @@ class BackgroundErrorSkipPolicyTest {
             decide(networkConnected = false, nextItemIsLocal = true),
         )
         assertTrue(schedule(networkConnected = false, nextItemIsLocal = true))
+        assertEquals(
+            BackgroundErrorSkipDecision.SkipToIndex(3),
+            decide(
+                networkConnected = true,
+                networkValidated = false,
+                nextItemIsLocal = true,
+            ),
+        )
+        assertTrue(
+            schedule(networkConnected = true, networkValidated = false, nextItemIsLocal = true),
+        )
+    }
+
+    @Test
+    fun keepsMidTrackNetworkDropForNativeResume() {
+        assertEquals(
+            BackgroundErrorSkipDecision.NoSkip(
+                BackgroundErrorSkipBlockReason.MID_TRACK_NETWORK_ERROR,
+            ),
+            decide(
+                networkConnected = false,
+                errorHttpStatus = null,
+                errorPositionMs = BACKGROUND_ERROR_STARTUP_POSITION_MAX_MS + 1,
+            ),
+        )
+        assertFalse(
+            schedule(
+                networkConnected = false,
+                errorHttpStatus = null,
+                errorPositionMs = BACKGROUND_ERROR_STARTUP_POSITION_MAX_MS + 1,
+            ),
+        )
+        // 起播位置内的非 HTTP 错误（含预置切歌看门狗超时）仍允许跳过
+        assertEquals(
+            BackgroundErrorSkipDecision.SkipToIndex(3),
+            decide(errorHttpStatus = null, errorPositionMs = BACKGROUND_ERROR_STARTUP_POSITION_MAX_MS),
+        )
+        assertTrue(
+            schedule(errorHttpStatus = null, errorPositionMs = BACKGROUND_ERROR_STARTUP_POSITION_MAX_MS),
+        )
+        // 显式 HTTP 错误即使发生在播放中途也照常跳过
+        assertEquals(
+            BackgroundErrorSkipDecision.SkipToIndex(3),
+            decide(errorHttpStatus = 410, errorPositionMs = 90_000L),
+        )
+        assertTrue(schedule(errorHttpStatus = 410, errorPositionMs = 90_000L))
+    }
+
+    @Test
+    fun resolvesLoopWindowWrapAroundTarget() {
+        assertEquals(3, resolveBackgroundErrorSkipTargetIndex(2, 5, loopWindow = false))
+        assertEquals(3, resolveBackgroundErrorSkipTargetIndex(2, 5, loopWindow = true))
+        assertEquals(0, resolveBackgroundErrorSkipTargetIndex(4, 5, loopWindow = true))
+        assertEquals(null, resolveBackgroundErrorSkipTargetIndex(4, 5, loopWindow = false))
+        assertEquals(null, resolveBackgroundErrorSkipTargetIndex(0, 1, loopWindow = true))
+        assertEquals(null, resolveBackgroundErrorSkipTargetIndex(-1, 5, loopWindow = true))
+        assertEquals(null, resolveBackgroundErrorSkipTargetIndex(0, 0, loopWindow = true))
+    }
+
+    @Test
+    fun wrapsToFirstItemWhenLoopWindowCoversWholeQueue() {
+        assertEquals(
+            BackgroundErrorSkipDecision.SkipToIndex(0),
+            decide(currentMediaItemIndex = 4, mediaItemCount = 5, loopWindow = true),
+        )
+        assertTrue(schedule(currentMediaItemIndex = 4, mediaItemCount = 5, loopWindow = true))
+        assertEquals(
+            BackgroundErrorSkipDecision.NoSkip(BackgroundErrorSkipBlockReason.NO_NEXT_ITEM),
+            decide(currentMediaItemIndex = 4, mediaItemCount = 5, loopWindow = false),
+        )
+        assertEquals(
+            BackgroundErrorSkipDecision.NoSkip(BackgroundErrorSkipBlockReason.NO_NEXT_ITEM),
+            decide(currentMediaItemIndex = 0, mediaItemCount = 1, loopWindow = true),
+        )
+        assertFalse(schedule(currentMediaItemIndex = 0, mediaItemCount = 1, loopWindow = true))
     }
 
     @Test
@@ -266,44 +366,62 @@ class BackgroundErrorSkipPolicyTest {
                 for (pausedForFocus in listOf(false, true)) {
                     for (repeatOne in listOf(false, true)) {
                         for (networkConnected in listOf(false, true)) {
-                            for (nextItemIsLocal in listOf(false, true)) {
-                                for ((index, count) in queueBounds) {
-                                    for (skips in 0..MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS) {
-                                        val scheduled = shouldScheduleBackgroundErrorSkip(
-                                            appInForeground = appInForeground,
-                                            wantsPlay = wantsPlay,
-                                            pausedForFocus = pausedForFocus,
-                                            repeatOne = repeatOne,
-                                            currentMediaItemIndex = index,
-                                            mediaItemCount = count,
-                                            consecutiveSkips = skips,
-                                            networkConnected = networkConnected,
-                                            nextItemIsLocal = nextItemIsLocal,
-                                        )
-                                        val decision = decideBackgroundErrorSkip(
-                                            appInForeground = appInForeground,
-                                            wantsPlay = wantsPlay,
-                                            pausedForFocus = pausedForFocus,
-                                            playbackStateIdle = true,
-                                            expectedToken = token,
-                                            currentToken = token,
-                                            lastErrorToken = token,
-                                            hasLastError = true,
-                                            repeatOne = repeatOne,
-                                            currentMediaItemIndex = index,
-                                            mediaItemCount = count,
-                                            consecutiveSkips = skips,
-                                            networkConnected = networkConnected,
-                                            nextItemIsLocal = nextItemIsLocal,
-                                        )
-                                        assertEquals(
-                                            "foreground=$appInForeground wantsPlay=$wantsPlay " +
-                                                "pausedForFocus=$pausedForFocus repeatOne=$repeatOne " +
-                                                "network=$networkConnected local=$nextItemIsLocal " +
-                                                "index=$index count=$count skips=$skips",
-                                            decision is BackgroundErrorSkipDecision.SkipToIndex,
-                                            scheduled,
-                                        )
+                            for (networkValidated in listOf(false, true)) {
+                                for (nextItemIsLocal in listOf(false, true)) {
+                                    for (errorHttpStatus in listOf(null, 410)) {
+                                        for (errorPositionMs in listOf(0L, 5_000L)) {
+                                            for (loopWindow in listOf(false, true)) {
+                                                for ((index, count) in queueBounds) {
+                                                    for (skips in 0..MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS) {
+                                                        val scheduled = shouldScheduleBackgroundErrorSkip(
+                                                            appInForeground = appInForeground,
+                                                            wantsPlay = wantsPlay,
+                                                            pausedForFocus = pausedForFocus,
+                                                            repeatOne = repeatOne,
+                                                            currentMediaItemIndex = index,
+                                                            mediaItemCount = count,
+                                                            consecutiveSkips = skips,
+                                                            networkConnected = networkConnected,
+                                                            networkValidated = networkValidated,
+                                                            nextItemIsLocal = nextItemIsLocal,
+                                                            errorHttpStatus = errorHttpStatus,
+                                                            errorPositionMs = errorPositionMs,
+                                                            loopWindow = loopWindow,
+                                                        )
+                                                        val decision = decideBackgroundErrorSkip(
+                                                            appInForeground = appInForeground,
+                                                            wantsPlay = wantsPlay,
+                                                            pausedForFocus = pausedForFocus,
+                                                            playbackStateIdle = true,
+                                                            expectedToken = token,
+                                                            currentToken = token,
+                                                            lastErrorToken = token,
+                                                            hasLastError = true,
+                                                            repeatOne = repeatOne,
+                                                            currentMediaItemIndex = index,
+                                                            mediaItemCount = count,
+                                                            consecutiveSkips = skips,
+                                                            networkConnected = networkConnected,
+                                                            networkValidated = networkValidated,
+                                                            nextItemIsLocal = nextItemIsLocal,
+                                                            errorHttpStatus = errorHttpStatus,
+                                                            errorPositionMs = errorPositionMs,
+                                                            loopWindow = loopWindow,
+                                                        )
+                                                        assertEquals(
+                                                            "foreground=$appInForeground wantsPlay=$wantsPlay " +
+                                                                "pausedForFocus=$pausedForFocus repeatOne=$repeatOne " +
+                                                                "network=$networkConnected validated=$networkValidated " +
+                                                                "local=$nextItemIsLocal http=$errorHttpStatus " +
+                                                                "pos=$errorPositionMs loop=$loopWindow " +
+                                                                "index=$index count=$count skips=$skips",
+                                                            decision is BackgroundErrorSkipDecision.SkipToIndex,
+                                                            scheduled,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

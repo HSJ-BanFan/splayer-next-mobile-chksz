@@ -277,6 +277,8 @@ export interface SplayerPlayerPlugin {
   setFadeDuration: (options: { duration: number }) => Promise<void>;
   /** 同步音频共存模式，服务存活时立即切换 */
   setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
+  /** 确认渲染层已接管播放错误，取消原生兜底跳下一首倒计时 */
+  acknowledgeError: (options?: { token?: string }) => Promise<void>;
 }
 
 /** 原生播放器代理 */

@@ -116,6 +116,10 @@ internal object SplayerPlayerBridge {
     @Volatile
     var service: SplayerPlaybackService? = null
 
+    /** 应用当前是否在前台，供可能先于界面启动或被系统单独重建的播放服务恢复状态 */
+    @Volatile
+    var appInForeground: Boolean = false
+
     /** 浮窗的媒体项归属监听，后台切歌时用于同步预取歌词 */
     private val playbackItemObservers = CopyOnWriteArraySet<(PlaybackItemSnapshot) -> Unit>()
 
@@ -1367,6 +1371,7 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     fun onAppForeground() {
         appInForeground = true
+        SplayerPlayerBridge.appInForeground = true
         cancelBackgroundErrorSkip()
         consecutiveBackgroundErrorSkips = 0
         val kind = focusWatchKind()
@@ -1416,6 +1421,7 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 应用退到后台时恢复后台续播去抖 */
     fun onAppBackground() {
         appInForeground = false
+        SplayerPlayerBridge.appInForeground = false
     }
 
     /**
@@ -1763,6 +1769,8 @@ class SplayerPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         SplayerPlayerBridge.service = this
+        // 播放服务可能先于 Activity 启动或被系统单独重建，冷启动时从桥接单例恢复前后台状态
+        appInForeground = SplayerPlayerBridge.appInForeground
         // 进程重启后渲染层可能晚于服务恢复，先从偏好里读回上次选择的音频模式
         activeAudioMode = AudioFocusModeStore.read(this)
         SplayerPlayerBridge.audioMode = activeAudioMode
@@ -3331,15 +3339,36 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 判断当前媒体项之后预置的下一首是否本地媒体
-     * @param exo - 播放器
-     * @returns 下一首存在且为 file:// 或 content:// 时返回 true
+     * 渲染层已接管播放错误时取消原生兜底跳下一首
+     *
+     * 唤醒后的 WebView 收到错误后要先刷新地址再重新装载，耗时可能超过宽限期；
+     * 收到确认后立即撤掉倒计时，避免原生抢在渲染层重新装载前把当前曲目跳走
+     * @param token - 渲染层确认已接管的曲目令牌，空串表示不区分曲目一律取消
      */
-    private fun isNextMediaItemLocal(exo: ExoPlayer): Boolean {
-        val current = exo.currentMediaItemIndex
-        val next = current + 1
-        if (current < 0 || next >= exo.mediaItemCount) return false
-        return isLocalMediaUri(exo.getMediaItemAt(next).localConfiguration?.uri?.toString())
+    fun acknowledgeError(token: String) {
+        mainHandler.post {
+            if (token.isEmpty() || token == currentToken) {
+                val hadPending = backgroundErrorSkipTask != null
+                cancelBackgroundErrorSkip()
+                if (hadPending) {
+                    ProcessGuard.note(
+                        this,
+                        "渲染层已接管播放错误，取消原生兜底跳下一首 token=$token",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 判断指定下标的媒体项是否本地媒体
+     * @param exo - 播放器
+     * @param index - 目标媒体项下标
+     * @returns 下标有效且为 file:// 或 content:// 时返回 true
+     */
+    private fun isMediaItemLocal(exo: ExoPlayer, index: Int): Boolean {
+        if (index < 0 || index >= exo.mediaItemCount) return false
+        return isLocalMediaUri(exo.getMediaItemAt(index).localConfiguration?.uri?.toString())
     }
 
     /**
@@ -3353,6 +3382,11 @@ class SplayerPlaybackService : MediaSessionService() {
         cancelBackgroundErrorSkip()
         val exo = player ?: return
         val currentIndex = exo.currentMediaItemIndex
+        val targetIndex = resolveBackgroundErrorSkipTargetIndex(
+            currentMediaItemIndex = currentIndex,
+            mediaItemCount = exo.mediaItemCount,
+            loopWindow = loopWindow,
+        )
         val canSchedule = shouldScheduleBackgroundErrorSkip(
             appInForeground = appInForeground,
             wantsPlay = wantsPlay,
@@ -3362,13 +3396,16 @@ class SplayerPlaybackService : MediaSessionService() {
             mediaItemCount = exo.mediaItemCount,
             consecutiveSkips = consecutiveBackgroundErrorSkips,
             networkConnected = networkConnected,
-            nextItemIsLocal = isNextMediaItemLocal(exo),
+            networkValidated = networkValidated,
+            nextItemIsLocal = targetIndex != null && isMediaItemLocal(exo, targetIndex),
+            errorHttpStatus = lastErrorHttpStatus,
+            errorPositionMs = lastErrorPositionMs,
+            loopWindow = loopWindow,
         )
         if (!canSchedule) {
-            val hasNextItem = currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount
             if (!appInForeground &&
                 consecutiveBackgroundErrorSkips >= MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS &&
-                hasNextItem
+                targetIndex != null
             ) {
                 ProcessGuard.note(
                     this,
@@ -3393,6 +3430,11 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun tryNativeBackgroundErrorSkip(expectedToken: String) {
         backgroundErrorSkipTask = null
         val exo = player ?: return
+        val targetIndex = resolveBackgroundErrorSkipTargetIndex(
+            currentMediaItemIndex = exo.currentMediaItemIndex,
+            mediaItemCount = exo.mediaItemCount,
+            loopWindow = loopWindow,
+        )
         val decision = decideBackgroundErrorSkip(
             appInForeground = appInForeground,
             wantsPlay = wantsPlay,
@@ -3407,7 +3449,11 @@ class SplayerPlaybackService : MediaSessionService() {
             mediaItemCount = exo.mediaItemCount,
             consecutiveSkips = consecutiveBackgroundErrorSkips,
             networkConnected = networkConnected,
-            nextItemIsLocal = isNextMediaItemLocal(exo),
+            networkValidated = networkValidated,
+            nextItemIsLocal = targetIndex != null && isMediaItemLocal(exo, targetIndex),
+            errorHttpStatus = lastErrorHttpStatus,
+            errorPositionMs = lastErrorPositionMs,
+            loopWindow = loopWindow,
         )
         if (decision is BackgroundErrorSkipDecision.NoSkip) {
             ProcessGuard.note(
@@ -4222,6 +4268,19 @@ class SplayerPlayerPlugin : Plugin() {
         SplayerPlayerBridge.audioMode = mode
         AudioFocusModeStore.write(context, mode)
         SplayerPlayerBridge.service?.onAudioModeChanged(mode)
+        call.resolve()
+    }
+
+    /**
+     * 渲染层已接管播放错误时取消原生兜底跳下一首倒计时
+     *
+     * 只在播放服务已存在时转发，不主动绑定服务，避免应用启动阶段为一次确认拉起前台通知
+     * @param call - token 为渲染层确认已接管的曲目令牌，缺省按空串处理
+     */
+    @PluginMethod
+    fun acknowledgeError(call: PluginCall) {
+        val token = call.getString("token").orEmpty()
+        SplayerPlayerBridge.service?.acknowledgeError(token)
         call.resolve()
     }
 

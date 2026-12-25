@@ -71,6 +71,7 @@ const playerPlugin = {
   drainFavoriteChanges: vi.fn(async () => ({ changes: [] })),
   ackFavoriteChanges: vi.fn(async () => undefined),
   rejectFavoriteChanges: vi.fn(async () => ({})),
+  acknowledgeError: vi.fn(async () => undefined),
   setEqualizer: vi.fn(async (settings: { enabled: boolean; bands: number[]; preamp: number }) => {
     nativeAudioStatus.equalizerRequested = settings.enabled;
     nativeAudioStatus.equalizerActive = settings.enabled && settings.bands.length > 0;
@@ -389,6 +390,20 @@ describe("原生播放失败归类", () => {
         position: 61_000,
       }),
     ]);
+  });
+
+  it("收到原生 error 事件时立即确认接管，取消原生兜底跳下一首倒计时", async () => {
+    const api = await createApi();
+    await api.load("https://m/song.mp3");
+
+    nativeHandlers.get("error")?.({
+      message: "[HttpStatus:410] ERROR_CODE_IO_BAD_HTTP_STATUS: Gone",
+      httpStatus: 410,
+      position: 54_321,
+      token: "1",
+    });
+
+    expect(playerPlugin.acknowledgeError).toHaveBeenCalledWith({ token: "1" });
   });
 
   it("后台冻结漏收 error 事件时，回前台对账从快照 lastError 补发一次 sourceError", async () => {

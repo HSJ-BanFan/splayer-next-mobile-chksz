@@ -331,6 +331,8 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         this.resumed = true;
         flushPendingUpdateOpen();
+        // 先记下前台状态，播放服务可能尚未绑定或被系统单独重建，冷启动时靠桥接单例恢复
+        SplayerPlayerBridge.INSTANCE.setAppInForeground(true);
         // 焦点中断后的自动续播不能依赖渲染进程是否存活，WebView 重建前也要先补一次检查
         SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
         if (playback != null) {
@@ -359,6 +361,8 @@ public class MainActivity extends BridgeActivity {
         if (this.immersive) {
             applySystemBarVisibility(false);
         }
+        // 服务未绑定或已销毁时也要把前后台状态记下来，避免冷启动后仍被当成前台
+        SplayerPlayerBridge.INSTANCE.setAppInForeground(false);
         SplayerPlaybackService playback = SplayerPlayerBridge.INSTANCE.getService();
         if (playback != null) {
             playback.onAppBackground();
