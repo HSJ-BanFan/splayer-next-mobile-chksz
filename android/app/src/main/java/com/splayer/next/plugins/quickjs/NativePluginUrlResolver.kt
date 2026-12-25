@@ -1,6 +1,8 @@
 package com.splayer.next.plugins.quickjs
 
 import com.splayer.next.plugins.NativePluginFallbackResolver
+import com.splayer.next.plugins.NativeLyricParser
+import com.splayer.next.plugins.NativeLyricPayload
 import com.splayer.next.plugins.NativeResolveConfig
 import com.splayer.next.plugins.NativeTrackStub
 import com.splayer.next.plugins.NeteaseResolveResult
@@ -8,6 +10,33 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
+
+/** 原生插件歌词解析结果 */
+internal sealed interface NativePluginLyricOutcome {
+    /**
+     * 拿到插件返回并归一化的歌词载荷
+     * @param payload - 主歌词与译文原文
+     */
+    data class Success(val payload: NativeLyricPayload) : NativePluginLyricOutcome
+
+    /**
+     * 插件不可用或无结果
+     * @param reason - 结构化原因
+     */
+    data class NeedPluginFallback(val reason: String) : NativePluginLyricOutcome
+
+    /**
+     * 瞬时网络或插件超时错误
+     * @param message - 错误描述
+     */
+    data class TransientError(val message: String) : NativePluginLyricOutcome
+
+    /**
+     * 任务已取消或代次过期
+     * @param reason - 取消原因
+     */
+    data class Cancelled(val reason: String) : NativePluginLyricOutcome
+}
 
 /**
  * 原生插件 URL 兜底解析器
@@ -163,6 +192,110 @@ internal class NativePluginUrlResolver(
         return NeteaseResolveResult.NeedPluginFallback(lastReason)
     }
 
+    /**
+     * 通过插件沙箱 `musicLyric` 动作解析歌词
+     *
+     * 复用与取址一致的平台路由、插件加载与 `musicInfo` 构造逻辑，走匿名网络与沙箱预算约束；
+     * 优先使用 `awlyric` 逐字歌词，回退 `lyric`，并用 `tlyric` 作为译文
+     * @param stub - 目标曲目存根
+     * @param config - 原生配置（含总开关与歌单音质上下文）
+     * @returns 插件歌词解析结果
+     */
+    fun resolveLyric(
+        stub: NativeTrackStub,
+        config: NativeResolveConfig,
+    ): NativePluginLyricOutcome {
+        if (!config.enabled) {
+            return NativePluginLyricOutcome.NeedPluginFallback("config_disabled")
+        }
+        val target = resolveRoute(stub)
+            ?: return NativePluginLyricOutcome.NeedPluginFallback("unsupported_platform_${stub.platform}")
+
+        ensurePluginsLoaded()
+        val epoch = sandbox.currentEpoch()
+        val candidates = collectCandidates(target, "musicLyric")
+        if (candidates.isEmpty()) {
+            return NativePluginLyricOutcome.NeedPluginFallback("no_plugin_for_${target.cacheScope}")
+        }
+
+        val quality = mapConfigLevelToPluginQuality(config.level)
+        var sawTransient = false
+        var transientReason = "plugin_network_error"
+        var lastReason = "plugin_no_result"
+        for ((pluginId, sourceKey) in candidates) {
+            if (epoch != sandbox.currentEpoch()) {
+                return NativePluginLyricOutcome.Cancelled("cancelled")
+            }
+            val musicInfo = buildMusicInfoJson(stub, sourceKey, target.songId, quality)
+            val result = runBlocking {
+                sandbox.invokeMusicLyric(
+                    pluginId = pluginId,
+                    source = sourceKey,
+                    musicInfo = musicInfo,
+                    requestEpoch = epoch,
+                )
+            }
+            when (result) {
+                is PluginSandboxResult.Success -> {
+                    val value = result.value
+                    val awLyric = value.awlyric?.trim().orEmpty()
+                    val lyric = value.lyric.trim()
+                    val content = awLyric.ifEmpty { lyric }
+                    if (content.isEmpty()) {
+                        lastReason = PluginSandboxFailureReason.NO_RESULT.code
+                        continue
+                    }
+                    val translation = value.tlyric?.trim()?.takeIf { it.isNotEmpty() }
+                    val fallback = if (awLyric.isNotEmpty() && lyric.isNotEmpty() && lyric != awLyric) {
+                        lyric
+                    } else {
+                        null
+                    }
+                    onLog("原生插件歌词命中 plugin=$pluginId source=$sourceKey trackId=${target.songId}")
+                    return NativePluginLyricOutcome.Success(
+                        NativeLyricPayload(
+                            content = content,
+                            format = NativeLyricParser.detectLyricFormat(content),
+                            translation = translation,
+                            fallbackContent = fallback,
+                            fallbackTranslation = translation,
+                        ),
+                    )
+                }
+                is PluginSandboxResult.Failure -> {
+                    when (result.reason) {
+                        PluginSandboxFailureReason.CANCELLED -> {
+                            return NativePluginLyricOutcome.Cancelled("cancelled")
+                        }
+                        PluginSandboxFailureReason.TIMEOUT -> {
+                            pluginsLoaded = false
+                            sawTransient = true
+                            transientReason = "plugin_timeout"
+                        }
+                        PluginSandboxFailureReason.MEMORY_LIMIT -> {
+                            pluginsLoaded = false
+                        }
+                        PluginSandboxFailureReason.NETWORK_ERROR -> {
+                            sawTransient = true
+                            transientReason = "plugin_network_error"
+                        }
+                        else -> Unit
+                    }
+                    lastReason = result.reason.code
+                    onLog(
+                        "原生插件歌词解析失败 plugin=$pluginId source=$sourceKey " +
+                            "reason=${result.reason.code} msg=${result.message}",
+                    )
+                }
+            }
+        }
+        return if (sawTransient) {
+            NativePluginLyricOutcome.TransientError(transientReason)
+        } else {
+            NativePluginLyricOutcome.NeedPluginFallback(lastReason)
+        }
+    }
+
     /** 懒加载已启用插件，避免服务空闲时常驻 QuickJS 内存；重载前先清空旧会话防止已禁用/删除插件残留 */
     private fun ensurePluginsLoaded() {
         if (pluginsLoaded) return
@@ -187,7 +320,10 @@ internal class NativePluginUrlResolver(
         }
     }
 
-    private fun collectCandidates(target: PluginRouteTarget): List<Pair<String, String>> {
+    private fun collectCandidates(
+        target: PluginRouteTarget,
+        action: String = "musicUrl",
+    ): List<Pair<String, String>> {
         if (target.explicitPluginId != null) {
             val sourceKey = target.sourceKeys.firstOrNull() ?: return emptyList()
             return listOf(target.explicitPluginId to sourceKey)
@@ -195,7 +331,7 @@ internal class NativePluginUrlResolver(
         val out = ArrayList<Pair<String, String>>()
         val seen = HashSet<String>()
         for (sourceKey in target.sourceKeys) {
-            for (pluginId in sandbox.findPluginIdsFor(sourceKey, "musicUrl")) {
+            for (pluginId in sandbox.findPluginIdsFor(sourceKey, action)) {
                 val key = "$pluginId:$sourceKey"
                 if (seen.add(key)) out.add(pluginId to sourceKey)
             }

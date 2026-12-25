@@ -353,4 +353,118 @@ describe("通知栏歌词时间轴", () => {
     );
     scope.stop();
   });
+
+  it("桥接载荷携带来源、时间轴版本与解析偏好版本", async () => {
+    mocks.settings.system.system.notificationLyricAsTitle = true;
+    mocks.itemKey = "root";
+    mocks.media.track = nextTrack("song");
+    mocks.media.parsedLyric = [bilingualLine];
+    mocks.status.state = "playing";
+    const scope = effectScope();
+    scope.run(() => useNotificationLyric());
+    await flushPromises();
+
+    const first = mocks.push.mock.calls[0]?.[0] as {
+      source: string;
+      version: number;
+      preferenceVersion: number;
+    };
+    expect(first.source).toBe("renderer");
+    expect(first.version).toBeGreaterThan(0);
+    expect(first.preferenceVersion).toBeGreaterThan(0);
+
+    mocks.media.parsedLyric = [bilingualLine, { ...bilingualLine, startTime: 1000 }];
+    await flushPromises();
+    const second = mocks.push.mock.calls[1]?.[0] as {
+      version: number;
+      preferenceVersion: number;
+    };
+    expect(second.version).toBeGreaterThan(first.version);
+    expect(second.preferenceVersion).toBe(first.preferenceVersion);
+
+    mocks.settings.lyric.detectBackgroundLyrics = false;
+    await flushPromises();
+    const third = mocks.push.mock.calls.at(-1)?.[0] as {
+      version: number;
+      preferenceVersion: number;
+    };
+    expect(third.preferenceVersion).toBeGreaterThan(first.preferenceVersion);
+    expect(third.version).toBeGreaterThan(second.version);
+    scope.stop();
+  });
+
+  it("歌词加载中仅同步偏好，不下发空时间轴覆盖预取结果", async () => {
+    mocks.settings.system.system.notificationLyricAsTitle = true;
+    mocks.itemKey = "root";
+    mocks.media.track = nextTrack("song");
+    mocks.media.lyricLoading = true;
+    mocks.media.parsedLyric = [];
+    mocks.status.state = "playing";
+    const scope = effectScope();
+    scope.run(() => useNotificationLyric());
+    await flushPromises();
+
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        itemKey: "root",
+        lines: [],
+        asTitle: true,
+        preferenceOnly: true,
+        source: "renderer",
+      }),
+    );
+
+    await flushPromises();
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    scope.stop();
+  });
+
+  it("回到前台强制重发更高版本且载荷内容保持幂等", async () => {
+    mocks.settings.system.system.notificationLyricAsTitle = true;
+    mocks.itemKey = "root";
+    mocks.media.track = nextTrack("song");
+    mocks.media.parsedLyric = [bilingualLine];
+    mocks.status.state = "playing";
+    const scope = effectScope();
+    scope.run(() => useNotificationLyric());
+    await flushPromises();
+
+    const first = mocks.push.mock.calls[0]?.[0] as {
+      version: number;
+      lines: unknown[];
+    };
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+
+    expect(mocks.push).toHaveBeenCalledTimes(2);
+    const second = mocks.push.mock.calls[1]?.[0] as {
+      version: number;
+      lines: unknown[];
+    };
+    expect(second.version).toBeGreaterThan(first.version);
+    expect(second.lines).toEqual(first.lines);
+    scope.stop();
+  });
+
+  it("原生已切新曲而渲染层尚未对齐时不覆盖新曲时间轴", async () => {
+    mocks.settings.system.system.notificationLyricAsTitle = true;
+    mocks.itemKey = "root";
+    mocks.media.track = nextTrack("old-track");
+    mocks.media.parsedLyric = [bilingualLine];
+    mocks.status.state = "playing";
+    const scope = effectScope();
+    scope.run(() => useNotificationLyric());
+    await flushPromises();
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+
+    mocks.push.mockClear();
+    mocks.itemTrackId = "new-track";
+    mocks.media.parsedLyric = [{ ...bilingualLine }];
+    await flushPromises();
+    expect(mocks.push).not.toHaveBeenCalled();
+    scope.stop();
+  });
 });

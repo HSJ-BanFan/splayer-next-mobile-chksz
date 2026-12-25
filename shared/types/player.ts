@@ -517,6 +517,14 @@ export interface PlayerApi {
     offsetMs: number;
     asTitle: boolean;
     showTranslation: boolean;
+    /** 时间轴版本，内容变化或回前台强制对齐时递增 */
+    version?: number;
+    /** 歌词解析偏好版本，任一影响解析的设置变化时递增 */
+    preferenceVersion?: number;
+    /** 时间轴来源，缺省按 renderer 处理 */
+    source?: "renderer" | "native";
+    /** 仅同步偏好，不清空或覆盖已有时间轴 */
+    preferenceOnly?: boolean;
   }) => Promise<void>;
   /** 获取当前真实的音频流与输出参数 */
   getStreamInfo: () => Promise<IpcResponse<AudioStreamInfo>>;

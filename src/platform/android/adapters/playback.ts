@@ -1390,6 +1390,12 @@ export const createPlayerApi = (): PlayerApi => {
         offsetMs: payload.offsetMs,
         asTitle: payload.asTitle,
         showTranslation: payload.showTranslation,
+        ...(payload.version !== undefined ? { version: payload.version } : {}),
+        ...(payload.preferenceVersion !== undefined
+          ? { preferenceVersion: payload.preferenceVersion }
+          : {}),
+        ...(payload.source !== undefined ? { source: payload.source } : {}),
+        ...(payload.preferenceOnly !== undefined ? { preferenceOnly: payload.preferenceOnly } : {}),
       });
     },
 
