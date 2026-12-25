@@ -68,6 +68,11 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.splayer.next.R
 import com.splayer.next.RendererKeepAlive
 import com.splayer.next.overlay.PlaybackSample
+import com.splayer.next.plugins.quickjs.FileNativePluginStorage
+import com.splayer.next.plugins.quickjs.NativePluginLoader
+import com.splayer.next.plugins.quickjs.NativePluginSandbox
+import com.splayer.next.plugins.quickjs.NativePluginUrlResolver
+import com.splayer.next.plugins.quickjs.PluginScriptSpec
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Callable
@@ -182,6 +187,10 @@ internal object SplayerPlayerBridge {
     /** 渲染层同步的原生后台取址配置快照（含运行时总开关） */
     @Volatile
     var nativeResolveConfig: NativeResolveConfig = NativeResolveConfig()
+
+    /** 渲染层同步的内存内置插件脚本（如 Vite `?raw` 注入的 chksz），供原生后台沙箱懒加载 */
+    @Volatile
+    var nativePluginSpecs: List<PluginScriptSpec> = emptyList()
 }
 
 /**
@@ -547,6 +556,37 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 进程级共享网易云原生 eapi 客户端，复用 SplayerHttpClients 的持久化 CookieJar */
     private val neteaseEapiClient by lazy { NeteaseEapiClient.forContext(applicationContext) }
 
+    /** 原生 QuickJS 插件沙箱（仅使用 anonymousClient，禁止携带宿主 Cookie） */
+    private var nativePluginUrlResolverInstance: NativePluginUrlResolver? = null
+
+    private fun obtainNativePluginUrlResolver(): NativePluginUrlResolver {
+        nativePluginUrlResolverInstance?.let { return it }
+        return synchronized(this) {
+            nativePluginUrlResolverInstance ?: run {
+                val appContext = applicationContext
+                val dataRoot = appContext.getExternalFilesDir(null) ?: appContext.filesDir
+                val anonymousClient = SplayerHttpClients.get(appContext).anonymousClient
+                val sandbox = NativePluginSandbox.createAnonymous(
+                    anonymousClient = anonymousClient,
+                    storage = FileNativePluginStorage(dataRoot),
+                    onLog = { pluginId, level, message ->
+                        ProcessGuard.note(appContext, "[plugin:$pluginId:$level] $message")
+                    },
+                )
+                NativePluginUrlResolver(
+                    sandbox = sandbox,
+                    pluginsProvider = {
+                        NativePluginLoader.loadEnabledFromContext(
+                            context = appContext,
+                            builtinSpecs = SplayerPlayerBridge.nativePluginSpecs,
+                        )
+                    },
+                    onLog = { note -> ProcessGuard.note(appContext, note) },
+                ).also { nativePluginUrlResolverInstance = it }
+            }
+        }
+    }
+
     /** 后台按需窗口补齐器，WebView 冻结后按 JS 优先策略在后台接管补窗 */
     private val nativeWindowReplenisher by lazy {
         NativeWindowReplenisher(
@@ -579,6 +619,18 @@ class SplayerPlaybackService : MediaSessionService() {
             ioExecutor = nativeReplenishExecutor,
             resolver = NativeStubResolver { stub, cfg ->
                 neteaseEapiClient.resolveSongUrl(stub.trackId, cfg, stub.durationMs)
+            },
+            pluginFallbackResolver = object : NativePluginFallbackResolver {
+                override fun resolve(
+                    stub: NativeTrackStub,
+                    config: NativeResolveConfig,
+                    fallbackReason: String,
+                ): NeteaseResolveResult =
+                    obtainNativePluginUrlResolver().resolve(stub, config, fallbackReason)
+
+                override fun cancelAll() {
+                    nativePluginUrlResolverInstance?.cancelAll()
+                }
             },
         )
     }
@@ -2077,6 +2129,8 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.removeCallbacks(networkRecoverTask)
         cancelBackgroundErrorSkip()
         nativeWindowReplenisher.release()
+        nativePluginUrlResolverInstance?.release()
+        nativePluginUrlResolverInstance = null
         nativeReplenishExecutor.shutdownNow()
         lyricTimelines.clear()
         cancelTransitionWatchdog()
@@ -2422,6 +2476,13 @@ class SplayerPlaybackService : MediaSessionService() {
             if (config.enabled) {
                 nativeWindowReplenisher.maybeSchedule("config_updated")
             }
+        }
+    }
+
+    /** 渲染层更新内存插件脚本快照时作废旧缓存与在途插件会话 */
+    internal fun onNativePluginSpecsUpdated() {
+        mainHandler.post {
+            nativePluginUrlResolverInstance?.invalidatePlugins()
         }
     }
 
@@ -4441,6 +4502,19 @@ class SplayerPlayerPlugin : Plugin() {
         val config = NativeResolveConfig.fromJson(call.data)
         SplayerPlayerBridge.nativeResolveConfig = config
         SplayerPlayerBridge.service?.onNativeResolveConfigUpdated(config)
+        call.resolve()
+    }
+
+    /**
+     * 同步内存内置插件脚本与设置快照，供后台 QuickJS 沙箱按需懒加载
+     *
+     * 只写入桥接单例并在服务存活时失效旧缓存，不主动绑定前台服务
+     * @param call - plugins 数组，每项含 pluginId / source / fileName / apiLevel / userSettings / scriptInfo / networkAllowed
+     */
+    @PluginMethod
+    fun setNativePluginScripts(call: PluginCall) {
+        SplayerPlayerBridge.nativePluginSpecs = NativePluginLoader.parseBridgePluginSpecs(call.data)
+        SplayerPlayerBridge.service?.onNativePluginSpecsUpdated()
         call.resolve()
     }
 
