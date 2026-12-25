@@ -498,6 +498,8 @@ const emitNativeError = (payload: {
   const errorKey = `${token}:${payload.message ?? ""}:${payload.httpStatus ?? ""}:${position}`;
   if (errorKey === lastReportedErrorKey) return;
   lastReportedErrorKey = errorKey;
+  // 渲染层已醒着处理错误，立即取消原生兜底跳下一首的倒计时，给异步刷新地址留足时间
+  void playerPlugin.acknowledgeError?.({ token }).catch(() => {});
   endStreaming();
   const failure: PlaybackFailure = {
     error: classifyNativeError(payload.message ?? "", payload.httpStatus),
