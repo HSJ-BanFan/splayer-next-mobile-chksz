@@ -57,7 +57,8 @@ internal class PluginSandboxException(
  *
  * 默认值严格对齐安全边界：
  * - QuickJS 内存上限 32MB、调用栈 1MB
- * - 脚本执行中断 12s
+ * - 同步脚本执行中断 12s（仅约束 QuickJS 同步字节码执行）
+ * - 异步动作总截止时间默认 72s（覆盖 60s 网络上限 + 12s 脚本宽限）
  * - 响应体上限 8MB，Range 探测与单次请求头/正文小上限 4KB
  * - 网络连接超时 15s、最大读取/总超时 60s
  * - 强制 `allowCookies = false`，只走 `CookieJar.NO_COOKIES` 匿名客户端
@@ -66,6 +67,7 @@ internal data class PluginSandboxBudget(
     val memoryLimitBytes: Long = DEFAULT_MEMORY_LIMIT_BYTES,
     val maxStackSizeBytes: Long = DEFAULT_MAX_STACK_SIZE_BYTES,
     val scriptTimeoutMs: Long = DEFAULT_SCRIPT_TIMEOUT_MS,
+    val actionTimeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS,
     val maxResponseBytes: Long = DEFAULT_MAX_RESPONSE_BYTES,
     val rangeProbeMaxBytes: Long = DEFAULT_SMALL_LIMIT_BYTES,
     val maxRequestHeaderBytes: Long = DEFAULT_SMALL_LIMIT_BYTES,
@@ -82,6 +84,7 @@ internal data class PluginSandboxBudget(
         require(memoryLimitBytes > 0L) { "memoryLimitBytes 必须大于 0" }
         require(maxStackSizeBytes > 0L) { "maxStackSizeBytes 必须大于 0" }
         require(scriptTimeoutMs > 0L) { "scriptTimeoutMs 必须大于 0" }
+        require(actionTimeoutMs > 0L) { "actionTimeoutMs 必须大于 0" }
         require(maxResponseBytes in 1L..DEFAULT_MAX_RESPONSE_BYTES) {
             "maxResponseBytes 超出 8MB 硬上限"
         }
@@ -105,10 +108,11 @@ internal data class PluginSandboxBudget(
         const val DEFAULT_MEMORY_LIMIT_BYTES = 32L * 1024L * 1024L
         const val DEFAULT_MAX_STACK_SIZE_BYTES = 1024L * 1024L
         const val DEFAULT_SCRIPT_TIMEOUT_MS = 12_000L
-        const val DEFAULT_MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
-        const val DEFAULT_SMALL_LIMIT_BYTES = 4096L
         const val DEFAULT_NETWORK_TIMEOUT_MS = 15_000L
         const val DEFAULT_NETWORK_MAX_TIMEOUT_MS = 60_000L
+        const val DEFAULT_ACTION_TIMEOUT_MS = DEFAULT_NETWORK_MAX_TIMEOUT_MS + DEFAULT_SCRIPT_TIMEOUT_MS
+        const val DEFAULT_MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
+        const val DEFAULT_SMALL_LIMIT_BYTES = 4096L
         const val DEFAULT_MAX_PENDING_TIMERS = 64
         const val DEFAULT_MAX_REDIRECTS = 5
     }

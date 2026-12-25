@@ -32,14 +32,17 @@ internal class NativePluginUrlResolver(
     @Volatile
     private var pluginsLoaded = false
 
+    private val reloadLock = Any()
+
     /**
-     * 标记插件列表或设置已变化，清空结果缓存并触发下次解析按需重载
+     * 标记插件列表或设置已变化，清空结果缓存、取消在途调用并卸载全部旧会话
      */
     fun invalidatePlugins() {
         pluginRevision.incrementAndGet()
         pluginsLoaded = false
         cache.clear()
         sandbox.cancelActive()
+        sandbox.unloadAll()
     }
 
     /**
@@ -145,20 +148,27 @@ internal class NativePluginUrlResolver(
         return NeteaseResolveResult.NeedPluginFallback(lastReason)
     }
 
-    /** 懒加载已启用插件，避免服务空闲时常驻 QuickJS 内存 */
+    /** 懒加载已启用插件，避免服务空闲时常驻 QuickJS 内存；重载前先清空旧会话防止已禁用/删除插件残留 */
     private fun ensurePluginsLoaded() {
-        if (pluginsLoaded && sandbox.listLoadedPlugins().isNotEmpty()) return
+        if (pluginsLoaded) return
         val provider = pluginsProvider ?: return
-        synchronized(this) {
-            if (pluginsLoaded && sandbox.listLoadedPlugins().isNotEmpty()) return
+        synchronized(reloadLock) {
+            if (pluginsLoaded) return
+            val targetRevision = pluginRevision.get()
+            sandbox.unloadAll()
             val specs = runCatching { provider() }.getOrDefault(emptyList())
             for (spec in specs) {
+                if (targetRevision != pluginRevision.get()) break
                 val loadRes = sandbox.loadPluginBlocking(spec)
                 if (loadRes is PluginSandboxResult.Failure) {
                     onLog("原生插件加载失败 id=${spec.pluginId} reason=${loadRes.reason.code} msg=${loadRes.message}")
                 }
             }
-            pluginsLoaded = true
+            if (targetRevision == pluginRevision.get()) {
+                pluginsLoaded = true
+            } else {
+                sandbox.unloadAll()
+            }
         }
     }
 
@@ -188,20 +198,41 @@ internal class NativePluginUrlResolver(
     private fun resolveRoute(stub: NativeTrackStub): PluginRouteTarget? {
         val rawPlatform = stub.platform.trim().lowercase()
         val rawTrackId = stub.trackId.trim()
+        val pluginInfo = stub.pluginInfo
+
+        if (pluginInfo != null && (rawPlatform == "plugin" || rawPlatform.startsWith("plugin:"))) {
+            val decodedInner = unwrapPluginTrackId(rawTrackId)
+            val seed = parseSeedMusicInfo(stub)
+            val songId = firstNonBlank(
+                decodedInner.takeIf { it != rawTrackId || !rawTrackId.startsWith("plugin:") },
+                textOf(seed?.opt("songmid")),
+                textOf(seed?.opt("id")),
+                decodedInner,
+            )
+            if (songId.isEmpty()) return null
+            val pluginId = decodeSegment(pluginInfo.pluginId)
+            val sourceKey = decodeSegment(pluginInfo.source)
+            return PluginRouteTarget(
+                cacheScope = "plugin:$pluginId:$sourceKey",
+                sourceKeys = listOf(sourceKey),
+                songId = songId,
+                explicitPluginId = pluginId,
+            )
+        }
+
         if (rawTrackId.isEmpty()) return null
 
         if (rawPlatform == "plugin" || rawTrackId.startsWith("plugin:")) {
             val parts = rawTrackId.split(":")
             if (parts.size >= 4 && parts[0] == "plugin") {
-                val pluginId = parts[1]
-                val sourceKey = parts[2]
-                val innerId = parts.subList(3, parts.size).joinToString(":")
-                val decodedId = runCatching { java.net.URLDecoder.decode(innerId, "UTF-8") }
-                    .getOrDefault(innerId)
+                val pluginId = decodeSegment(parts[1])
+                val sourceKey = decodeSegment(parts[2])
+                val innerId = decodeSegment(parts.subList(3, parts.size).joinToString(":"))
+                if (pluginId.isEmpty() || sourceKey.isEmpty() || innerId.isEmpty()) return null
                 return PluginRouteTarget(
                     cacheScope = "plugin:$pluginId:$sourceKey",
                     sourceKeys = listOf(sourceKey),
-                    songId = decodedId,
+                    songId = innerId,
                     explicitPluginId = pluginId,
                 )
             }
@@ -216,7 +247,15 @@ internal class NativePluginUrlResolver(
         )
     }
 
-    private fun buildMusicInfoJson(
+    /**
+     * 按 `src/services/pluginMusicInfo.ts` 语义构造插件取址用 `musicInfo`
+     * @param stub - 原生队列存根（含多平台 `trackMediaId`/`trackExtId`/`albumId` 与可选 `pluginInfo`）
+     * @param sourceKey - 插件音源键
+     * @param songId - 解包后的源内歌曲 ID
+     * @param quality - 宿主音质档位
+     * @returns 归一化后的 `musicInfo` JSON
+     */
+    internal fun buildMusicInfoJson(
         stub: NativeTrackStub,
         sourceKey: String,
         songId: String,
@@ -230,50 +269,184 @@ internal class NativePluginUrlResolver(
             "hi-res" -> "flac24bit"
             else -> "320k"
         }
-        val isKugou = sourceKey == "kg" || sourceKey == "kugou"
-        val isQQ = sourceKey == "tx" || sourceKey == "qq"
-        val isKuwo = sourceKey == "kw" || sourceKey == "kuwo"
-        val hash = if (isKugou && KUGOU_HASH_REGEX.matches(songId)) songId else ""
-        val interval = formatInterval(stub.durationMs)
-        val meta = JSONObject()
-            .put("songId", songId)
-            .put("albumName", stub.album)
-            .put("picUrl", stub.coverUrl ?: JSONObject.NULL)
-        if (hash.isNotEmpty()) meta.put("hash", hash)
-        if (isQQ) meta.put("strMediaMid", songId)
-        if (isKuwo) {
-            val rid = songId.removePrefix("MUSIC_")
-            meta.put("rid", rid)
-            meta.put("musicrid", "MUSIC_$rid")
+
+        val seed = parseSeedMusicInfo(stub) ?: JSONObject()
+        val seedMeta = seed.optJSONObject("meta") ?: JSONObject()
+
+        val normalizedSource = sourceKey.trim().lowercase()
+        val isQQ = normalizedSource == "tx" || normalizedSource == "qq" || normalizedSource == "qqmusic"
+        val isKugou = normalizedSource == "kg" || normalizedSource == "kugou"
+        val isKuwo = normalizedSource == "kw" || normalizedSource == "kuwo"
+        val isMigu = normalizedSource == "mg" || normalizedSource == "migu"
+
+        val id = firstNonBlank(unwrapPluginTrackId(songId), textOf(seed.opt("id")), textOf(seed.opt("songmid")))
+        val albumId = firstNonBlank(textOf(seed.opt("albumId")), textOf(seedMeta.opt("albumId")), stub.albumId)
+        val albumName = firstNonBlank(textOf(seed.opt("albumName")), textOf(seedMeta.opt("albumName")), stub.album)
+        val interval = formatInterval(stub.durationMs) ?: textOf(seed.opt("interval")).ifEmpty { null }
+        val img = firstNonBlank(stub.coverUrl, textOf(seed.opt("img")), textOf(seedMeta.opt("picUrl"))).ifEmpty { null }
+        val name = firstNonBlank(textOf(seed.opt("name")), textOf(seed.opt("title")), stub.title)
+        val singer = firstNonBlank(textOf(seed.opt("singer")), textOf(seed.opt("artist")), stub.artist)
+
+        val hash = firstNonBlank(
+            textOf(seed.opt("hash")),
+            textOf(seedMeta.opt("hash")),
+            if (isKugou && KUGOU_HASH_REGEX.matches(id)) id else "",
+            if (isKugou && !stub.trackMediaId.isNullOrBlank() && KUGOU_HASH_REGEX.matches(stub.trackMediaId)) stub.trackMediaId else "",
+        )
+        val strMediaMid = firstNonBlank(
+            textOf(seed.opt("strMediaMid")),
+            textOf(seed.opt("mediaMid")),
+            textOf(seedMeta.opt("strMediaMid")),
+            if (isQQ) stub.trackMediaId else "",
+            if (isQQ) id else "",
+        )
+        val mid = firstNonBlank(
+            textOf(seed.opt("mid")),
+            if (isQQ) id else "",
+        )
+        val albumMid = firstNonBlank(
+            textOf(seed.opt("albumMid")),
+            textOf(seedMeta.opt("albumMid")),
+            if (isQQ) albumId else "",
+        )
+        val albumAudioId = firstNonBlank(
+            textOf(seed.opt("albumAudioId")),
+            textOf(seed.opt("album_audio_id")),
+            if (isKugou) stub.trackExtId else "",
+        )
+        val copyrightId = firstNonBlank(
+            textOf(seed.opt("copyrightId")),
+            textOf(seed.opt("copyright_id")),
+            textOf(seed.opt("contentId")),
+            if (isMigu) stub.trackExtId else "",
+        )
+        val rid = firstNonBlank(
+            kwRidOf(textOf(seed.opt("rid"))),
+            kwRidOf(textOf(seed.opt("musicrid"))),
+            if (isKuwo) kwRidOf(firstNonBlank(textOf(seed.opt("songId")), stub.trackExtId, id)) else "",
+        )
+        val musicrid = firstNonBlank(
+            textOf(seed.opt("musicrid")),
+            kwMusicRidOf(textOf(seed.opt("rid"))),
+            if (isKuwo) kwMusicRidOf(rid) else "",
+        )
+        val resolvedSongId = firstNonBlank(
+            textOf(seed.opt("songId")),
+            textOf(seedMeta.opt("songId")),
+            stub.trackExtId,
+            id,
+        )
+        val songmid = firstNonBlank(
+            textOf(seed.opt("songmid")),
+            if (isKugou && hash.isNotEmpty()) hash else "",
+            id,
+        )
+
+        val meta = JSONObject(seedMeta.toString())
+            .put("songId", resolvedSongId)
+            .put("albumId", albumId)
+            .put("albumName", albumName)
+            .put("picUrl", img ?: JSONObject.NULL)
+
+        val identifiers = linkedMapOf(
+            "songmid" to songmid,
+            "songId" to resolvedSongId,
+            "hash" to hash,
+            "strMediaMid" to strMediaMid,
+            "mediaMid" to strMediaMid,
+            "mid" to mid,
+            "albumMid" to albumMid,
+            "albumAudioId" to albumAudioId,
+            "copyrightId" to copyrightId,
+            "rid" to rid,
+            "musicrid" to musicrid,
+        )
+        for ((key, value) in identifiers) {
+            if (value.isNotEmpty()) meta.put(key, value)
         }
 
-        val info = JSONObject()
-            .put("id", songId)
-            .put("songmid", if (hash.isNotEmpty()) hash else songId)
-            .put("songId", songId)
-            .put("name", stub.title)
-            .put("singer", stub.artist)
+        val info = JSONObject(seed.toString())
+            .put("id", firstNonBlank(textOf(seed.opt("id")), songmid, id))
+            .put("songmid", songmid)
+            .put("songId", resolvedSongId)
+            .put("name", name)
+            .put("singer", singer)
             .put("source", sourceKey)
-            .put("albumName", stub.album)
+            .put("albumId", albumId)
+            .put("albumName", albumName)
             .put("interval", interval ?: JSONObject.NULL)
-            .put("img", stub.coverUrl ?: JSONObject.NULL)
+            .put("img", img ?: JSONObject.NULL)
             .put("types", JSONArray().put(lxQuality))
             .put("meta", meta)
-        if (hash.isNotEmpty()) {
-            info.put("hash", hash)
-            info.put("_types", JSONObject().put(lxQuality, JSONObject().put("size", 0).put("hash", hash)))
+        for ((key, value) in identifiers) {
+            if (value.isNotEmpty()) info.put(key, value)
         }
-        if (isQQ) {
-            info.put("strMediaMid", songId)
-            info.put("mediaMid", songId)
-            info.put("mid", songId)
-        }
-        if (isKuwo) {
-            val rid = songId.removePrefix("MUSIC_")
-            info.put("rid", rid)
-            info.put("musicrid", "MUSIC_$rid")
+
+        val streamKey = firstNonBlank(hash, strMediaMid, musicrid)
+        if (streamKey.isNotEmpty()) {
+            info.put(
+                "_types",
+                JSONObject().put(lxQuality, JSONObject().put("size", 0).put("hash", streamKey)),
+            )
+        } else if (!info.has("_types")) {
+            info.put("_types", JSONObject())
         }
         return info
+    }
+
+    /** 展开 `pluginInfo.musicInfo` 与其 `extra` 字段（顶层优先），对齐 `flattenPluginOrigin` */
+    private fun parseSeedMusicInfo(stub: NativeTrackStub): JSONObject? {
+        val rawJson = stub.pluginInfo?.musicInfoJson ?: return null
+        val origin = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        val merged = JSONObject()
+        val extra = origin.optJSONObject("extra")
+        if (extra != null) {
+            val keys = extra.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                merged.put(key, extra.opt(key))
+            }
+        }
+        val keys = origin.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "extra") continue
+            merged.put(key, origin.opt(key))
+        }
+        return merged
+    }
+
+    private fun unwrapPluginTrackId(value: String): String {
+        if (!value.startsWith("plugin:")) return value
+        val segments = value.split(":")
+        if (segments.size < 4) return value
+        return decodeSegment(segments.subList(3, segments.size).joinToString(":")).ifEmpty { value }
+    }
+
+    private fun decodeSegment(value: String): String =
+        runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+
+    private fun kwRidOf(value: String): String =
+        value.trim().replace(Regex("^MUSIC_", RegexOption.IGNORE_CASE), "")
+
+    private fun kwMusicRidOf(value: String): String {
+        val rid = kwRidOf(value)
+        return if (rid.isNotEmpty()) "MUSIC_$rid" else ""
+    }
+
+    private fun textOf(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> ""
+        is String -> value.trim()
+        is Number -> value.toString().trim()
+        else -> ""
+    }
+
+    private fun firstNonBlank(vararg values: String?): String {
+        for (value in values) {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.isNotEmpty()) return trimmed
+        }
+        return ""
     }
 
     private fun formatInterval(durationMs: Long): String? {

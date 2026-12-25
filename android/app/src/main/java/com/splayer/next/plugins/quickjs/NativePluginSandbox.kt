@@ -22,7 +22,10 @@ import org.json.JSONObject
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -56,7 +59,21 @@ internal class NativePluginSandbox(
         var updateAlertJson: String? = null
         val activeTimers = ConcurrentHashMap<Int, CompletableDeferred<Boolean>>()
         val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<String>>()
+        val activeIoWaits = AtomicInteger(0)
+        val lastJsSliceStartNs = AtomicLong(System.nanoTime())
         val disposed = AtomicBoolean(false)
+
+        fun enterIoWait() {
+            activeIoWaits.incrementAndGet()
+        }
+
+        fun exitIoWait() {
+            val remaining = activeIoWaits.decrementAndGet()
+            if (remaining <= 0) {
+                activeIoWaits.set(0)
+                lastJsSliceStartNs.set(System.nanoTime())
+            }
+        }
 
         fun toInfo(): LoadedPluginInfo = LoadedPluginInfo(
             pluginId = spec.pluginId,
@@ -98,6 +115,11 @@ internal class NativePluginSandbox(
         }
     } else {
         null
+    }
+
+    /** 仅在非 IO/定时器等待的同步 JS 字节码执行超时时触发 interruptEvaluation */
+    private val syncWatchdogExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "QuickJsSyncWatchdog").apply { isDaemon = true }
     }
 
     private val runtimeDispatcher: CoroutineDispatcher =
@@ -465,10 +487,34 @@ internal class NativePluginSandbox(
             }
             val deferred = CompletableDeferred<String>()
             session.pendingCalls[callId] = deferred
+            var watchdogTask: ScheduledFuture<*>? = null
+            val previousEvalTimeout = session.quickJs.evaluationTimeoutMillis
             try {
+                // 动作调用期间放宽 QuickJS 的整段挂钟超时至 actionTimeoutMs，
+                // 避免 15s/60s 合法异步网络等待被 scriptTimeoutMs(12s) 误杀；
+                // 纯同步死循环改由 syncWatchdog 按非 IO 活跃时长调用 interruptEvaluation 精确打断
+                session.quickJs.evaluationTimeoutMillis = budget.actionTimeoutMs
+                session.activeIoWaits.set(0)
+                session.lastJsSliceStartNs.set(System.nanoTime())
+                val scriptTimeoutNs = TimeUnit.MILLISECONDS.toNanos(budget.scriptTimeoutMs)
+                val pollMs = (budget.scriptTimeoutMs / 3L).coerceIn(10L, 50L)
+                watchdogTask = syncWatchdogExecutor.scheduleWithFixedDelay(
+                    {
+                        if (session.disposed.get() || requestEpoch != activeEpoch.get()) return@scheduleWithFixedDelay
+                        if (session.activeIoWaits.get() == 0 &&
+                            System.nanoTime() - session.lastJsSliceStartNs.get() >= scriptTimeoutNs
+                        ) {
+                            runCatching { session.quickJs.interruptEvaluation() }
+                        }
+                    },
+                    pollMs,
+                    pollMs,
+                    TimeUnit.MILLISECONDS,
+                )
+
                 val invokeCode =
                     "globalThis.__splayerInvokeAction(${JSONObject.quote(callId)}, ${JSONObject.quote(action)}, ${JSONObject.quote(params.toString())});"
-                val rawResponse = withTimeout(budget.scriptTimeoutMs) {
+                val rawResponse = withTimeout(budget.actionTimeoutMs) {
                     session.quickJs.evaluate<Any?>(invokeCode, "invoke-$action.js")
                     deferred.await()
                 }
@@ -484,7 +530,7 @@ internal class NativePluginSandbox(
                 httpClient.cancelEpoch(requestEpoch)
                 PluginSandboxResult.Failure(
                     PluginSandboxFailureReason.TIMEOUT,
-                    "插件动作超时 (${budget.scriptTimeoutMs}ms)",
+                    "插件动作超时 (${budget.actionTimeoutMs}ms)",
                 )
             } catch (error: Throwable) {
                 val failure = classifyThrowable(error, requestEpoch)
@@ -492,10 +538,15 @@ internal class NativePluginSandbox(
                 if (failure.first == PluginSandboxFailureReason.TIMEOUT ||
                     failure.first == PluginSandboxFailureReason.MEMORY_LIMIT
                 ) {
+                    httpClient.cancelEpoch(requestEpoch)
                     unloadPluginOnRuntimeThread(pluginId)
                 }
                 PluginSandboxResult.Failure(failure.first, failure.second)
             } finally {
+                watchdogTask?.cancel(false)
+                if (!session.disposed.get()) {
+                    runCatching { session.quickJs.evaluationTimeoutMillis = previousEvalTimeout }
+                }
                 session.pendingCalls.remove(callId)
             }
         }
@@ -609,6 +660,7 @@ internal class NativePluginSandbox(
                 val delayMs = ((args.getOrNull(1) as? Number)?.toLong() ?: 0L).coerceIn(0L, budget.networkMaxTimeoutMs)
                 val gate = CompletableDeferred<Boolean>()
                 session.activeTimers[timerId] = gate
+                session.enterIoWait()
                 try {
                     withTimeout(delayMs) {
                         gate.await()
@@ -616,6 +668,7 @@ internal class NativePluginSandbox(
                 } catch (_: TimeoutCancellationException) {
                     !session.disposed.get()
                 } finally {
+                    session.exitIoWait()
                     session.activeTimers.remove(timerId)
                 }
             }
@@ -662,6 +715,7 @@ internal class NativePluginSandbox(
                     timeoutMs = reqObj.optLong("timeout", 0L).takeIf { it > 0L },
                     responseType = reqObj.optString("responseType", "text"),
                 )
+                session.enterIoWait()
                 try {
                     val resp = withContext(Dispatchers.IO) {
                         httpClient.execute(req, epoch = activeEpoch.get())
@@ -693,31 +747,53 @@ internal class NativePluginSandbox(
                         .put("code", PluginSandboxFailureReason.NETWORK_ERROR.code)
                         .put("message", error.message ?: "network error")
                         .toString()
+                } finally {
+                    session.exitIoWait()
                 }
             }
             asyncFunction("storageGet") { args ->
                 val key = args.getOrNull(0)?.toString() ?: return@asyncFunction null
-                withContext(Dispatchers.IO) {
-                    runCatching { storage.get(spec.pluginId, key) }.getOrNull()
+                session.enterIoWait()
+                try {
+                    withContext(Dispatchers.IO) {
+                        runCatching { storage.get(spec.pluginId, key) }.getOrNull()
+                    }
+                } finally {
+                    session.exitIoWait()
                 }
             }
             asyncFunction("storageSet") { args ->
                 val key = args.getOrNull(0)?.toString() ?: return@asyncFunction Unit
                 val value = args.getOrNull(1)?.toString() ?: "null"
-                withContext(Dispatchers.IO) {
-                    storage.set(spec.pluginId, key, value)
+                session.enterIoWait()
+                try {
+                    withContext(Dispatchers.IO) {
+                        storage.set(spec.pluginId, key, value)
+                    }
+                } finally {
+                    session.exitIoWait()
                 }
             }
             asyncFunction("storageRemove") { args ->
                 val key = args.getOrNull(0)?.toString() ?: return@asyncFunction Unit
-                withContext(Dispatchers.IO) {
-                    runCatching { storage.remove(spec.pluginId, key) }
+                session.enterIoWait()
+                try {
+                    withContext(Dispatchers.IO) {
+                        runCatching { storage.remove(spec.pluginId, key) }
+                    }
+                } finally {
+                    session.exitIoWait()
                 }
                 Unit
             }
             asyncFunction("storageKeys") {
-                withContext(Dispatchers.IO) {
-                    JSONArray(runCatching { storage.keys(spec.pluginId) }.getOrDefault(emptyList())).toString()
+                session.enterIoWait()
+                try {
+                    withContext(Dispatchers.IO) {
+                        JSONArray(runCatching { storage.keys(spec.pluginId) }.getOrDefault(emptyList())).toString()
+                    }
+                } finally {
+                    session.exitIoWait()
                 }
             }
         }
@@ -820,6 +896,7 @@ internal class NativePluginSandbox(
             }
         }
         runtimeScope.cancel()
+        syncWatchdogExecutor.shutdownNow()
         ownedExecutor?.shutdownNow()
     }
 

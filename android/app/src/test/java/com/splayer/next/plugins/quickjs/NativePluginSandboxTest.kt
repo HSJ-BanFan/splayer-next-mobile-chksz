@@ -8,6 +8,7 @@ import com.splayer.next.plugins.NativeReplenishPlayerBridge
 import com.splayer.next.plugins.NativeResolveConfig
 import com.splayer.next.plugins.NativeResolvedWindowItem
 import com.splayer.next.plugins.NativeTrackQueue
+import com.splayer.next.plugins.NativeTrackPluginInfo
 import com.splayer.next.plugins.NativeTrackStub
 import com.splayer.next.plugins.NativeWindowReplenisher
 import com.splayer.next.plugins.NeteaseResolveResult
@@ -53,6 +54,13 @@ class NativePluginSandboxTest {
                 .toByteArray(Charsets.UTF_8)
             exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.responseHeaders.add("Set-Cookie", "LEAK=1")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/delayed-api") { exchange ->
+            Thread.sleep(350L)
+            val body = """{"url":"https://cdn.example.com/delayed.flac"}""".toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
@@ -488,6 +496,341 @@ class NativePluginSandboxTest {
             assertFalse(specs[0].networkAllowed)
         } finally {
             tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun parsesMultiPlatformAndPluginStubFieldsWithSizeCap() {
+        val qqStub = NativeTrackStub.fromJson(
+            JSONObject()
+                .put("mediaId", "occ:1:0")
+                .put("itemKey", "qqmusic:qq-1")
+                .put("trackId", "qq-1")
+                .put("trackMediaId", "001StrMediaMid")
+                .put("trackExtId", "qq-ext")
+                .put("albumId", "002AlbumMid")
+                .put("platform", "qqmusic")
+                .put("source", "qqmusic")
+                .put("pluginInfo", JSONObject().put("pluginId", "should-ignore").put("source", "tx")),
+        )
+        assertNotNull(qqStub)
+        assertEquals("001StrMediaMid", qqStub!!.trackMediaId)
+        assertEquals("qq-ext", qqStub.trackExtId)
+        assertEquals("002AlbumMid", qqStub.albumId)
+        assertNull("普通平台不得保留 pluginInfo", qqStub.pluginInfo)
+
+        val oversizedPlugin = NativeTrackStub.fromJson(
+            JSONObject()
+                .put("mediaId", "occ:1:1")
+                .put("itemKey", "plugin:1")
+                .put("trackId", "plugin:my%2Eplugin:kw%2Dalt:MUSIC_99")
+                .put("platform", "plugin")
+                .put("source", "plugin")
+                .put(
+                    "pluginInfo",
+                    JSONObject()
+                        .put("pluginId", "my%2Eplugin")
+                        .put("source", "kw%2Dalt")
+                        .put(
+                            "musicInfo",
+                            JSONObject()
+                                .put("rid", "99")
+                                .put("musicrid", "MUSIC_99")
+                                .put("extra", JSONObject().put("noise", "x".repeat(3000))),
+                        ),
+                ),
+        )
+        assertNotNull(oversizedPlugin?.pluginInfo)
+        val infoJson = JSONObject(oversizedPlugin!!.pluginInfo!!.musicInfoJson!!)
+        assertEquals("99", infoJson.getString("rid"))
+        assertEquals("MUSIC_99", infoJson.getString("musicrid"))
+        assertFalse(infoJson.has("extra"))
+    }
+
+    @Test
+    fun passesMultiPlatformIdentifiersAndDecodedPluginExtraToScript() {
+        val script = """
+            splayer.register({
+              sources: {
+                tx: { name: "TX", actions: ["musicUrl"] },
+                kg: { name: "KG", actions: ["musicUrl"] },
+                mg: { name: "MG", actions: ["musicUrl"] },
+                kw: { name: "KW", actions: ["musicUrl"] }
+              }
+            });
+            splayer.on("musicUrl", async (req) => {
+              const info = req.musicInfo || {};
+              return {
+                url: "https://cdn.example.com/" + req.source + ".mp3"
+                  + "?mid=" + encodeURIComponent(info.strMediaMid || "")
+                  + "&amid=" + encodeURIComponent(info.albumMid || "")
+                  + "&hash=" + encodeURIComponent(info.hash || "")
+                  + "&aaid=" + encodeURIComponent(info.albumAudioId || "")
+                  + "&cid=" + encodeURIComponent(info.copyrightId || "")
+                  + "&rid=" + encodeURIComponent(info.rid || "")
+                  + "&mrid=" + encodeURIComponent(info.musicrid || "")
+                  + "&songId=" + encodeURIComponent(info.songId || "")
+              };
+            });
+        """.trimIndent()
+
+        val sandbox = NativePluginSandbox(httpClient = testHttpClient())
+        val resolver = NativePluginUrlResolver(
+            sandbox = sandbox,
+            pluginsProvider = { listOf(PluginScriptSpec("my.plugin", script)) },
+        )
+        try {
+            val cfg = NativeResolveConfig(enabled = true, level = "lossless")
+
+            val qqRes = resolver.resolve(
+                NativeTrackStub(
+                    mediaId = "occ:qq",
+                    itemKey = "qqmusic:qq1",
+                    trackId = "qq1",
+                    platform = "qqmusic",
+                    title = "QQ",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 200_000L,
+                    coverUrl = null,
+                    localUrl = null,
+                    queueIndex = 0,
+                    source = "qqmusic",
+                    trackMediaId = "001StrMediaMid",
+                    albumId = "002AlbumMid",
+                ),
+                cfg,
+                "platform_qqmusic",
+            ) as NeteaseResolveResult.Playable
+            assertTrue(qqRes.url, qqRes.url.contains("mid=001StrMediaMid"))
+            assertTrue(qqRes.url, qqRes.url.contains("amid=002AlbumMid"))
+
+            val kgHash = "0123456789abcdef0123456789abcdef"
+            val kgRes = resolver.resolve(
+                NativeTrackStub(
+                    mediaId = "occ:kg",
+                    itemKey = "kugou:$kgHash",
+                    trackId = kgHash,
+                    platform = "kugou",
+                    title = "KG",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 200_000L,
+                    coverUrl = null,
+                    localUrl = null,
+                    queueIndex = 1,
+                    source = "kugou",
+                    trackExtId = "kg-audio-id",
+                ),
+                cfg,
+                "platform_kugou",
+            ) as NeteaseResolveResult.Playable
+            assertTrue(kgRes.url, kgRes.url.contains("hash=$kgHash"))
+            assertTrue(kgRes.url, kgRes.url.contains("aaid=kg-audio-id"))
+
+            val mgRes = resolver.resolve(
+                NativeTrackStub(
+                    mediaId = "occ:mg",
+                    itemKey = "migu:mg1",
+                    trackId = "mg1",
+                    platform = "migu",
+                    title = "MG",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 200_000L,
+                    coverUrl = null,
+                    localUrl = null,
+                    queueIndex = 2,
+                    source = "migu",
+                    trackExtId = "60054701923",
+                ),
+                cfg,
+                "platform_migu",
+            ) as NeteaseResolveResult.Playable
+            assertTrue(mgRes.url, mgRes.url.contains("cid=60054701923"))
+
+            val kwRes = resolver.resolve(
+                NativeTrackStub(
+                    mediaId = "occ:kw",
+                    itemKey = "kuwo:MUSIC_887766",
+                    trackId = "MUSIC_887766",
+                    platform = "kuwo",
+                    title = "KW",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 200_000L,
+                    coverUrl = null,
+                    localUrl = null,
+                    queueIndex = 3,
+                    source = "kuwo",
+                    trackExtId = "MUSIC_887766",
+                ),
+                cfg,
+                "platform_kuwo",
+            ) as NeteaseResolveResult.Playable
+            assertTrue(kwRes.url, kwRes.url.contains("rid=887766"))
+            assertTrue(kwRes.url, kwRes.url.contains("mrid=MUSIC_887766"))
+
+            // plugin: 编码三段 + extra 合并
+            val pluginRes = resolver.resolve(
+                NativeTrackStub(
+                    mediaId = "occ:pl",
+                    itemKey = "plugin:pl1",
+                    trackId = "plugin:my%2Eplugin:kw:MUSIC%5F555",
+                    platform = "plugin",
+                    title = "PL",
+                    artist = "Artist",
+                    album = "Album",
+                    durationMs = 200_000L,
+                    coverUrl = null,
+                    localUrl = null,
+                    queueIndex = 4,
+                    source = "plugin",
+                    pluginInfo = NativeTrackPluginInfo(
+                        pluginId = "my%2Eplugin",
+                        source = "kw",
+                        musicInfoJson = JSONObject()
+                            .put("id", "555")
+                            .put(
+                                "extra",
+                                JSONObject()
+                                    .put("rid", "555")
+                                    .put("musicrid", "MUSIC_555")
+                                    .put("hash", kgHash),
+                            )
+                            .toString(),
+                    ),
+                ),
+                cfg,
+                "platform_plugin",
+            ) as NeteaseResolveResult.Playable
+            assertTrue(pluginRes.url, pluginRes.url.contains("rid=555"))
+            assertTrue(pluginRes.url, pluginRes.url.contains("mrid=MUSIC_555"))
+            assertTrue(pluginRes.url, pluginRes.url.contains("hash=$kgHash"))
+        } finally {
+            resolver.release()
+        }
+    }
+
+    @Test
+    fun invalidatePluginsUnloadsDisabledOrRemovedPluginSessions() {
+        val wyScript = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", async (req) => ({
+              url: "https://cdn.example.com/wy-" + req.musicInfo.songmid + ".flac"
+            }));
+        """.trimIndent()
+        val txScript = """
+            splayer.register({ sources: { tx: { name: "TX", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", async (req) => ({
+              url: "https://cdn.example.com/tx-" + req.musicInfo.songmid + ".flac"
+            }));
+        """.trimIndent()
+
+        var activeSpecs = listOf(
+            PluginScriptSpec("plugin.wy", wyScript),
+            PluginScriptSpec("plugin.tx", txScript),
+        )
+        val sandbox = NativePluginSandbox(httpClient = testHttpClient())
+        val resolver = NativePluginUrlResolver(
+            sandbox = sandbox,
+            pluginsProvider = { activeSpecs },
+        )
+        try {
+            val cfg = NativeResolveConfig(enabled = true)
+            val wyStub = makeStub(0, "netease", "1")
+            val txStub = makeStub(1, "qqmusic", "2")
+
+            // 初始两个插件均生效
+            assertEquals(
+                "https://cdn.example.com/wy-1.flac",
+                (resolver.resolve(wyStub, cfg, "vip_required") as NeteaseResolveResult.Playable).url,
+            )
+            assertEquals(
+                "https://cdn.example.com/tx-2.flac",
+                (resolver.resolve(txStub, cfg, "platform_qqmusic") as NeteaseResolveResult.Playable).url,
+            )
+            assertEquals(listOf("plugin.tx"), sandbox.findPluginIdsFor("tx", "musicUrl"))
+
+            // 禁用/移除 tx 插件并刷新：旧 tx session 必须被卸载且不再被选中
+            activeSpecs = listOf(PluginScriptSpec("plugin.wy", wyScript))
+            resolver.invalidatePlugins()
+            assertTrue("invalidate 后应立即清空旧会话", sandbox.listLoadedPlugins().isEmpty())
+            assertTrue(sandbox.findPluginIdsFor("tx", "musicUrl").isEmpty())
+
+            val txAfter = resolver.resolve(txStub, cfg, "platform_qqmusic")
+            assertTrue(txAfter is NeteaseResolveResult.NeedPluginFallback)
+            assertEquals("no_plugin_for_qqmusic", (txAfter as NeteaseResolveResult.NeedPluginFallback).reason)
+            assertEquals(
+                "https://cdn.example.com/wy-1.flac",
+                (resolver.resolve(wyStub, cfg, "vip_required") as NeteaseResolveResult.Playable).url,
+            )
+            assertTrue(sandbox.findPluginIdsFor("tx", "musicUrl").isEmpty())
+
+            // 全部禁用并刷新后不得保留任何旧会话
+            activeSpecs = emptyList()
+            resolver.invalidatePlugins()
+            val wyAfter = resolver.resolve(wyStub, cfg, "vip_required")
+            assertTrue(wyAfter is NeteaseResolveResult.NeedPluginFallback)
+            assertEquals("no_plugin_for_netease", (wyAfter as NeteaseResolveResult.NeedPluginFallback).reason)
+            assertTrue(sandbox.listLoadedPlugins().isEmpty())
+        } finally {
+            resolver.release()
+        }
+    }
+
+    @Test
+    fun separatesSyncScriptTimeoutFromAsyncActionTimeoutBudget() = runBlocking {
+        // 1. 异步 HTTP 等待（350ms）慢于 scriptTimeoutMs（150ms）但快于 actionTimeoutMs（2000ms），必须成功
+        val delayedScript = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", async () => {
+              const resp = await splayer.request("http://127.0.0.1:$port/delayed-api", { responseType: "json" });
+              return { url: resp.body.url };
+            });
+        """.trimIndent()
+        NativePluginSandbox(
+            httpClient = testHttpClient(),
+            budget = PluginSandboxBudget(scriptTimeoutMs = 150L, actionTimeoutMs = 2_000L),
+        ).use { sandbox ->
+            assertTrue(sandbox.loadPlugin(PluginScriptSpec("delayed", delayedScript)) is PluginSandboxResult.Success)
+            val res = sandbox.invokeMusicUrl("delayed", "wy", "hq", JSONObject().put("songmid", "1"))
+            assertTrue("异步网络等待不应被 scriptTimeoutMs 误杀: $res", res is PluginSandboxResult.Success)
+            assertEquals("https://cdn.example.com/delayed.flac", (res as PluginSandboxResult.Success).value.url)
+        }
+
+        // 2. 动作内同步死循环仍被 scriptTimeoutMs（150ms）及时中断，而非等到 actionTimeoutMs（5000ms）
+        val syncLoopScript = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", () => { while (true) {} });
+        """.trimIndent()
+        NativePluginSandbox(
+            httpClient = testHttpClient(),
+            budget = PluginSandboxBudget(scriptTimeoutMs = 150L, actionTimeoutMs = 5_000L),
+        ).use { sandbox ->
+            assertTrue(sandbox.loadPlugin(PluginScriptSpec("syncloop", syncLoopScript)) is PluginSandboxResult.Success)
+            val startedAt = System.currentTimeMillis()
+            val res = sandbox.invokeMusicUrl("syncloop", "wy", "hq", JSONObject().put("songmid", "1"))
+            val elapsed = System.currentTimeMillis() - startedAt
+            assertEquals(PluginSandboxFailureReason.TIMEOUT, (res as PluginSandboxResult.Failure).reason)
+            assertTrue("同步死循环应按 scriptTimeoutMs 中断，实际耗时=${elapsed}ms", elapsed < 2_500L)
+        }
+
+        // 3. 永不 resolve 的 Promise 在 actionTimeoutMs 截止时间超时失败
+        val hungScript = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", () => new Promise(() => {}));
+        """.trimIndent()
+        NativePluginSandbox(
+            httpClient = testHttpClient(),
+            budget = PluginSandboxBudget(scriptTimeoutMs = 12_000L, actionTimeoutMs = 250L),
+        ).use { sandbox ->
+            assertTrue(sandbox.loadPlugin(PluginScriptSpec("hung", hungScript)) is PluginSandboxResult.Success)
+            val startedAt = System.currentTimeMillis()
+            val res = sandbox.invokeMusicUrl("hung", "wy", "hq", JSONObject().put("songmid", "1"))
+            val elapsed = System.currentTimeMillis() - startedAt
+            assertEquals(PluginSandboxFailureReason.TIMEOUT, (res as PluginSandboxResult.Failure).reason)
+            assertTrue("挂起 Promise 应按 actionTimeoutMs 超时，实际耗时=${elapsed}ms", elapsed in 200L..3_000L)
         }
     }
 

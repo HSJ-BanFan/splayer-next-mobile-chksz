@@ -27,6 +27,14 @@ const sandbox = vi.hoisted(() => {
   };
 });
 
+const nativePlayer = vi.hoisted(() => ({
+  setNativePluginScripts: vi.fn(async () => undefined) as ReturnType<typeof vi.fn>,
+}));
+
+vi.mock("../plugins/player", () => ({
+  playerPlugin: nativePlayer,
+}));
+
 vi.mock("../plugins/store", () => ({
   storePlugin: {
     getPaths: vi.fn(async () => ({
@@ -113,6 +121,7 @@ beforeEach(() => {
   state.prefs.clear();
   state.files.clear();
   state.writes.length = 0;
+  nativePlayer.setNativePluginScripts.mockReset().mockResolvedValue(undefined);
   net.fetchMarket.mockReset();
   net.fetchScript.mockReset();
   for (const key of Object.keys(sandbox.callbacks)) delete sandbox.callbacks[key];
@@ -529,5 +538,108 @@ describe("市场来源核验与安装确认", () => {
     const beta = registry.listPlugins().find((item) => item.manifest.id === "beta.demo");
     expect(alpha?.status.state).toBe("loading");
     expect(beta?.status.state).toBe("ready");
+  });
+});
+
+describe("原生后台插件脚本同步", () => {
+  it("初始化后同步内置脚本，并在启停/安装/卸载/权限/设置变化后再次同步且不传用户插件全文", async () => {
+    state.prefs.set(`plugins.${BUILTIN_ID}.settings`, JSON.stringify({ apiKey: "init-key" }));
+    const registry = await loadRegistry();
+    await initAndWait(registry);
+
+    // 1. 初始化完成后同步内置 chksz 脚本与设置快照
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+    const initPayload = nativePlayer.setNativePluginScripts.mock.calls[0]?.[0] as {
+      plugins: Array<{
+        pluginId: string;
+        source: string;
+        userSettings: Record<string, unknown>;
+        networkAllowed: boolean;
+      }>;
+    };
+    expect(initPayload.plugins).toHaveLength(1);
+    expect(initPayload.plugins[0]).toMatchObject({
+      pluginId: BUILTIN_ID,
+      userSettings: { apiKey: "init-key" },
+      networkAllowed: true,
+    });
+    expect(initPayload.plugins[0].source).toContain("@id          chksz.splayer-source");
+
+    // 2. 安装用户插件后触发同步刷新缓存，但不把用户插件整份源码塞进 bridge
+    nativePlayer.setNativePluginScripts.mockClear();
+    expect((await registry.installFromSource(scriptOf("user.only", "1.0.0"))).ok).toBe(true);
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+    const afterInstall = nativePlayer.setNativePluginScripts.mock.calls[0]?.[0] as {
+      plugins: Array<{ pluginId: string }>;
+    };
+    expect(afterInstall.plugins.map((item) => item.pluginId)).toEqual([BUILTIN_ID]);
+
+    // 3. 修改设置后触发同步并携带新设置
+    const callbacks = sandbox.callbacks as {
+      onRegistered?: (pluginId: string, reg: Record<string, unknown>) => void;
+    };
+    callbacks.onRegistered?.(BUILTIN_ID, {
+      events: [],
+      controls: false,
+      settings: [{ key: "apiKey", type: "text", label: "Key", default: "" }],
+      menus: [],
+      locales: {},
+    });
+    nativePlayer.setNativePluginScripts.mockClear();
+    await registry.setPluginSetting(BUILTIN_ID, "apiKey", "updated-key");
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        nativePlayer.setNativePluginScripts.mock.calls[0]?.[0] as {
+          plugins: Array<{ userSettings: Record<string, unknown> }>;
+        }
+      ).plugins[0].userSettings.apiKey,
+    ).toBe("updated-key");
+
+    // 4. 修改网络权限后触发同步
+    nativePlayer.setNativePluginScripts.mockClear();
+    await registry.setPluginPermission(BUILTIN_ID, "network", false);
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        nativePlayer.setNativePluginScripts.mock.calls[0]?.[0] as {
+          plugins: Array<{ networkAllowed: boolean }>;
+        }
+      ).plugins[0].networkAllowed,
+    ).toBe(false);
+
+    // 5. 禁用内置插件后再次同步，列表变为空
+    nativePlayer.setNativePluginScripts.mockClear();
+    await registry.setPluginEnabled(BUILTIN_ID, false);
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        nativePlayer.setNativePluginScripts.mock.calls[0]?.[0] as {
+          plugins: unknown[];
+        }
+      ).plugins,
+    ).toEqual([]);
+
+    // 6. 卸载用户插件后触发同步刷新原生缓存
+    nativePlayer.setNativePluginScripts.mockClear();
+    expect((await registry.uninstallPlugin("user.only")).ok).toBe(true);
+    expect(nativePlayer.setNativePluginScripts).toHaveBeenCalledTimes(1);
+  });
+
+  it("原生桥方法缺失或抛错时安全跳过且不阻塞初始化", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    nativePlayer.setNativePluginScripts.mockRejectedValueOnce(new Error("bridge unavailable"));
+    const registry = await loadRegistry();
+    await expect(initAndWait(registry)).resolves.toBeUndefined();
+    expect(registry.listPlugins().some((item) => item.manifest.id === BUILTIN_ID)).toBe(true);
+
+    const original = nativePlayer.setNativePluginScripts;
+    (nativePlayer as { setNativePluginScripts?: unknown }).setNativePluginScripts = undefined;
+    try {
+      await expect(registry.setPluginEnabled(BUILTIN_ID, false)).resolves.toBeUndefined();
+    } finally {
+      (nativePlayer as { setNativePluginScripts?: unknown }).setNativePluginScripts = original;
+      warn.mockRestore();
+    }
   });
 });
