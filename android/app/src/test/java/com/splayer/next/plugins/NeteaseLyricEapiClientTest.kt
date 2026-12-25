@@ -133,6 +133,102 @@ class NeteaseLyricEapiClientTest {
     }
 
     @Test
+    fun classifiesMixedMetadataLrcAndKeepsRawContentParseable() {
+        val client = NeteaseEapiClient(OkHttpClient(), { emptyMap() })
+        val mixedLrc = """
+            {"t":0,"c":[{"tx":"作词: "},{"tx":"別野加奈"}]}
+            {"t":1000,"c":[{"tx":"作曲: "},{"tx":"別野加奈"}]}
+            [00:01.481]君に何かを伝えたい
+            [00:04.000]次の歌詞
+        """.trimIndent()
+        val result = client.classifyLyricResponse(
+            JSONObject()
+                .put("code", 200)
+                .put("lrc", JSONObject().put("lyric", mixedLrc)),
+        )
+
+        assertTrue(result is NeteaseLyricResult.Success)
+        val payload = (result as NeteaseLyricResult.Success).payload
+        assertEquals("lrc", payload.format)
+        assertEquals(mixedLrc, payload.content)
+
+        val marks = NativeLyricParser.parse(payload, durationMs = 9_000L)
+        assertEquals(2, marks.size)
+        assertEquals(1_481L, marks[0].startTime)
+        assertEquals("君に何かを伝えたい", marks[0].text)
+        assertEquals(4_000L, marks[1].startTime)
+        assertEquals("次の歌詞", marks[1].text)
+    }
+
+    @Test
+    fun classifiesMixedMetadataYrcAndRetainsLrcFallback() {
+        val client = NeteaseEapiClient(OkHttpClient(), { emptyMap() })
+        val mixedYrc = """
+            {"t":0,"c":[{"tx":"作词: "},{"tx":"別野加奈"}]}
+            {"c":[{"tx":"作曲: "},{"tx":"別野加奈"}]}
+            [1000,1000](1000,500,0)你(1500,500,0)好
+        """.trimIndent()
+        val lrc = "[00:01.00]Fallback"
+        val ytlrc = "[00:01.00]你好"
+        val tlyric = "[00:01.00]hello"
+        val result = client.classifyLyricResponse(
+            JSONObject()
+                .put("code", 200)
+                .put("yrc", JSONObject().put("lyric", mixedYrc))
+                .put("lrc", JSONObject().put("lyric", lrc))
+                .put("ytlrc", JSONObject().put("lyric", ytlrc))
+                .put("tlyric", JSONObject().put("lyric", tlyric)),
+        )
+
+        assertTrue(result is NeteaseLyricResult.Success)
+        val payload = (result as NeteaseLyricResult.Success).payload
+        assertEquals("yrc", payload.format)
+        assertEquals(mixedYrc, payload.content)
+        assertEquals(lrc, payload.fallbackContent)
+        assertEquals(ytlrc, payload.translation)
+        assertEquals(tlyric, payload.fallbackTranslation)
+
+        val marks = NativeLyricParser.parse(payload, durationMs = 5_000L)
+        assertEquals(1, marks.size)
+        assertEquals(1_000L, marks[0].startTime)
+        assertEquals("你好", marks[0].text)
+    }
+
+    @Test
+    fun rejectsMetadataOnlyPlainTextAndMalformedTimelines() {
+        val client = NeteaseEapiClient(OkHttpClient(), { emptyMap() })
+        val metadataOnly =
+            """{"t":0,"c":[{"tx":"作词: "},{"tx":"別野加奈"}]}""" +
+                "\n" +
+                """{"t":1000,"c":[{"tx":"作曲: "},{"tx":"別野加奈"}]}"""
+
+        assertEquals(
+            NeteaseLyricResult.NeedPluginFallback("rich_lyric_unsupported"),
+            client.classifyLyricResponse(
+                JSONObject()
+                    .put("code", 200)
+                    .put("lrc", JSONObject().put("lyric", metadataOnly)),
+            ),
+        )
+        assertEquals(
+            NeteaseLyricResult.NeedPluginFallback("rich_lyric_unsupported"),
+            client.classifyLyricResponse(
+                JSONObject()
+                    .put("code", 200)
+                    .put("lrc", JSONObject().put("lyric", "作词: 別野加奈\n作曲: 別野加奈")),
+            ),
+        )
+        assertEquals(
+            NeteaseLyricResult.NeedPluginFallback("rich_lyric_unsupported"),
+            client.classifyLyricResponse(
+                JSONObject()
+                    .put("code", 200)
+                    .put("yrc", JSONObject().put("lyric", "[1000,1000]not word timed")),
+            ),
+        )
+    }
+
+    @Test
     fun executesLyricRequestAndHandlesHttpErrorsBoundedBodyAndCancellation() {
         var capturedUrl = ""
         var capturedUa = ""

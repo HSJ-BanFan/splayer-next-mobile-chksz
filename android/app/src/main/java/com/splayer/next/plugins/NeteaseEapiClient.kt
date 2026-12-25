@@ -560,7 +560,8 @@ internal class NeteaseEapiClient(
     /**
      * 严格分类 `/api/song/lyric/v1` 响应
      *
-     * 优先返回逐字 YRC 并附带 LRC 回退，其次返回 LRC；空歌词、富文本 JSON 与业务拒绝转插件兜底
+     * 优先返回含可解析时间轴的逐字 YRC 并附带 LRC 回退，其次返回 LRC；
+     * 保留混合在原文中的 JSON 元数据，空歌词、无可解析时间轴内容与业务拒绝转插件兜底
      * @param body - 解密或明文解析后的响应 JSON
      * @returns 分类结果
      */
@@ -579,8 +580,8 @@ internal class NeteaseEapiClient(
         val yrc = readLyricPart(body.optJSONObject("yrc"))
         val tlyric = readLyricPart(body.optJSONObject("tlyric"))
         val ytlrc = readLyricPart(body.optJSONObject("ytlrc"))
-        val lrcValid = lrc != null && !lrc.startsWith("{")
-        val yrcValid = yrc != null && !yrc.startsWith("{")
+        val lrcValid = lrc != null && hasLyricTimeline(lrc, yrc = false)
+        val yrcValid = yrc != null && hasLyricTimeline(yrc, yrc = true)
         if (yrcValid) {
             return NeteaseLyricResult.Success(
                 NativeLyricPayload(
@@ -606,6 +607,25 @@ internal class NeteaseEapiClient(
         }
         return NeteaseLyricResult.NeedPluginFallback("empty_lyrics")
     }
+
+    /**
+     * 判断歌词原文是否包含可解析的时间轴行
+     * @param text - 歌词原文
+     * @param yrc - 是否按 YRC 逐字时间轴校验
+     * @returns 至少存在一条对应格式的时间轴行时为 true
+     */
+    private fun hasLyricTimeline(text: String, yrc: Boolean): Boolean =
+        text.lineSequence().any { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("{")) {
+                false
+            } else if (yrc) {
+                YRC_TIMELINE_HEADER_RE.containsMatchIn(line) &&
+                    YRC_TIMELINE_WORD_RE.containsMatchIn(line)
+            } else {
+                LRC_TIMELINE_LINE_RE.containsMatchIn(line)
+            }
+        }
 
     /**
      * 读取歌词响应里的单段文本
@@ -719,6 +739,15 @@ internal class NeteaseEapiClient(
 
         /** 网易云请求超时（秒），对齐渲染层 REQUEST_TIMEOUT_MS = 20000 */
         private const val REQUEST_TIMEOUT_SECONDS = 20L
+
+        /** 可解析的 LRC 行首时间轴 */
+        private val LRC_TIMELINE_LINE_RE = Regex("^\\[\\d+:\\d+(?:[.:]\\d{1,3})?]")
+
+        /** 可解析的 YRC 行首时间轴 */
+        private val YRC_TIMELINE_HEADER_RE = Regex("^\\[\\d+,\\d+]")
+
+        /** 可解析的 YRC 逐字时间标记 */
+        private val YRC_TIMELINE_WORD_RE = Regex("\\(\\d+,\\d+,\\d+\\)")
 
         /** 收费曲目时长截断判定阈值：原曲至少 60s 而返回 <=45s 视为试听 */
         private const val FEE_TRIAL_EXPECTED_MIN_MS = 60_000L
