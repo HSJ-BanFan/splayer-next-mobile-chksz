@@ -63,14 +63,49 @@ internal enum class BackgroundErrorSkipBlockReason {
     MID_TRACK_NETWORK_ERROR,
 }
 
+/** 仅承认本机回环宿主上的 Capacitor 本地代理前缀，避免公网 URL 伪造本地地址 */
+private val CAPACITOR_LOCAL_URI_REGEX =
+    Regex("^(?:https?|capacitor)://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?/_capacitor_(?:file|content)_/.*$", RegexOption.IGNORE_CASE)
+
+private val CAPACITOR_LOCAL_FILE_REGEX =
+    Regex("^(?:https?|capacitor)://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?/_capacitor_file_(/.*)$", RegexOption.IGNORE_CASE)
+
+private val CAPACITOR_LOCAL_CONTENT_REGEX =
+    Regex("^(?:https?|capacitor)://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?/_capacitor_content_(/.*)$", RegexOption.IGNORE_CASE)
+
+/**
+ * 解析 Capacitor 本地文件代理地址中的 POSIX 绝对路径
+ * @param raw - 渲染层传入的原始地址
+ * @returns 以 `/` 开头的本机绝对路径，不匹配时为 null
+ */
+internal fun extractCapacitorLocalFilePath(raw: String?): String? {
+    val trimmed = raw?.trim() ?: return null
+    return CAPACITOR_LOCAL_FILE_REGEX.matchEntire(trimmed)?.groupValues?.get(1)
+}
+
+/**
+ * 解析 Capacitor 本地 content 代理地址并还原为 `content://` 字符串
+ * @param raw - 渲染层传入的原始地址
+ * @returns 保留原有百分号编码的 `content://` 地址，不匹配时为 null
+ */
+internal fun extractCapacitorLocalContentUri(raw: String?): String? {
+    val trimmed = raw?.trim() ?: return null
+    val suffix = CAPACITOR_LOCAL_CONTENT_REGEX.matchEntire(trimmed)?.groupValues?.get(1) ?: return null
+    return "content:/$suffix"
+}
+
 /**
  * 判断地址是否指向本地媒体
  * @param uri - 媒体项地址字符串
- * @returns file:// 或 content:// 协议时不区分大小写返回 true
+ * @returns `file://`、`content://` 或本机 Capacitor 本地代理地址时不区分大小写返回 true
  */
 internal fun isLocalMediaUri(uri: String?): Boolean {
-    val normalized = uri?.trim()?.lowercase() ?: return false
-    return normalized.startsWith("file://") || normalized.startsWith("content://")
+    val trimmed = uri?.trim() ?: return false
+    if (trimmed.isEmpty()) return false
+    val normalized = trimmed.lowercase()
+    return normalized.startsWith("file://") ||
+        normalized.startsWith("content://") ||
+        CAPACITOR_LOCAL_URI_REGEX.matches(trimmed)
 }
 
 /**

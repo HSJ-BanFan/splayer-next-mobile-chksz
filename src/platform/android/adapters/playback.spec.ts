@@ -302,6 +302,20 @@ describe("Android 播放适配器的流媒体接线", () => {
 
     expect(resolveStreamingPlaybackSource).not.toHaveBeenCalled();
     expect(reportStreamingPlayback).not.toHaveBeenCalled();
+    expect(playerPlugin.load).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "file:///storage/emulated/0/Music/a.flac" }),
+    );
+  });
+
+  it("加载歌曲缓存 _capacitor_file_ 地址时直接传入原生 file:// URI", async () => {
+    const api = await createApi();
+    await api.load("https://localhost/_capacitor_file_/data/user/0/cache/songs/song-1 #2.mp3");
+
+    expect(playerPlugin.load).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "file:///data/user/0/cache/songs/song-1%20%232.mp3",
+      }),
+    );
   });
 
   it("在线曲目推送锁屏信息时不把空封面路径写成有效文件路径", async () => {

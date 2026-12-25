@@ -46,6 +46,7 @@ import { onPlayerEvent, playerPlugin } from "../plugins/player";
 import type { MotionCoverApi } from "../types";
 import { findSidecarLyricFiles } from "../lyrics/local";
 import { libraryPlugin } from "../plugins/library";
+import { isLocalMediaUrl, toNativeMediaUrl } from "./localMediaUri";
 import { installNativeNextItemWatchers } from "./nativeNextItem";
 import { trackIdentity } from "@/utils/track/identity";
 import {
@@ -305,11 +306,12 @@ const classifyNativeError = (message: string, httpStatus?: number): string => {
 const isLocalSource = (source: string): boolean => !/^(https?|streaming|data|blob):/i.test(source);
 
 /**
- * 把本地路径转成 WebView 与原生都能消费的地址
+ * 把本地路径或 Capacitor 代理地址转成原生播放器可直接打开的地址
  * @param source - 渲染层传入的路径或地址
  * @returns 可直接喂给原生播放器的地址
  */
 const toPlayableUrl = (source: string): string => {
+  if (isLocalMediaUrl(source)) return toNativeMediaUrl(source);
   if (/^(https?|content|file|blob|data):/i.test(source)) return source;
   if (source.startsWith("streaming://")) return source;
   return toWebUrl(source);
