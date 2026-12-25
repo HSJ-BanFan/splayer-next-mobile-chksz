@@ -468,12 +468,12 @@ class NativeHeartModeReplenisherTest {
         val store = NativeQueueDeltaStore()
         val replenisher = createReplenisher(queue, bridge, scheduler, io, source, store = store)
 
-        // 前台、循环窗口、单曲循环、暂停、尾部充足时均不调度
+        // 前台、单曲循环、暂停、尾部充足时均不调度；整窗循环不再阻断心动续推
         assertFalse(replenisher.maybeSchedule("foreground"))
         bridge.foreground = false
         bridge.loopWindowArmed = true
-        assertFalse(replenisher.maybeSchedule("loop"))
-        bridge.loopWindowArmed = false
+        assertTrue(replenisher.maybeSchedule("loop_window_armed"))
+        replenisher.onPlaybackPaused()
         bridge.repeatOneFlag = true
         assertFalse(replenisher.maybeSchedule("repeat_one"))
         bridge.repeatOneFlag = false
@@ -531,6 +531,106 @@ class NativeHeartModeReplenisherTest {
         assertEquals(0, store.pendingCount())
         assertFalse(replenisher.maybeSchedule("heart_exit"))
     }
+
+    @Test
+    fun allowsReplenishWhenLoopWindowArmedBreaksRepeatAllBeforeAppendAndReschedulesAfterTailDrains() {
+        val queue = NativeTrackQueue()
+        queue.update(queueSnapshot("1000", "1001"))
+        val bridge = HeartFakeBridge(
+            foreground = false,
+            current = "occ:1:0",
+            tail = mutableListOf(),
+            currentTrackIdValue = "1000",
+            loopWindowArmed = true,
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource().apply {
+            moreHandler = { _, _ ->
+                HeartRcmdResult.Tracks(
+                    listOf(
+                        heartTrack("2001"),
+                        heartTrack("2002"),
+                        heartTrack("2003"),
+                        heartTrack("2004"),
+                    ),
+                )
+            }
+        }
+        val store = NativeQueueDeltaStore()
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, store = store)
+
+        // 整窗循环期间仍允许调度，主线程应用前先解除 REPEAT_MODE_ALL 再追加
+        assertTrue(replenisher.maybeSchedule("transition"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(1, bridge.loopBreakCalls)
+        assertFalse(bridge.loopWindowArmed)
+        assertTrue(bridge.appendObservedLoopArmed.isNotEmpty())
+        assertTrue(bridge.appendObservedLoopArmed.all { !it })
+        assertTrue(bridge.logs.any { it.contains("heart_mode action=break_loop_window") })
+        assertEquals(listOf("2001", "2002", "2003"), bridge.appendedHistory.single().map { it.stub.trackId })
+        assertEquals(listOf("2001", "2002", "2003"), store.snapshot().tracks.map { it.trackId })
+
+        // 补歌后尾部充足不重复调度；尾部再次耗尽后可继续下一轮续推
+        assertFalse(replenisher.maybeSchedule("transition"))
+        bridge.tail.clear()
+        source.moreHandler = { _, _ ->
+            HeartRcmdResult.Tracks(
+                listOf(
+                    heartTrack("2004"),
+                    heartTrack("2005"),
+                    heartTrack("2006"),
+                    heartTrack("2007"),
+                ),
+            )
+        }
+        assertTrue(replenisher.maybeSchedule("transition"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(
+            listOf("2001", "2002", "2003", "2004", "2005", "2006"),
+            bridge.appendedHistory.flatMap { batch -> batch.map { it.stub.trackId } },
+        )
+        assertEquals(6L, store.snapshot().revision)
+        assertEquals(1, bridge.loopBreakCalls)
+        assertFalse(bridge.loopWindowArmed)
+    }
+
+    @Test
+    fun abortsHeartAppendWhenLoopWindowBreakFails() {
+        val queue = NativeTrackQueue()
+        queue.update(queueSnapshot("1000"))
+        val bridge = HeartFakeBridge(
+            foreground = false,
+            current = "occ:1:0",
+            tail = mutableListOf(),
+            currentTrackIdValue = "1000",
+            loopWindowArmed = true,
+            canBreakLoop = false,
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource().apply {
+            moreHandler = { _, _ -> HeartRcmdResult.Tracks(listOf(heartTrack("2001"))) }
+        }
+        val store = NativeQueueDeltaStore()
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, store = store)
+
+        assertTrue(replenisher.maybeSchedule("transition"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertTrue(bridge.appendedHistory.isEmpty())
+        assertEquals(0, store.pendingCount())
+        assertTrue(bridge.loopWindowArmed)
+        assertTrue(bridge.logs.any { it.contains("reason=loop_window_break_failed") })
+    }
 }
 
 private data class FallbackCall(
@@ -573,21 +673,33 @@ private class HeartFakeBridge(
     var wantsPlayFlag: Boolean = true,
     var repeatOneFlag: Boolean = false,
     var loopWindowArmed: Boolean = false,
+    var canBreakLoop: Boolean = true,
 ) : NativeReplenishPlayerBridge {
     val appendedHistory = mutableListOf<List<NativeResolvedWindowItem>>()
+    val appendObservedLoopArmed = mutableListOf<Boolean>()
     val deltaNotifications = mutableListOf<List<NativeAppendedTrackDelta>>()
     val logs = mutableListOf<String>()
+    var loopBreakCalls: Int = 0
 
     override fun isAppInForeground(): Boolean = foreground
     override fun wantsPlay(): Boolean = wantsPlayFlag
     override fun isRepeatOne(): Boolean = repeatOneFlag
     override fun isLoopWindowArmed(): Boolean = loopWindowArmed
+
+    override fun breakLoopWindowForHeartAppend(): Boolean {
+        if (!canBreakLoop || !loopWindowArmed) return false
+        loopWindowArmed = false
+        loopBreakCalls += 1
+        return true
+    }
+
     override fun currentMediaId(): String = current
     override fun currentTrackId(): String = currentTrackIdValue
     override fun tailMediaIds(): List<String> = tail.toList()
 
     override fun appendResolvedItems(items: List<NativeResolvedWindowItem>) {
         appendedHistory.add(items)
+        appendObservedLoopArmed.add(loopWindowArmed)
         items.forEach { tail.add(it.stub.mediaId) }
     }
 

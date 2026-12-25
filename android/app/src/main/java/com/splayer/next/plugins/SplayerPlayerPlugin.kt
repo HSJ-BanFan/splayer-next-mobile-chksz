@@ -605,6 +605,12 @@ class SplayerPlaybackService : MediaSessionService() {
         override fun wantsPlay(): Boolean = wantsPlay
         override fun isRepeatOne(): Boolean = repeatOne
         override fun isLoopWindowArmed(): Boolean = loopWindow
+        override fun breakLoopWindowForHeartAppend(): Boolean {
+            if (!loopWindow) return false
+            loopWindow = false
+            applyPlaybackMode()
+            return true
+        }
         override fun currentMediaId(): String = player?.currentMediaItem?.mediaId.orEmpty()
         override fun currentTrackId(): String = this@SplayerPlaybackService.currentTrackId
         override fun tailMediaIds(): List<String> = player?.let { tailIds(it) }.orEmpty()
@@ -3568,6 +3574,7 @@ class SplayerPlaybackService : MediaSessionService() {
             mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
         }
         nativeWindowReplenisher.maybeSchedule("transition")
+        nativeHeartModeReplenisher.maybeSchedule("transition")
     }
 
     /**

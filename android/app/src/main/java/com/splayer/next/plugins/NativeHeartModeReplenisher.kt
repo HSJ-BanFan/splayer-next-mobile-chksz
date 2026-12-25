@@ -424,7 +424,6 @@ internal class NativeHeartModeReplenisher(
         if (bridge.isAppInForeground()) return false
         if (!bridge.wantsPlay()) return false
         if (bridge.isRepeatOne()) return false
-        if (bridge.isLoopWindowArmed()) return false
         val currentMediaId = bridge.currentMediaId()
         if (currentMediaId.isEmpty()) return false
         if (bridge.tailMediaIds().size > refillThreshold) return false
@@ -777,7 +776,6 @@ internal class NativeHeartModeReplenisher(
         if (bridge.isAppInForeground()) return
         if (!bridge.wantsPlay()) return
         if (bridge.isRepeatOne()) return
-        if (bridge.isLoopWindowArmed()) return
 
         for (trackId in newlySkipped) {
             recordSkipped(trackId)
@@ -815,6 +813,14 @@ internal class NativeHeartModeReplenisher(
             return
         }
 
+        // 整窗循环会把新追加曲目裹进旧队列循环，追加前必须先切回 REPEAT_MODE_OFF
+        if (bridge.isLoopWindowArmed()) {
+            if (!bridge.breakLoopWindowForHeartAppend()) {
+                bridge.logNote("heart_mode action=abort reason=loop_window_break_failed trigger=$trigger")
+                return
+            }
+            bridge.logNote("heart_mode action=break_loop_window trigger=$trigger")
+        }
         bridge.appendResolvedItems(fresh.map { NativeResolvedWindowItem(it.stub, it.resolvedUrl) })
         val deltas = fresh.map { item ->
             NativeAppendedTrackDelta(

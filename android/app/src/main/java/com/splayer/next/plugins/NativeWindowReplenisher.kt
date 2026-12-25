@@ -66,6 +66,12 @@ internal interface NativeReplenishPlayerBridge {
     /** ExoPlayer 当前是否已按完整队列环装入 REPEAT_MODE_ALL（装入完整环时无需再 JIT 追加尾部） */
     fun isLoopWindowArmed(): Boolean = false
 
+    /**
+     * 心动续推追加前解除 ExoPlayer 整窗循环，把 REPEAT_MODE_ALL 切回 REPEAT_MODE_OFF
+     * @returns 是否确实解除了整窗循环
+     */
+    fun breakLoopWindowForHeartAppend(): Boolean = false
+
     /** 读取当前正在播放的媒体项 mediaId，无媒体项时为空串 */
     fun currentMediaId(): String
 
