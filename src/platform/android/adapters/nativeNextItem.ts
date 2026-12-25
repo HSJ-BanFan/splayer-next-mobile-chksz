@@ -311,6 +311,17 @@ const resolveNativePlayMode = (): string => {
 };
 
 /**
+ * 判断是否禁止后续窗口越过真实队尾绕回队首
+ *
+ * 心动模式开启自动续推时，真实队尾要留给原生续推触发；
+ * 窗口提前绕回队首会被原生计入尾部，掩盖真实剩余曲目数
+ * @param status - 播放状态中的心动模式开关
+ * @returns 禁止绕回时返回 true
+ */
+const shouldHoldHeartTail = (status: { heartMode: boolean; heartModeWantMore: boolean }): boolean =>
+  status.heartMode && status.heartModeWantMore;
+
+/**
  * 沿当前播放模式收集最多 200 首曲目的元数据存根（从当前曲目起步）
  * @returns 存根序列与是否构成整轮循环
  */
@@ -356,11 +367,14 @@ const collectNativeQueueStubs = (): {
   };
   const entries: NextWindowEntry[] = [{ track: list[status.playIndex], index: status.playIndex }];
   const visited = new Set<number>([status.playIndex]);
+  const holdTail = shouldHoldHeartTail(status);
   let index = status.playIndex;
   let covered = false;
   for (let step = 1; step < MAX_NATIVE_QUEUE_STUBS; step += 1) {
     const next = getNextTrackCandidate({ ...context, playIndex: index });
     if (!next) break;
+    // 心动续推模式只收集真实队尾，绕回队首会被原生计入尾部而迟迟不触发续推
+    if (holdTail && next.index <= index) break;
     if (visited.has(next.index)) {
       covered = next.index === status.playIndex;
       break;
@@ -396,7 +410,7 @@ const collectNativeQueueStubs = (): {
       source: track.source,
     });
   }
-  const loopWindow = covered && status.repeatMode === "list" && stubs.length > 1;
+  const loopWindow = !holdTail && covered && status.repeatMode === "list" && stubs.length > 1;
   return {
     stubs,
     currentMediaId,
@@ -621,11 +635,14 @@ const collectWindow = (): { items: NextWindowEntry[]; loop: boolean } => {
   };
   const items: NextWindowEntry[] = [];
   const visited = new Set<number>([status.playIndex]);
+  const holdTail = shouldHoldHeartTail(status);
   let index = status.playIndex;
   let covered = false;
   for (let step = 0; step < LOCAL_WINDOW_SIZE; step += 1) {
     const next = getNextTrackCandidate({ ...context, playIndex: index });
     if (!next) break;
+    // 心动续推模式只预置真实队尾，绕回队首会阻断原生续推并挤到新推荐之前
+    if (holdTail && next.index <= index) break;
     if (visited.has(next.index)) {
       covered = next.index === status.playIndex;
       break;
@@ -634,7 +651,7 @@ const collectWindow = (): { items: NextWindowEntry[]; loop: boolean } => {
     items.push({ track: next.track, index: next.index });
     index = next.index;
   }
-  const loop = covered && status.repeatMode === "list";
+  const loop = !holdTail && covered && status.repeatMode === "list";
   // 绕回起点时整轮循环已经成立，把当前这首补在窗口末尾，循环才不会跳过它
   if (loop && list[status.playIndex]) {
     items.push({ track: list[status.playIndex], index: status.playIndex });
@@ -689,9 +706,16 @@ export const armNativeNextItem = async (): Promise<void> => {
     await clearNativeNextItem();
     return;
   }
+  const holdTail = shouldHoldHeartTail(status);
   const { items, loop } = collectWindow();
   // 队列只剩一首时窗口为空，只要整轮循环成立就仍要让播放器自己循环
   if (items.length === 0 && !loop) {
+    if (holdTail) {
+      // 心动续推模式位于真实队尾时没有后续窗口，但必须保留当前曲快照供原生后台续推
+      await clearNativeNextItem({ clearQueueSnapshot: false });
+      await syncNativeQueueSnapshot();
+      return;
+    }
     await clearNativeNextItem();
     return;
   }
@@ -714,12 +738,20 @@ export const armNativeNextItem = async (): Promise<void> => {
   const remaining = tailIndex >= 0 ? armedIds.length - tailIndex - 1 : -1;
   const ringAlreadyArmed =
     loop && armedLoop && tailIndex >= 0 && armedIds.length === itemKeys.length;
+  // 心动续推模式的目标窗口触及真实队尾时必须严格对齐，不能沿用旧窗口里多出的绕回曲目
+  const touchesTail = items[items.length - 1]?.index === queue.value.length - 1;
+  const tailExact =
+    tailIndex >= 0 &&
+    armedIds.length - tailIndex === itemKeys.length &&
+    itemKeys.every((key, offset) => armedIds[tailIndex + offset] === key);
   const canSkipRefill =
-    ringAlreadyArmed ||
-    (!armedLoop &&
-      tailIndex >= 0 &&
-      (remaining >= REMOTE_REFILL_THRESHOLD ||
-        (!loop && armedIds.length - tailIndex >= itemKeys.length)));
+    holdTail && touchesTail
+      ? tailExact
+      : ringAlreadyArmed ||
+        (!armedLoop &&
+          tailIndex >= 0 &&
+          (remaining >= REMOTE_REFILL_THRESHOLD ||
+            (!loop && armedIds.length - tailIndex >= itemKeys.length)));
   if (canSkipRefill) return;
 
   const token = ++armToken;

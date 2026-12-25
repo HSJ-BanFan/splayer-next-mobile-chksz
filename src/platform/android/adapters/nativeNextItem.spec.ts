@@ -79,6 +79,11 @@ const makeLocalTrack = (id: string): Track => ({
 const armedTrackIdsOf = (callIndex: number): string[] =>
   (setNextItems.mock.calls[callIndex]?.[0]?.items ?? []).map((item) => item.trackId ?? "");
 
+const lastSnapshotOf = (): NativeQueueSnapshotOptions | undefined => {
+  const calls = setNativeQueueSnapshot.mock.calls;
+  return calls[calls.length - 1]?.[0];
+};
+
 describe("Android 原生预置窗口（nativeNextItem）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -173,6 +178,353 @@ describe("Android 原生预置窗口（nativeNextItem）", () => {
     status.playIndex = 1;
     await armNativeNextItem();
     expect(setNextItems).toHaveBeenCalledTimes(1);
+  });
+
+  it("非心动模式列表循环仍整轮绕回并启用整窗循环快照", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 6 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = false;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.playIndex = 4;
+
+    await armNativeNextItem();
+
+    expect(setNextItems).toHaveBeenCalledOnce();
+    const options = setNextItems.mock.calls[0]?.[0];
+    expect(options?.items.map((item) => item.trackId)).toEqual([
+      "track-5",
+      "track-0",
+      "track-1",
+      "track-2",
+      "track-3",
+      "track-4",
+    ]);
+    expect(options?.loop).toBe(true);
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual([
+      "track-4",
+      "track-5",
+      "track-0",
+      "track-1",
+      "track-2",
+      "track-3",
+    ]);
+    expect(snapshot?.loopWindow).toBe(true);
+  });
+
+  it("心动模式关闭自动推荐更多时仍保留回绕与整窗循环", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 6 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = false;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.playIndex = 4;
+
+    await armNativeNextItem();
+
+    expect(setNextItems).toHaveBeenCalledOnce();
+    const options = setNextItems.mock.calls[0]?.[0];
+    expect(options?.items.map((item) => item.trackId)).toEqual([
+      "track-5",
+      "track-0",
+      "track-1",
+      "track-2",
+      "track-3",
+      "track-4",
+    ]);
+    expect(options?.loop).toBe(true);
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual([
+      "track-4",
+      "track-5",
+      "track-0",
+      "track-1",
+      "track-2",
+      "track-3",
+    ]);
+    expect(snapshot?.loopWindow).toBe(true);
+  });
+
+  it("心动模式自动续推位于真实队尾时，预置窗口与快照都不再绕回队首", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence, getPlaybackOccurrenceKey } =
+      await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    // 倒数第 3 首，真实剩余 track-18 / track-19 两首，playedOnce 均未标记
+    status.playIndex = 17;
+
+    await armNativeNextItem();
+
+    expect(setNextItems).toHaveBeenCalledOnce();
+    const options = setNextItems.mock.calls[0]?.[0];
+    expect(options?.items.map((item) => item.trackId)).toEqual(["track-18", "track-19"]);
+    expect(options?.items.map((item) => item.queueIndex)).toEqual([18, 19]);
+    expect(options?.loop).toBe(false);
+
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual([
+      "track-17",
+      "track-18",
+      "track-19",
+    ]);
+    expect(snapshot?.stubs.map((stub) => stub.queueIndex)).toEqual([17, 18, 19]);
+    expect(snapshot?.stubs[0]?.mediaId).toBe(getPlaybackOccurrenceKey(17));
+    expect(snapshot?.loopWindow).toBe(false);
+    expect(snapshot?.queueLength).toBe(20);
+    expect(snapshot?.currentIndex).toBe(17);
+
+    // 真实队尾窗口已完整预置，前进一步且尾部对齐时继续复用
+    status.playIndex = 18;
+    await armNativeNextItem();
+    expect(setNextItems).toHaveBeenCalledOnce();
+    expect(lastSnapshotOf()?.currentIndex).toBe(18);
+    expect(lastSnapshotOf()?.stubs.map((stub) => stub.trackId)).toEqual(["track-18", "track-19"]);
+    expect(lastSnapshotOf()?.loopWindow).toBe(false);
+  });
+
+  it("心动模式自动续推远离队尾时仍复用已预置窗口避免每步重建", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 0;
+
+    await armNativeNextItem();
+    expect(armedTrackIdsOf(0)).toEqual([
+      "track-1",
+      "track-2",
+      "track-3",
+      "track-4",
+      "track-5",
+      "track-6",
+    ]);
+    expect(lastSnapshotOf()?.loopWindow).toBe(false);
+
+    status.playIndex = 1;
+    await armNativeNextItem();
+    expect(setNextItems).toHaveBeenCalledOnce();
+  });
+
+  it("心动模式自动续推只剩最后 1 首时窗口只预置最后一首", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 18;
+
+    await armNativeNextItem();
+
+    expect(setNextItems).toHaveBeenCalledOnce();
+    const options = setNextItems.mock.calls[0]?.[0];
+    expect(options?.items.map((item) => item.trackId)).toEqual(["track-19"]);
+    expect(options?.items.map((item) => item.queueIndex)).toEqual([19]);
+    expect(options?.loop).toBe(false);
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual(["track-18", "track-19"]);
+    expect(snapshot?.loopWindow).toBe(false);
+    expect(snapshot?.currentIndex).toBe(18);
+    expect(snapshot?.queueLength).toBe(20);
+  });
+
+  it("心动模式自动续推播到最后一首时保留当前曲快照供原生续推", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 19;
+
+    await armNativeNextItem();
+
+    expect(setNextItems).not.toHaveBeenCalled();
+    expect(clearNextItem).toHaveBeenCalledOnce();
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual(["track-19"]);
+    expect(snapshot?.loopWindow).toBe(false);
+    expect(snapshot?.currentIndex).toBe(19);
+    expect(snapshot?.queueLength).toBe(20);
+  });
+
+  it("心动模式自动续推跳过队尾关键词曲时也不把绕回曲目纳入窗口或快照", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 18;
+    mockSettings.preset.skipKeywordsSongs = true;
+    mockSettings.preset.skipTrackKeywords = ["Track 19"];
+
+    try {
+      await armNativeNextItem();
+    } finally {
+      mockSettings.preset.skipKeywordsSongs = false;
+      mockSettings.preset.skipTrackKeywords = [];
+    }
+
+    expect(setNextItems).not.toHaveBeenCalled();
+    expect(clearNextItem).toHaveBeenCalledOnce();
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual(["track-18"]);
+    expect(snapshot?.stubs.some((stub) => stub.queueIndex === 0)).toBe(false);
+    expect(snapshot?.loopWindow).toBe(false);
+    expect(snapshot?.currentIndex).toBe(18);
+    expect(snapshot?.queueLength).toBe(20);
+  });
+
+  it("普通列表窗口已绕回队首时切到心动自动续推会重建为真实队尾窗口", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 20 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = false;
+    status.heartModeWantMore = false;
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 17;
+
+    await armNativeNextItem();
+    expect(armedTrackIdsOf(0)).toEqual([
+      "track-18",
+      "track-19",
+      "track-0",
+      "track-1",
+      "track-2",
+      "track-3",
+    ]);
+
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    await armNativeNextItem();
+
+    expect(setNextItems).toHaveBeenCalledTimes(2);
+    const options = setNextItems.mock.calls[1]?.[0];
+    expect(options?.items.map((item) => item.trackId)).toEqual(["track-18", "track-19"]);
+    expect(options?.loop).toBe(false);
+    const snapshot = lastSnapshotOf();
+    expect(snapshot?.stubs.map((stub) => stub.trackId)).toEqual([
+      "track-17",
+      "track-18",
+      "track-19",
+    ]);
+    expect(snapshot?.loopWindow).toBe(false);
   });
 
   it("[A,A,B] 整表循环时，尾窗口给两个 A 分配不同位置身份并保留两次出现", async () => {
