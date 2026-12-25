@@ -176,6 +176,88 @@ class NativePluginSandboxTest {
     }
 
     @Test
+    fun quickJsUrlPolyfillReflectsSearchParamsMutationsAndPreservesBaseResolution() = runBlocking {
+        val script = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", async (req) => {
+              const mode = String(req.musicInfo.songmid);
+              if (mode === "toString") {
+                const u = new URL("https://example.com/path?foo=1");
+                u.searchParams.set("apikey", "secret");
+                return { url: u.toString() };
+              }
+              if (mode === "href") {
+                const u = new URL("https://example.com/path?foo=1");
+                u.searchParams.set("apikey", "secret");
+                return { url: u.href };
+              }
+              if (mode === "search") {
+                const u = new URL("https://example.com/path?foo=1");
+                u.searchParams.set("apikey", "secret");
+                return { url: u.search };
+              }
+              if (mode === "assign") {
+                const u = new URL("https://example.com/path?foo=1");
+                u.search = "?bar=2";
+                return { url: u.toString() + "|" + u.searchParams.get("bar") + "|" + u.search };
+              }
+              if (mode === "fields") {
+                const u = new URL("https://example.com:8443/path?foo=1");
+                u.pathname = "/next";
+                u.hash = "#seg";
+                u.searchParams.append("foo", "2");
+                return {
+                  url: u.protocol + "|" + u.host + "|" + u.pathname + "|" + u.origin + "|" + u.href
+                };
+              }
+              if (mode === "delete") {
+                const u = new URL("https://example.com/path?foo=1&bar=2");
+                u.searchParams.delete("foo");
+                return { url: u.toString() };
+              }
+              if (mode === "relative") {
+                return { url: new URL("song.flac", "https://example.com/a/b?x=1").toString() };
+              }
+              if (mode === "root") {
+                const u = new URL("/root/song.flac?a=1", "https://example.com/a/b?x=1");
+                return { url: u.toString() + "|" + u.origin };
+              }
+              throw new Error("unknown mode: " + mode);
+            });
+        """.trimIndent()
+
+        NativePluginSandbox(httpClient = testHttpClient()).use { sandbox ->
+            val loaded = sandbox.loadPlugin(PluginScriptSpec(pluginId = "url.polyfill", source = script))
+            assertTrue("URL polyfill 测试脚本应加载成功: $loaded", loaded is PluginSandboxResult.Success)
+            val invokeUrl: suspend (String) -> String = { mode ->
+                val result = sandbox.invokeMusicUrl(
+                    pluginId = "url.polyfill",
+                    source = "wy",
+                    quality = "hq",
+                    musicInfo = JSONObject().put("songmid", mode),
+                )
+                assertTrue("模式 $mode 应返回成功结果: $result", result is PluginSandboxResult.Success)
+                (result as PluginSandboxResult.Success).value.url
+            }
+
+            assertEquals("https://example.com/path?foo=1&apikey=secret", invokeUrl("toString"))
+            assertEquals("https://example.com/path?foo=1&apikey=secret", invokeUrl("href"))
+            assertEquals("?foo=1&apikey=secret", invokeUrl("search"))
+            assertEquals("https://example.com/path?bar=2|2|?bar=2", invokeUrl("assign"))
+            assertEquals(
+                "https:|example.com:8443|/next|https://example.com:8443|https://example.com:8443/next?foo=1&foo=2#seg",
+                invokeUrl("fields"),
+            )
+            assertEquals("https://example.com/path?bar=2", invokeUrl("delete"))
+            assertEquals("https://example.com/a/song.flac", invokeUrl("relative"))
+            assertEquals(
+                "https://example.com/root/song.flac?a=1|https://example.com",
+                invokeUrl("root"),
+            )
+        }
+    }
+
+    @Test
     fun supportsLxShimInitedRequestCryptoBufferZlibAndActions() = runBlocking {
         val lxScript = """
             const { EVENT_NAMES, on, send, request, utils } = globalThis.lx;

@@ -70,7 +70,7 @@ D:/02_Dev/Tools/android-sdk/build-tools/37.0.0/zipalign.exe -P 16 -c -v 4 androi
 - 网络层（`PluginHttpClient`）强制要求基于 `SplayerHttpClients.anonymousClient`（`CookieJar.NO_COOKIES`），禁止接入持久化 Cookie 客户端；响应头统一剥离 `Set-Cookie` / `Set-Cookie2`；禁用自动重定向并在有界循环（最多 5 跳）内逐跳复核目标与 HTTPS 降级，跨域跳转剥离凭据头。
 - URL / SSRF 策略（`PluginUrlPolicy` + `PluginSafeDns`）完整移植 `src/platform/android/online/urlPolicy.ts` 与 `src/platform/android/plugin-host/net.ts`，并与 `urlPolicy.spec.ts` 共享 `src/platform/android/online/urlPolicyVectors.json` golden vectors；DNS 解析后逐地址核验，阻断 DNS 重绑定进入回环/私网/链路本地/组播/保留/文档/IPv4 映射 IPv6/Teredo/6to4 地址段。
 - 后台 JIT 接入保持 JS 优先 `1500ms` 宽限、epoch/generation 防旧结果、本地缓存 URI 零网络快速路径、运行时总开关与连续跳过上限；当 `NeteaseEapiClient` 返回 `NeedPluginFallback` 或遇到多平台/插件源曲目时转交 `NativePluginUrlResolver`（含 128 条有界 LRU + TTL 缓存与 `PluginUrlPolicy` 出站直链校验）。
-- 运行时按 `plugins/registry.json` + `plugins/scripts/*.js` + `splayer_store` 偏好懒加载启用插件，同时通过 `SplayerPlayerPlugin.setNativePluginScripts` 预留内存内置脚本同步入口；注意渲染层尚未默认推送 Vite `?raw` 内置脚本，后续需在前端插件初始化完成时补充调用该桥接方法。
+- 运行时按 `plugins/registry.json` + `plugins/scripts/*.js` + `splayer_store` 偏好懒加载启用插件；渲染层已在 `src/platform/android/plugin-host/registry.ts` 通过 Vite `?raw` 读取内置插件源码，并在初始化及插件状态变化时调用 `SplayerPlayerPlugin.setNativePluginScripts` 同步启用中的内存内置脚本与刷新原生缓存。
 
 ## 真机 / 模拟器验证命令（供协调器执行）
 

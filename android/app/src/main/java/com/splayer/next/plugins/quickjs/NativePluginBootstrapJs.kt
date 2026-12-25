@@ -313,6 +313,10 @@ internal object NativePluginBootstrapJs {
         return hit ? hit[1] : null;
       }
       has(k) { return this.get(k) !== null; }
+      delete(k) {
+        const key = String(k);
+        this._entries = this._entries.filter(([ek]) => ek !== key);
+      }
       toString() {
         return this._entries
           .map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v))
@@ -338,12 +342,18 @@ internal object NativePluginBootstrapJs {
         this.port = match[3] || "";
         this.host = this.port ? this.hostname + ":" + this.port : this.hostname;
         this.pathname = match[4] || "/";
-        this.search = match[5] || "";
         this.hash = match[6] || "";
         this.origin = this.protocol + "//" + this.host;
-        this.href = this.origin + this.pathname + this.search + this.hash;
-        this.searchParams = new URLSearchParams(this.search);
+        this.searchParams = new URLSearchParams(match[5] || "");
       }
+      get search() {
+        const query = this.searchParams.toString();
+        return query ? "?" + query : "";
+      }
+      set search(value) {
+        this.searchParams = new URLSearchParams(String(value ?? ""));
+      }
+      get href() { return this.origin + this.pathname + this.search + this.hash; }
       toString() { return this.href; }
     };
   }
