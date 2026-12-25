@@ -18,6 +18,49 @@ if (!neteaseEapiKeyMatcher.find()) {
 }
 def neteaseEapiKey = neteaseEapiKeyMatcher.group(1)
 
+configurations {
+    // 仅供 JVM 单测提取桌面端 QuickJS 动态库，不打入任何 Android APK
+    quickjsTestNative {
+        transitive = false
+    }
+}
+
+def resolveQuickJsHostNative = {
+    def osName = System.getProperty('os.name', '').toLowerCase(Locale.US)
+    def osArch = System.getProperty('os.arch', '').toLowerCase(Locale.US)
+    def osPrefix = osName.contains('win') ? 'windows' : (osName.contains('mac') ? 'macos' : 'linux')
+    def archSuffix = (osArch == 'aarch64' || osArch == 'arm64') ? 'aarch64' : 'x64'
+    def libName = osPrefix == 'windows' ? 'quickjs.dll' : (osPrefix == 'macos' ? 'libquickjs.dylib' : 'libquickjs.so')
+    [folder: "${osPrefix}_${archSuffix}", libName: libName]
+}
+
+def quickJsNativeOutDir = layout.buildDirectory.dir('quickjs-test-native')
+
+def prepareQuickJsTestNative = tasks.register('prepareQuickJsTestNative') {
+    inputs.files(configurations.quickjsTestNative)
+    outputs.dir(quickJsNativeOutDir)
+    doLast {
+        def host = resolveQuickJsHostNative()
+        def targetDir = quickJsNativeOutDir.get().asFile
+        targetDir.mkdirs()
+        def entryPath = "jni/${host.folder}/${host.libName}"
+        def jarFile = configurations.quickjsTestNative.singleFile
+        def zip = new java.util.zip.ZipFile(jarFile)
+        try {
+            def entry = zip.getEntry(entryPath)
+            if (entry == null) {
+                throw new GradleException("[SPlayer] quickjs-kt-jvm 缺少宿主机动态库: ${entryPath}")
+            }
+            def outFile = new File(targetDir, host.libName)
+            zip.getInputStream(entry).withCloseable { input ->
+                outFile.withOutputStream { output -> input.transferTo(output) }
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
 // 发行签名信息放在 android/keystore.properties，不进版本库
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 def keystoreProperties = new Properties()
@@ -29,6 +72,11 @@ if (hasReleaseKeystore) {
 android {
     namespace = "com.splayer.next"
     compileSdk = rootProject.ext.compileSdkVersion
+    kotlin {
+        compilerOptions {
+            freeCompilerArgs.add("-Xskip-metadata-version-check")
+        }
+    }
     defaultConfig {
         applicationId "com.splayer.next"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -92,6 +140,15 @@ android {
         checkReleaseBuilds false
         abortOnError false
     }
+    testOptions {
+        unitTests.all {
+            dependsOn prepareQuickJsTestNative
+            def host = resolveQuickJsHostNative()
+            systemProperty 'com.dokar.quickjs.library.path', quickJsNativeOutDir.get().asFile.absolutePath
+            systemProperty 'com.dokar.quickjs.library.name', host.libName
+            systemProperty 'splayer.repoRoot', rootProject.projectDir.parentFile.absolutePath
+        }
+    }
 }
 
 // release 必须带发行证书，缺失时直接失败，避免静默产出未签名包
@@ -119,6 +176,13 @@ dependencies {
     implementation "androidx.media3:media3-session:${rootProject.ext.media3Version}"
     implementation "androidx.media3:media3-datasource-okhttp:${rootProject.ext.media3Version}"
     implementation "com.squareup.okhttp3:okhttp:${rootProject.ext.okhttpVersion}"
+    // PR-2A 选型：quickjs-kt-android 1.1.4 支持 16KB 页对齐与四架构 ABI；
+    // AGP 9.4.1 内置 Kotlin 2.2 复用已有 stdlib/coroutines，避免拉取 2.4 传递依赖
+    implementation("io.github.dokar3:quickjs-kt-android:${rootProject.ext.quickjsKtVersion}") {
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'org.jetbrains.kotlinx'
+    }
+    quickjsTestNative "io.github.dokar3:quickjs-kt-jvm:${rootProject.ext.quickjsKtVersion}"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20250517"
