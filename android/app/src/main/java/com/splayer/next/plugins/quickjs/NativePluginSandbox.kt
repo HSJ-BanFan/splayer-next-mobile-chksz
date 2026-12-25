@@ -240,7 +240,7 @@ internal class NativePluginSandbox(
     }
 
     /**
-     * 卸载全部插件上下文
+     * 卸载全部插件上下文（阻塞等待运行时线程释放，仅供后台线程调用）
      */
     fun unloadAll() {
         loadedSnapshots.clear()
@@ -254,6 +254,22 @@ internal class NativePluginSandbox(
                     all.forEach { it.dispose() }
                 }
             }
+        }
+    }
+
+    /**
+     * 非阻塞安排卸载全部插件上下文，供主线程失效通知使用
+     *
+     * 立即清空能力快照并取消在途请求，实际 QuickJS 资源释放在专属运行时线程异步串行执行
+     */
+    fun scheduleUnloadAll() {
+        loadedSnapshots.clear()
+        httpClient.cancelAll()
+        if (closed.get()) return
+        runtimeExecutorDispatch {
+            val all = sessions.values.toList()
+            sessions.clear()
+            all.forEach { it.dispose() }
         }
     }
 
@@ -524,7 +540,13 @@ internal class NativePluginSandbox(
                         "调用已过期",
                     )
                 }
-                parseActionEnvelope(rawResponse)
+                val parsed = parseActionEnvelope(rawResponse)
+                if (parsed is PluginSandboxResult.Failure &&
+                    parsed.reason == PluginSandboxFailureReason.MEMORY_LIMIT
+                ) {
+                    unloadPluginOnRuntimeThread(pluginId)
+                }
+                parsed
             } catch (timeout: TimeoutCancellationException) {
                 session.cancelTimers()
                 httpClient.cancelEpoch(requestEpoch)
@@ -564,8 +586,13 @@ internal class NativePluginSandbox(
         if (!envelope.optBoolean("ok", false)) {
             val code = envelope.optString("code", PluginSandboxFailureReason.SCRIPT_ERROR.code)
             val message = envelope.optString("message", "plugin error")
-            val reason = PluginSandboxFailureReason.entries.firstOrNull { it.code == code }
-                ?: PluginSandboxFailureReason.SCRIPT_ERROR
+            val reason = when {
+                code == PluginSandboxFailureReason.MEMORY_LIMIT.code ||
+                    message.contains("out of memory", ignoreCase = true) ->
+                    PluginSandboxFailureReason.MEMORY_LIMIT
+                else -> PluginSandboxFailureReason.entries.firstOrNull { it.code == code }
+                    ?: PluginSandboxFailureReason.SCRIPT_ERROR
+            }
             return PluginSandboxResult.Failure(reason, message)
         }
         val data = envelope.opt("data")

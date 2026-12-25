@@ -35,14 +35,14 @@ internal class NativePluginUrlResolver(
     private val reloadLock = Any()
 
     /**
-     * 标记插件列表或设置已变化，清空结果缓存、取消在途调用并卸载全部旧会话
+     * 标记插件列表或设置已变化，非阻塞清空结果缓存、取消在途调用并安排后台卸载全部旧会话
      */
     fun invalidatePlugins() {
         pluginRevision.incrementAndGet()
         pluginsLoaded = false
         cache.clear()
         sandbox.cancelActive()
-        sandbox.unloadAll()
+        sandbox.scheduleUnloadAll()
     }
 
     /**
@@ -93,6 +93,7 @@ internal class NativePluginUrlResolver(
         }
 
         var sawTransient = false
+        var transientReason = "plugin_network_error"
         var lastReason = "plugin_no_result"
         for ((pluginId, sourceKey) in candidates) {
             if (epoch != sandbox.currentEpoch()) {
@@ -129,11 +130,25 @@ internal class NativePluginUrlResolver(
                     onLog("原生插件返回不安全地址已拒绝 plugin=$pluginId source=$sourceKey")
                 }
                 is PluginSandboxResult.Failure -> {
-                    if (result.reason == PluginSandboxFailureReason.CANCELLED) {
-                        return NeteaseResolveResult.TransientError("cancelled")
-                    }
-                    if (result.reason == PluginSandboxFailureReason.NETWORK_ERROR) {
-                        sawTransient = true
+                    when (result.reason) {
+                        PluginSandboxFailureReason.CANCELLED -> {
+                            return NeteaseResolveResult.TransientError("cancelled")
+                        }
+                        PluginSandboxFailureReason.TIMEOUT -> {
+                            // 同步中断后会卸载插件会话，重置加载标记以便下次解析自动重载
+                            pluginsLoaded = false
+                            sawTransient = true
+                            transientReason = "plugin_timeout"
+                        }
+                        PluginSandboxFailureReason.MEMORY_LIMIT -> {
+                            // 内存超限后会卸载插件会话，重置加载标记以便后续正常曲目自动重载
+                            pluginsLoaded = false
+                        }
+                        PluginSandboxFailureReason.NETWORK_ERROR -> {
+                            sawTransient = true
+                            transientReason = "plugin_network_error"
+                        }
+                        else -> Unit
                     }
                     lastReason = result.reason.code
                     onLog("原生插件兜底失败 plugin=$pluginId source=$sourceKey reason=${result.reason.code} msg=${result.message}")
@@ -142,7 +157,7 @@ internal class NativePluginUrlResolver(
         }
 
         if (sawTransient) {
-            return NeteaseResolveResult.TransientError("plugin_network_error")
+            return NeteaseResolveResult.TransientError(transientReason)
         }
         cache.putMiss(cacheKey, lastReason)
         return NeteaseResolveResult.NeedPluginFallback(lastReason)

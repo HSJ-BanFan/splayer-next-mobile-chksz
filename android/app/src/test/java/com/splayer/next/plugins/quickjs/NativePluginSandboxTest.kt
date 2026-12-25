@@ -826,11 +826,70 @@ class NativePluginSandboxTest {
             budget = PluginSandboxBudget(scriptTimeoutMs = 12_000L, actionTimeoutMs = 250L),
         ).use { sandbox ->
             assertTrue(sandbox.loadPlugin(PluginScriptSpec("hung", hungScript)) is PluginSandboxResult.Success)
+            // 挂起 Promise 应按 actionTimeoutMs 超时失败
             val startedAt = System.currentTimeMillis()
             val res = sandbox.invokeMusicUrl("hung", "wy", "hq", JSONObject().put("songmid", "1"))
             val elapsed = System.currentTimeMillis() - startedAt
             assertEquals(PluginSandboxFailureReason.TIMEOUT, (res as PluginSandboxResult.Failure).reason)
             assertTrue("挂起 Promise 应按 actionTimeoutMs 超时，实际耗时=${elapsed}ms", elapsed in 200L..3_000L)
+        }
+    }
+
+    @Test
+    fun reloadsPluginAfterTimeoutOrMemoryLimitAndReturnsTimeoutAsTransient() {
+        val flakyScript = """
+            splayer.register({ sources: { wy: { name: "WY", actions: ["musicUrl"] } } });
+            splayer.on("musicUrl", async (req) => {
+              const id = req.musicInfo.songmid;
+              if (id === "loop") { while (true) {} }
+              if (id === "oom") {
+                const buf = [];
+                while (true) { buf.push(new Array(20000).fill("x")); }
+              }
+              return { url: "https://cdn.example.com/ok-" + id + ".flac" };
+            });
+        """.trimIndent()
+        val loadCount = AtomicInteger(0)
+        val sandbox = NativePluginSandbox(
+            httpClient = testHttpClient(),
+            budget = PluginSandboxBudget(
+                memoryLimitBytes = 4L * 1024L * 1024L,
+                scriptTimeoutMs = 150L,
+                actionTimeoutMs = 3_000L,
+            ),
+        )
+        val resolver = NativePluginUrlResolver(
+            sandbox = sandbox,
+            pluginsProvider = {
+                loadCount.incrementAndGet()
+                listOf(PluginScriptSpec("flaky", flakyScript))
+            },
+        )
+        try {
+            val cfg = NativeResolveConfig(enabled = true)
+
+            // 1. TIMEOUT 必须作为 TransientError 返回且不得写入负缓存，下次解析自动重载插件
+            val timeoutRes = resolver.resolve(makeStub(0, "netease", "loop"), cfg, "vip_required")
+            assertTrue("TIMEOUT 应按瞬时错误返回: $timeoutRes", timeoutRes is NeteaseResolveResult.TransientError)
+            assertEquals(1, loadCount.get())
+
+            // 同一首重试不会命中负缓存，且会重新加载已卸载的插件会话
+            val okAfterTimeout = resolver.resolve(makeStub(1, "netease", "42"), cfg, "vip_required")
+            assertTrue("TIMEOUT 卸载后下次解析应重载并成功: $okAfterTimeout", okAfterTimeout is NeteaseResolveResult.Playable)
+            assertEquals("https://cdn.example.com/ok-42.flac", (okAfterTimeout as NeteaseResolveResult.Playable).url)
+            assertEquals(2, loadCount.get())
+
+            // 2. MEMORY_LIMIT 卸载后下次正常曲目必须自动重载插件
+            val oomRes = resolver.resolve(makeStub(2, "netease", "oom"), cfg, "vip_required")
+            assertTrue("MEMORY_LIMIT 应返回 NeedPluginFallback: $oomRes", oomRes is NeteaseResolveResult.NeedPluginFallback)
+            assertEquals(PluginSandboxFailureReason.MEMORY_LIMIT.code, (oomRes as NeteaseResolveResult.NeedPluginFallback).reason)
+
+            val okAfterOom = resolver.resolve(makeStub(3, "netease", "43"), cfg, "vip_required")
+            assertTrue("MEMORY_LIMIT 卸载后下次解析应重载并成功: $okAfterOom", okAfterOom is NeteaseResolveResult.Playable)
+            assertEquals("https://cdn.example.com/ok-43.flac", (okAfterOom as NeteaseResolveResult.Playable).url)
+            assertEquals(3, loadCount.get())
+        } finally {
+            resolver.release()
         }
     }
 

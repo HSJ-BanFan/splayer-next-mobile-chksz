@@ -1070,8 +1070,10 @@ internal object NativePluginBootstrapJs {
         JSON.stringify({ ok: true, data: value === undefined ? null : value })
       );
     } catch (err) {
-      const code = (err && typeof err.code === "string" && err.code) || "PLUGIN_SCRIPT_ERROR";
       const message = err instanceof Error ? err.message : String(err);
+      const code =
+        (err && typeof err.code === "string" && err.code) ||
+        (/out of memory/i.test(message) ? "PLUGIN_MEMORY_LIMIT" : "PLUGIN_SCRIPT_ERROR");
       bridge.resolveActionJson(String(callId), JSON.stringify({ ok: false, code, message }));
     }
   };
