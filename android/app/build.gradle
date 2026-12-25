@@ -17,6 +17,20 @@ if (!neteaseEapiKeyMatcher.find()) {
     throw new GradleException("网易云协议常量文件缺少 EAPI_KEY: ${neteaseConfigFile}")
 }
 def neteaseEapiKey = neteaseEapiKeyMatcher.group(1)
+def requireNeteaseConst = { pattern, label ->
+    def matcher = neteaseConfigFile.text =~ pattern
+    if (!matcher.find()) {
+        throw new GradleException("网易云协议常量文件缺少 ${label}: ${neteaseConfigFile}")
+    }
+    matcher.group(1)
+}
+def neteaseWeapiPresetKey = requireNeteaseConst(/export const PRESET_KEY = "([^"]+)"/, "PRESET_KEY")
+def neteaseWeapiIv = requireNeteaseConst(/export const IV = "([^"]+)"/, "IV")
+def neteaseWeapiBase62 = requireNeteaseConst(/export const BASE62 = "([^"]+)"/, "BASE62")
+def neteaseWeapiPublicKeyBase64 = requireNeteaseConst(
+        /export const PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----([\s\S]*?)-----END PUBLIC KEY-----`/,
+        "PUBLIC_KEY"
+).replaceAll(/\s+/, "")
 
 configurations {
     // 仅供 JVM 单测提取桌面端 QuickJS 动态库，不打入任何 Android APK
@@ -84,6 +98,10 @@ android {
         versionCode 14
         versionName "1.2.13"
         buildConfigField "String", "NETEASE_EAPI_KEY", "\"${neteaseEapiKey}\""
+        buildConfigField "String", "NETEASE_WEAPI_PRESET_KEY", "\"${neteaseWeapiPresetKey}\""
+        buildConfigField "String", "NETEASE_WEAPI_IV", "\"${neteaseWeapiIv}\""
+        buildConfigField "String", "NETEASE_WEAPI_BASE62", "\"${neteaseWeapiBase62}\""
+        buildConfigField "String", "NETEASE_WEAPI_PUBLIC_KEY_BASE64", "\"${neteaseWeapiPublicKeyBase64}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

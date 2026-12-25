@@ -69,6 +69,9 @@ internal interface NativeReplenishPlayerBridge {
     /** 读取当前正在播放的媒体项 mediaId，无媒体项时为空串 */
     fun currentMediaId(): String
 
+    /** 读取当前正在播放的曲目业务 ID，未知时为空串 */
+    fun currentTrackId(): String = ""
+
     /** 读取当前曲目之后已经装入 ExoPlayer 尾部的 mediaId 列表 */
     fun tailMediaIds(): List<String>
 
@@ -77,6 +80,12 @@ internal interface NativeReplenishPlayerBridge {
      * @param items - 按播放顺序排列的已解析曲目
      */
     fun appendResolvedItems(items: List<NativeResolvedWindowItem>)
+
+    /**
+     * 原生后台新增曲目并登记待同步 delta 后通知宿主
+     * @param deltas - 本次新增的增量曲目列表
+     */
+    fun onNativeAppendedTracks(deltas: List<NativeAppendedTrackDelta>) = Unit
 
     /**
      * 记录原生 JIT 关键日志（如跳过原因或补窗成功），默认空实现

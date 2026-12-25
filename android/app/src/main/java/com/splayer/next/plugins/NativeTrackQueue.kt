@@ -195,6 +195,7 @@ internal data class NativeTrackStub(
  * @param playMode - 当前播放模式标识（list / one / off / shuffle / heart / fm）
  * @param loopWindow - 存根列表是否覆盖完整一轮队列并允许绕回队首
  * @param generation - 渲染层单调递增的快照代次
+ * @param queueLength - 渲染层完整队列长度，未知时为 0
  */
 internal data class NativeQueueSnapshot(
     val stubs: List<NativeTrackStub> = emptyList(),
@@ -203,6 +204,7 @@ internal data class NativeQueueSnapshot(
     val playMode: String = "",
     val loopWindow: Boolean = false,
     val generation: Long = 0L,
+    val queueLength: Int = 0,
 ) {
     companion object {
         /** 空快照常量 */
@@ -229,6 +231,7 @@ internal data class NativeQueueSnapshot(
                 playMode = raw.optString("playMode", "").trim(),
                 loopWindow = raw.optBoolean("loopWindow", false),
                 generation = raw.optLong("generation", 0L).coerceAtLeast(0L),
+                queueLength = raw.optInt("queueLength", 0).coerceAtLeast(0),
             )
         }
     }
