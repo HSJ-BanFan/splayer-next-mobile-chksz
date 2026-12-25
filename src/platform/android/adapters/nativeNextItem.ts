@@ -433,10 +433,15 @@ export const syncNativeQueueSnapshot = async (forceEmpty = false): Promise<void>
     generation: ++snapshotGeneration,
     queueLength: collected.queueLength,
   };
+  const previousSignature = lastSnapshotSignature;
+  // 先记下本次签名，避免并发同步乱序返回时用旧签名覆盖新状态
+  lastSnapshotSignature = signature;
   try {
     await playerPlugin.setNativeQueueSnapshot?.(payload);
-    lastSnapshotSignature = signature;
   } catch (error) {
+    if (lastSnapshotSignature === signature) {
+      lastSnapshotSignature = previousSignature;
+    }
     console.warn("[android:player] 同步原生元数据队列快照失败", error);
   }
 };
@@ -639,8 +644,11 @@ const collectWindow = (): { items: NextWindowEntry[]; loop: boolean } => {
 
 /**
  * 撤掉原生预置的窗口
+ * @param options - 撤销选项；`clearQueueSnapshot` 为 false 时仅撤窗并保留原生队列快照
  */
-export const clearNativeNextItem = async (): Promise<void> => {
+export const clearNativeNextItem = async (options?: {
+  clearQueueSnapshot?: boolean;
+}): Promise<void> => {
   armToken += 1;
   armedIds = [];
   armedLoop = false;
@@ -648,7 +656,9 @@ export const clearNativeNextItem = async (): Promise<void> => {
     armedLyricItems = [];
     notifyLyricWindow();
   }
-  await syncNativeQueueSnapshot(true);
+  if (options?.clearQueueSnapshot !== false) {
+    await syncNativeQueueSnapshot(true);
+  }
   try {
     await playerPlugin.clearNextItem();
   } catch (error) {
@@ -735,7 +745,8 @@ export const armNativeNextItem = async (): Promise<void> => {
     window.push(toNextItem(track, source, trackIdentity(track), mediaId, queueIndex));
   }
   if (window.length === 0 && !loop) {
-    await clearNativeNextItem();
+    // 解析全部失败时只撤预置窗口，保留已同步的队列快照供原生后台 JIT 补窗
+    await clearNativeNextItem({ clearQueueSnapshot: false });
     return;
   }
   // 有曲目解析失败时窗口不完整，整表循环会跳过没预置的曲目，此时退回不循环
