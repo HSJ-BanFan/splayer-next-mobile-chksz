@@ -63,7 +63,7 @@ const COMMAND_TIMEOUT_MS = 30_000;
  */
 const runCommand = (command, args, options = {}) =>
   spawnSync(command, args, {
-    encoding: options.encoding ?? "utf8",
+    encoding: "encoding" in options ? options.encoding : "utf8",
     maxBuffer: options.maxBuffer ?? MAX_BUFFER_BYTES,
     timeout: options.timeout ?? COMMAND_TIMEOUT_MS,
     windowsHide: true,
