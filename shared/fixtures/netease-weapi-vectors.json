@@ -1,0 +1,29 @@
+{
+  "description": "网易云 weapi 跨语言黄金向量：使用 fixture 中的 secretKey 固定随机密钥，供 TS 与 Kotlin 单测逐字节校验",
+  "vectors": [
+    {
+      "name": "chinese-nested-special",
+      "payloadJson": "{\"songIds\":[\"186016\",\"202369\"],\"currentPlaySongId\":\"186016\",\"source\":\"curlist_more_rcmd\",\"nested\":{\"title\":\"晴天 · 周杰伦\",\"list\":[1,true,null,\"a\\\"b\\\\c/d&e=f+g\"],\"empty\":{}},\"e_r\":false,\"csrf_token\":\"csrf-令牌-+/=\"}",
+      "secretKey": "AbCdEfGh12345678",
+      "firstLayerBase64": "n36nxwZBq/U60ZktkeemcJzthbtrdVl1Kn2O5EDQx3a/6yOauqUppCG34TvWMuHzWT15BK2lA0+DaCxXxK9aA8lpqF7Z8Srujr/PkaoeQdPfoq/GSxLXRyWtxBZDtCPg4LHJZD5dpJXLMD/3l/4wVI3Kb5w61a0kS+csqk5Yrc/gEfCF2PZHREVXiZ6Ri4WMc0SKjyJ8ThJXncAhaH0hNYCSrI5dgj0xDY8rnmt0vT0wH667uH6JZbFTfBe+sda7YayZ+0fpeqEiUFBhoJ5R6Au2bgRzGvTkJ/QZlwGpny0=",
+      "paramsBase64": "6zs4cS84wcMEldTlkgOUg7Z2fKtF4I+caKnyIsVUb6Ua8MLTmIpCwj7JOG/118aUzvPqqWpsP1L42YKpxZvN0zbYjB3G6UVrdYXiXfZOxloWghdwTJYN5qkqtWpM4o6QP70yp9papiW23Z9MU2gJBQDe4VBIpfRB5ewFoFhR/lsBnGNkxKPU8Izc0TvbSC6WihcRJWWhRN6du8hRS/SWtNjHKxg7LTuongw8bqvl7uD9Ei9lKjySuJQdWvdGMq2KvQuN9WsJGYVluvPYr0FhzJJoYmSvMEy1zLZ4r3mvbWwf25XzMzx0DvQJcoW9g854wb7DUA2m+JluKHEptB1TTBRITO8mmriAo9FnLd1fPA53flJoU8VYVohXZ9mn51Ra1eZCBF2flHC/t22CTdbJkQ==",
+      "encSecKeyHex": "538ef7ae14fc82e0c82884719f4a313fdf1a22462f075b24881ef0d0afe4bb5238bb28a80efd5925e0341057efb59e0fe02b558b9f8b16740332c15838d54b7f7a44125ce794aef26f2e3743ace33aa9d746e20a67b50ca276adc4283c36c1203d670e1022a3f692506a28c8f07fe345d46564846f5ee5ebdae34e46490c8004"
+    },
+    {
+      "name": "fallback-params-special",
+      "payloadJson": "{\"songId\":\"202369\",\"type\":\"fromPlayAll\",\"playlistId\":\"987654321\",\"startMusicId\":\"186016\",\"count\":7,\"extra\":{\"emoji\":\"🎵🎧\",\"note\":\"line1\\nline2\\ttab\",\"quote\":\"<>&'\\\"\\\\\",\"中文键\":\"值\"},\"e_r\":false,\"csrf_token\":\"cf-2026\"}",
+      "secretKey": "0123456789abcdef",
+      "firstLayerBase64": "Pi1B1zSHfGBdFkBaooGn/bskY+eLVF21PNwqJBaU+bYhiBaC5vpJBUpAgpQzH/5ZsGSjiOtcF61Rk51RBsiY241LQZ6Un3SFY1voQdfBizmlraIRwa3OuQiBPcKhHLdor41rvVJjqsw0q+m0QUaEsQVjuLpeV08utO7L1htmyapIJnDknLHqwpj5n174u+IZA/EwBpYHnKRaBBALAsMxPbBHCelzOf7fHiKUpZCFCKO/QXDktwd18ftPICMjWgUAYiXvJ8yo9H412V3IXVfJZI6FCQR+3d8ej2s3CHW6wPQQla41mxhWmEbyu+OorEdC",
+      "paramsBase64": "FQc02xs47RAWSLjOI9Fdvy3aUFXcIolrjMcnky7CYZFBzqHOoBTi4GUI87a2I0I6+YDH7IRMlIrjIwQdq3dJWBwR+myEYhEZp7c5BWJdF0EBmV7O2/F+6Jnh2zazSO2UgJaxoxNS0tzu7CWRL9G8dKZRpP/n43HabqoISNQEJAukio4IMXXTLSqvldflGokf3IlF5Li68jvN1wIG1Dcwb84vCuhGObGCLjWRp8ChI0uwfutyfy2e4Xci0B8Gb/v582kXe6EwsdizyL9wY1ggUo51FCxnYuVBf+pxNeIZj0jFJaJQHI8eao1M0sytj+1u7l8yHyzOIluHEeRHoc2WP628pYWHkAzxnhCmZqHbFoxJDjPM+QAxdo4Qv529+CAj6P6NVpSvmibYPL+LzwediHgU4TsQT5+9dFKD/4ADsjbMleXXYyhtBz/Ejfd/2mui",
+      "encSecKeyHex": "35701388baf89fed412e11269b9c76625d095ecaf17f03fa018abe19ea2d38b949debf242ee39a71ca1f6cda71b1b86a45aa909ee27f7e78e267d34e732f0de948206c3340a788d0003372183e2f753c1f78b66ac23d134ac1fc9b993156520ea826b8aa89a962d4491b4b8d7e08738e1da9b07aa39bf4a7ef0b1c210728cd52"
+    },
+    {
+      "name": "simple-ascii",
+      "payloadJson": "{\"foo\":\"bar\",\"n\":0,\"ok\":true,\"e_r\":false,\"csrf_token\":\"\"}",
+      "secretKey": "0123456789abcdef",
+      "firstLayerBase64": "+WxC4XMOd0k33KCWP09Ojitg29RMU/UuWvzf7pzNNWhk/Tg8GQTOcXZgylokTMvCpIw39pzecFj/win+l1mCMQ==",
+      "paramsBase64": "sk3W+TISoRtP9frzBQrBLAYtlKKq3rrxvhasJVazuoPaHqNpVZLiPdSR4J8I4NqBQGFcnvLWIDrwUhBwhhGZSi+bMbbNtO3ex+WiNuI08Fr9inErsQ3efa1G7FCs59if",
+      "encSecKeyHex": "35701388baf89fed412e11269b9c76625d095ecaf17f03fa018abe19ea2d38b949debf242ee39a71ca1f6cda71b1b86a45aa909ee27f7e78e267d34e732f0de948206c3340a788d0003372183e2f753c1f78b66ac23d134ac1fc9b993156520ea826b8aa89a962d4491b4b8d7e08738e1da9b07aa39bf4a7ef0b1c210728cd52"
+    }
+  ]
+}

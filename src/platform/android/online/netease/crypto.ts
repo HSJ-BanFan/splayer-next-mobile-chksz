@@ -31,15 +31,27 @@ export interface EapiPayload {
 /**
  * weapi 加密
  * @param object - 待加密的请求体
+ * @param secretKey - 可选固定 secretKey，仅供跨语言向量验证
  * @returns params 与 encSecKey
  */
-export const weapi = async (object: Record<string, unknown>): Promise<WeapiPayload> => {
+export const weapiWithSecret = async (
+  object: Record<string, unknown>,
+  secretKey: string,
+): Promise<WeapiPayload> => {
   const text = JSON.stringify(object);
-  const secretKey = randomBase62(16);
   const first = await aesCbcEncrypt(text, PRESET_KEY, IV);
   const params = await aesCbcEncrypt(first, secretKey, IV);
   const encSecKey = rsaEncrypt([...secretKey].reverse().join(""));
   return { params, encSecKey };
+};
+
+/**
+ * 生成随机 secretKey 的 weapi 加密
+ * @param object - 待加密的请求体
+ * @returns params 与 encSecKey
+ */
+export const weapi = async (object: Record<string, unknown>): Promise<WeapiPayload> => {
+  return weapiWithSecret(object, randomBase62(16));
 };
 
 /**

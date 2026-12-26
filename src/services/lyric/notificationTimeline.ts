@@ -32,6 +32,20 @@ export interface NotificationLyricMark {
 /** 通知栏歌词文本上限，与原生侧旧通道的截断长度一致 */
 const MAX_LINE_CHARS = 40;
 
+/** 进程内单调时间轴版本序号，保证同一毫秒内多次下发也严格递增 */
+let timelineVersionSequence = 0;
+
+/**
+ * 生成单调递增的歌词时间轴版本号
+ *
+ * 以墙钟毫秒扩大一千倍为下界，WebView 重建后仍高于旧实例；同毫秒内再顺序递增
+ * @returns 时间轴版本号
+ */
+export const nextLyricTimelineVersion = (): number => {
+  timelineVersionSequence = Math.max(timelineVersionSequence + 1, Date.now() * 1000);
+  return timelineVersionSequence;
+};
+
 /**
  * 取得会影响歌词解析内容与文本结果的设置快照
  *

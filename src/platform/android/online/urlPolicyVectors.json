@@ -1,0 +1,200 @@
+{
+  "mediaUrlCases": [
+    {
+      "label": "public-https-with-query",
+      "input": "https://cdn.example.com/song.mp3?token=public&size=2",
+      "allowHttpUpgrade": false,
+      "expected": "https://cdn.example.com/song.mp3?token=public&size=2"
+    },
+    {
+      "label": "public-ipv4-trimmed",
+      "input": " https://8.8.8.8/a.mp3 ",
+      "allowHttpUpgrade": false,
+      "expected": "https://8.8.8.8/a.mp3"
+    },
+    {
+      "label": "public-ipv6",
+      "input": "https://[2001:4860:4860::8888]/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": "https://[2001:4860:4860::8888]/a.mp3"
+    },
+    {
+      "label": "http-upgrade-allowed",
+      "input": "http://cdn.example.com/a.jpg",
+      "allowHttpUpgrade": true,
+      "expected": "https://cdn.example.com/a.jpg"
+    },
+    {
+      "label": "http-upgrade-disallowed",
+      "input": "http://cdn.example.com/a.jpg",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "http-upgrade-rejects-loopback",
+      "input": "http://127.0.0.1/a.jpg",
+      "allowHttpUpgrade": true,
+      "expected": null
+    },
+    {
+      "label": "http-upgrade-rejects-malformed-slash",
+      "input": "http:/cdn.example.com/a.jpg",
+      "allowHttpUpgrade": true,
+      "expected": null
+    },
+    {
+      "label": "reject-file",
+      "input": "file:///data/user/0/app/files/secret.txt",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-content",
+      "input": "content://com.example.provider/secret",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-data",
+      "input": "data:image/png;base64,AAAA",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-javascript",
+      "input": "javascript:alert(1)",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-blob",
+      "input": "blob:https://example.com/id",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-ftp",
+      "input": "ftp://example.com/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-ws",
+      "input": "ws://example.com/a",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-credentials",
+      "input": "https://user:pass@example.com/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-localhost",
+      "input": "https://localhost/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-sub-localhost",
+      "input": "https://music.localhost/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-local",
+      "input": "https://router.local/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-localdomain",
+      "input": "https://host.localdomain/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-internal",
+      "input": "https://service.internal/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-lan",
+      "input": "https://nas.lan/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-home-arpa",
+      "input": "https://box.home.arpa/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-single-label",
+      "input": "https://printer/a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-localhost-trailing-dot",
+      "input": "https://localhost./a.mp3",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-empty",
+      "input": "",
+      "allowHttpUpgrade": false,
+      "expected": null
+    },
+    {
+      "label": "reject-not-a-url",
+      "input": "not a url",
+      "allowHttpUpgrade": false,
+      "expected": null
+    }
+  ],
+  "blockedIpv4Hosts": [
+    "127.0.0.1",
+    "127.1",
+    "0.0.0.0",
+    "0.1.2.3",
+    "10.0.0.1",
+    "100.64.0.1",
+    "100.127.255.254",
+    "169.254.169.254",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.0.0.1",
+    "192.0.2.1",
+    "192.88.99.1",
+    "192.168.1.1",
+    "198.18.0.1",
+    "198.51.100.1",
+    "203.0.113.1",
+    "224.0.0.1",
+    "239.255.255.255",
+    "240.0.0.1",
+    "255.255.255.255"
+  ],
+  "blockedIpv6Hosts": [
+    "[::1]",
+    "[::]",
+    "[fc00::1]",
+    "[fd12::1]",
+    "[fe80::1]",
+    "[ff02::1]",
+    "[::ffff:127.0.0.1]",
+    "[::ffff:10.0.0.1]",
+    "[::ffff:169.254.169.254]",
+    "[2001:db8::1]",
+    "[2001::1]",
+    "[2001:0:4136:e378:8000:63bf:3fff:fdd2]",
+    "[2001:2::1]",
+    "[2002:7f00:1::]"
+  ],
+  "publicHosts": ["cdn.example.com", "8.8.8.8", "1.1.1.1", "[2001:4860:4860::8888]"]
+}

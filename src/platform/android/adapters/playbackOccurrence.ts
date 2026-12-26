@@ -78,9 +78,75 @@ export const adoptPlaybackOccurrence = (
   anchorMediaId: string,
   anchorIndex: number,
   nextIdentities: readonly string[],
+  bindings: readonly PlaybackOccurrenceBinding[] = [],
 ): void => {
   const validAnchor = anchorIndex >= 0 && anchorIndex < nextIdentities.length;
-  rebuild(nextIdentities, validAnchor ? anchorIndex : -1, anchorMediaId);
+  const boundByIndex = new Map<number, string>();
+  for (const binding of bindings) {
+    if (binding.index >= 0 && binding.index < nextIdentities.length && binding.mediaId) {
+      boundByIndex.set(binding.index, binding.mediaId);
+    }
+  }
+  identities = [...nextIdentities];
+  keys = identities.map((_, index) => {
+    if (validAnchor && index === anchorIndex) return anchorMediaId;
+    return boundByIndex.get(index) ?? createOccurrenceKey(index);
+  });
+  indexByKey = new Map(keys.map((key, index) => [key, index]));
+  activeKey = anchorMediaId;
+};
+
+/** 指定队列下标与原生 mediaId 的绑定关系 */
+export interface PlaybackOccurrenceBinding {
+  /** 队列下标 */
+  index: number;
+  /** 原生 mediaId */
+  mediaId: string;
+}
+
+/**
+ * 在队尾追加原生后台新增曲目后扩展播放身份映射
+ *
+ * 已有位置在曲目身份未变时保留原 mediaId，追加位置优先绑定原生 delta 的 mediaId，
+ * 保证恢复前台后原生当前媒体项能映射回 Pinia 队列的准确下标
+ * @param nextIdentities - 追加后的完整队列曲目身份序列
+ * @param bindings - 新追加位置与原生 mediaId 的绑定关系
+ * @returns 映射是否发生变化
+ */
+export const extendPlaybackOccurrenceQueue = (
+  nextIdentities: readonly string[],
+  bindings: readonly PlaybackOccurrenceBinding[],
+): boolean => {
+  const boundByIndex = new Map<number, string>();
+  for (const binding of bindings) {
+    if (binding.index >= 0 && binding.index < nextIdentities.length && binding.mediaId) {
+      boundByIndex.set(binding.index, binding.mediaId);
+    }
+  }
+  const wasEmpty = identities.length === 0 && keys.length === 0 && !activeKey;
+  if (wasEmpty) {
+    identities = [...nextIdentities];
+    keys = identities.map((_, index) => boundByIndex.get(index) ?? createOccurrenceKey(index));
+    indexByKey = new Map(keys.map((key, index) => [key, index]));
+    return keys.length > 0;
+  }
+  const oldIdentities = identities;
+  const oldKeys = keys;
+  const oldLength = oldKeys.length;
+  const nextKeys = nextIdentities.map((identity, index) => {
+    const bound = boundByIndex.get(index);
+    if (bound) return bound;
+    if (index < oldLength && oldIdentities[index] === identity && oldKeys[index]) {
+      return oldKeys[index];
+    }
+    return createOccurrenceKey(index);
+  });
+  const changed =
+    nextKeys.length !== oldKeys.length || nextKeys.some((key, index) => key !== oldKeys[index]);
+  identities = [...nextIdentities];
+  keys = nextKeys;
+  indexByKey = new Map(keys.map((key, index) => [key, index]));
+  return changed;
 };
 
 /**

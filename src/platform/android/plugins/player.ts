@@ -201,6 +201,14 @@ export interface NativeNotificationLyricTimeline {
   asTitle: boolean;
   /** 通知栏歌词是否优先显示翻译 */
   showTranslation?: boolean;
+  /** 时间轴版本，内容变化或回前台强制对齐时递增 */
+  version?: number;
+  /** 歌词解析偏好版本，任一影响解析的设置变化时递增 */
+  preferenceVersion?: number;
+  /** 时间轴来源，缺省按 renderer 处理 */
+  source?: "renderer" | "native";
+  /** 仅同步偏好，不清空或覆盖已有时间轴 */
+  preferenceOnly?: boolean;
 }
 
 /** 预置播放窗口参数，顺序即原生连播顺序 */
@@ -209,6 +217,182 @@ export interface NativeNextWindowOptions {
   items: NativeNextItemOptions[];
   /** 窗口是否覆盖完整一轮队列，覆盖时原生可按整表循环 */
   loop: boolean;
+}
+
+/** 原生元数据队列中的轻量插件曲目附加信息 */
+export interface NativeTrackPluginInfo {
+  /** 插件 id */
+  pluginId: string;
+  /** 插件内音源 key */
+  source: string;
+  /** 取址所需的轻量 musicInfo（仅保留受限标识字段与 extra 标量） */
+  musicInfo?: Record<string, unknown>;
+}
+
+/** 同步给原生后台 QuickJS 沙箱的内存内置插件脚本载荷 */
+export interface NativePluginScriptPayload {
+  /** 插件 id */
+  pluginId: string;
+  /** 解压后的脚本源码 */
+  source: string;
+  /** 脚本文件名 */
+  fileName: string;
+  /** 插件声明的 apiLevel */
+  apiLevel: number;
+  /** 宿主语言 */
+  locale: string;
+  /** 宿主版本 */
+  appVersion: string;
+  /** 当前生效的插件设置值 */
+  userSettings: Record<string, unknown>;
+  /** 脚本头部元信息，供 lx.currentScriptInfo 展示 */
+  scriptInfo: {
+    name: string;
+    description: string;
+    version: string;
+    author: string;
+    homepage: string;
+  };
+  /** 是否授予网络权限 */
+  networkAllowed: boolean;
+}
+
+/** 原生元数据队列单曲存根，仅保存身份、展示元数据与可选本机稳定地址 */
+export interface NativeTrackStub {
+  /** 与 playbackOccurrence 对齐的唯一媒体项标识 */
+  mediaId: string;
+  /** 歌词归属键（规范曲目身份） */
+  itemKey: string;
+  /** 曲目业务 id */
+  trackId: string;
+  /** 平台媒体文件标识（对应 Track.mediaId，如 QQ strMediaMid），与播放 occurrence mediaId 区分 */
+  trackMediaId?: string;
+  /** 平台二级标识（对应 Track.extId，如酷狗 albumAudioId、咪咕 copyrightId、酷我 rid） */
+  trackExtId?: string;
+  /** 所属专辑标识（对应 Track.album?.id，如 QQ albumMid） */
+  albumId?: string;
+  /** 独立插件曲目的轻量身份与取址所需附加字段（仅 source === "plugin" 时携带） */
+  pluginInfo?: NativeTrackPluginInfo;
+  /** 曲目所属平台（netease / qqmusic / kugou / kuwo / migu / local / streaming / plugin） */
+  platform: string;
+  /** 曲目标题 */
+  title: string;
+  /** 艺术家展示串 */
+  artist: string;
+  /** 专辑名 */
+  album: string;
+  /** 时长毫秒 */
+  duration: number;
+  /** 原生可读封面地址 */
+  coverUrl?: string | null;
+  /** 已知本机文件/缓存 URI（仅限 file:// 或 content://），不含带时效的在线直链 */
+  localUrl?: string;
+  /** 在渲染层队列中的准确下标 */
+  queueIndex: number;
+  /** 曲目来源标识 */
+  source: string;
+}
+
+/** 渲染层推送到原生的元数据队列快照 */
+export interface NativeQueueSnapshotOptions {
+  /** 从当前曲起步按实际播放顺序排列的曲目存根，最多 200 条 */
+  stubs: NativeTrackStub[];
+  /** 当前曲目的 mediaId */
+  currentMediaId: string;
+  /** 当前曲目在渲染层队列中的下标 */
+  currentIndex: number;
+  /** 当前播放模式标识 */
+  playMode: string;
+  /** 存根列表是否覆盖完整一轮队列且允许循环绕回 */
+  loopWindow: boolean;
+  /** 单调递增快照代次 */
+  generation: number;
+  /** 渲染层完整队列长度，供原生后台追加曲目分配队列下标 */
+  queueLength?: number;
+}
+
+/** 渲染层同步到原生的心动模式后台续推配置 */
+export interface NativeHeartModeConfigOptions {
+  /** 当前是否处于心动模式 */
+  heartMode: boolean;
+  /** 是否开启自动追加「更多推荐」 */
+  wantMore: boolean;
+  /** 喜欢歌单 ID，缺失时原生跳过智能播放列表回退 */
+  playlistId: string;
+  /** 智能播放列表类型 */
+  type: "fromPlayAll" | "fromPlayOne";
+  /** 智能播放列表推荐批次数 */
+  count: number;
+  /** 智能播放列表起始曲目 ID */
+  startMusicId: string;
+  /** 本轮已手动移除的曲目 ID */
+  excludedTrackIds: string[];
+  /** 完整队列的网易云曲目 ID，按队列顺序去重且最多 200 首，与播放窗口存根分开同步 */
+  queueTrackIds: string[];
+}
+
+/** 原生后台追加且待渲染层落地的单条曲目增量 */
+export interface NativeAppendedTrackDelta {
+  /** 单调递增的确认版本 */
+  revision: number;
+  /** 与原生 ExoPlayer 媒体项一致的播放身份 */
+  mediaId: string;
+  /** 规范曲目身份键（trackIdentity） */
+  itemKey: string;
+  /** 网易云曲目业务 ID */
+  trackId: string;
+  /** 追加后的队列下标 */
+  queueIndex: number;
+  /** 是否为「更多推荐」续推曲目 */
+  moreRcmd?: boolean;
+  /** 推荐算法标记 */
+  algorithm?: string;
+  /** 是否为 AI 推荐曲目 */
+  recommended?: boolean;
+  /** 可直接落入 Pinia 队列的轻量 Track 字段 */
+  track: Record<string, unknown>;
+}
+
+/** 原生待同步追加曲目快照 */
+export interface NativeAppendedTracksResponse {
+  /** 最新单调版本 */
+  revision: number;
+  /** 当前待确认数量 */
+  pendingCount?: number;
+  /** 按 revision 升序排列的未确认增量 */
+  tracks: NativeAppendedTrackDelta[];
+}
+
+/** 原生确认追加曲目增量的结果 */
+export interface NativeAckQueueDeltaResult {
+  /** 本次移除的增量数量 */
+  acked: number;
+  /** 当前最新单调版本 */
+  revision: number;
+  /** 剩余待确认数量 */
+  pendingCount: number;
+}
+
+/** 渲染层同步到原生的后台取址配置快照 */
+export interface NativeResolveConfigOptions {
+  /** 运行时总开关，false 时禁用原生后台 JIT 解析 */
+  enabled: boolean;
+  /** 兼容别名，与 enabled 含义一致 */
+  nativeBackgroundResolverEnabled?: boolean;
+  /** 网易云设备标识 */
+  deviceId: string;
+  /** 网易云匿名用户标识 */
+  nuid: string;
+  /** 网易云音质档位 */
+  level: string;
+  /** 期望编码格式 */
+  encodeType: string;
+  /** 客户端伪装系统版本 */
+  osver: string;
+  /** 客户端伪装应用版本 */
+  appver: string;
+  /** 客户端伪装渠道 */
+  channel: string;
 }
 
 /** 原生播放器插件，底层为 Media3 ExoPlayer + MediaSessionService */
@@ -277,6 +461,23 @@ export interface SplayerPlayerPlugin {
   setFadeDuration: (options: { duration: number }) => Promise<void>;
   /** 同步音频共存模式，服务存活时立即切换 */
   setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
+  /** 确认渲染层已接管播放错误，取消原生兜底跳下一首倒计时 */
+  acknowledgeError: (options?: { token?: string }) => Promise<void>;
+  /** 下发不含在线直链的元数据队列快照，供后台原生 JIT 按需补窗 */
+  setNativeQueueSnapshot: (options: NativeQueueSnapshotOptions) => Promise<void>;
+  /** 下发原生后台取址所需的设备、音质与总开关配置 */
+  setNativeResolveConfig: (options: NativeResolveConfigOptions) => Promise<void>;
+  /** 下发心动模式后台续推配置与已移除曲目 */
+  setNativeHeartModeConfig: (options: NativeHeartModeConfigOptions) => Promise<void>;
+  /** 读取原生后台追加且尚未确认的曲目增量 */
+  nativeAppendedTracks: () => Promise<NativeAppendedTracksResponse>;
+  /** 确认已落入渲染层队列的原生追加增量 */
+  ackNativeQueueDelta: (options: {
+    revision: number;
+    mediaIds?: string[];
+  }) => Promise<NativeAckQueueDeltaResult>;
+  /** 同步内存内置插件脚本与偏好变化通知，驱动原生后台 QuickJS 沙箱刷新缓存 */
+  setNativePluginScripts: (options: { plugins: NativePluginScriptPayload[] }) => Promise<void>;
 }
 
 /** 原生播放器代理 */

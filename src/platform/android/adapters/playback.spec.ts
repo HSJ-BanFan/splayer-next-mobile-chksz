@@ -71,6 +71,15 @@ const playerPlugin = {
   drainFavoriteChanges: vi.fn(async () => ({ changes: [] })),
   ackFavoriteChanges: vi.fn(async () => undefined),
   rejectFavoriteChanges: vi.fn(async () => ({})),
+  acknowledgeError: vi.fn(async () => undefined),
+  nativeAppendedTracks: vi.fn<
+    () => Promise<{
+      revision: number;
+      pendingCount?: number;
+      tracks: Record<string, unknown>[];
+    }>
+  >(async () => ({ revision: 0, tracks: [] })),
+  ackNativeQueueDelta: vi.fn(async () => ({ acked: 0, revision: 0, pendingCount: 0 })),
   setEqualizer: vi.fn(async (settings: { enabled: boolean; bands: number[]; preamp: number }) => {
     nativeAudioStatus.equalizerRequested = settings.enabled;
     nativeAudioStatus.equalizerActive = settings.enabled && settings.bands.length > 0;
@@ -301,6 +310,20 @@ describe("Android 播放适配器的流媒体接线", () => {
 
     expect(resolveStreamingPlaybackSource).not.toHaveBeenCalled();
     expect(reportStreamingPlayback).not.toHaveBeenCalled();
+    expect(playerPlugin.load).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "file:///storage/emulated/0/Music/a.flac" }),
+    );
+  });
+
+  it("加载歌曲缓存 _capacitor_file_ 地址时直接传入原生 file:// URI", async () => {
+    const api = await createApi();
+    await api.load("https://localhost/_capacitor_file_/data/user/0/cache/songs/song-1 #2.mp3");
+
+    expect(playerPlugin.load).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "file:///data/user/0/cache/songs/song-1%20%232.mp3",
+      }),
+    );
   });
 
   it("在线曲目推送锁屏信息时不把空封面路径写成有效文件路径", async () => {
@@ -389,6 +412,20 @@ describe("原生播放失败归类", () => {
         position: 61_000,
       }),
     ]);
+  });
+
+  it("收到原生 error 事件时立即确认接管，取消原生兜底跳下一首倒计时", async () => {
+    const api = await createApi();
+    await api.load("https://m/song.mp3");
+
+    nativeHandlers.get("error")?.({
+      message: "[HttpStatus:410] ERROR_CODE_IO_BAD_HTTP_STATUS: Gone",
+      httpStatus: 410,
+      position: 54_321,
+      token: "1",
+    });
+
+    expect(playerPlugin.acknowledgeError).toHaveBeenCalledWith({ token: "1" });
   });
 
   it("后台冻结漏收 error 事件时，回前台对账从快照 lastError 补发一次 sourceError", async () => {
@@ -1303,6 +1340,265 @@ describe("页面重建后接管原生会话", () => {
     expect(states.at(-1)).toBe("paused");
     expect(positions.at(-1)).toEqual({ position: 31_000, duration: 200_000 });
   });
+
+  it("后台原生 JIT 连续推进 25 首后解锁回前台，resyncFromNative 准确对齐且不重新 load", async () => {
+    const tracks: Track[] = Array.from({ length: 40 }, (_, index) => ({
+      id: `netease-${10_000 + index}`,
+      title: `后台长连播曲目 ${index}`,
+      source: "netease",
+      artists: [{ name: `歌手 ${index}` }],
+      album: { name: `专辑 ${index}` },
+      duration: 210_000 + index * 1_000,
+    }));
+    const api = await createAdoptApi(tracks);
+    const { useStatusStore } = await import("@/stores/status");
+    const { getPlaybackOccurrenceSnapshot } = await import("./playbackOccurrence");
+    const { trackIdentity } = await import("@/utils/track/identity");
+    useStatusStore().playIndex = 0;
+
+    await api.load("https://m801.music.126.net/10000.flac", {
+      autoPlay: true,
+      meta: tracks[0],
+    });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+
+    const { keys } = getPlaybackOccurrenceSnapshot();
+    const targetIndex = 25;
+    const targetTrack = tracks[targetIndex];
+    const targetMediaId = keys[targetIndex];
+    expect(targetMediaId).toBeTruthy();
+
+    // 模拟 WebView 冻结期间原生 JIT 自行推进了 25 首，渲染层没有收到任何中间事件
+    const advances: Array<{ mediaId: string; queueIndex?: number; trackId?: string }> = [];
+    const positions: Array<{ position: number; duration: number }> = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced") advances.push(event.data);
+      if (event.type === "position") positions.push(event.data);
+    });
+
+    // 前面用例重置模块后仍会遗留 visibilitychange 监听，使用持久快照避免一次性返回值被旧实例抢先消费
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "playing",
+      position: 63_500,
+      duration: targetTrack.duration,
+      volume: 1,
+      token: targetMediaId,
+      currentMediaId: targetMediaId,
+      queueIndex: targetIndex,
+      currentTrackId: targetTrack.id,
+      itemKey: trackIdentity(targetTrack),
+    });
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(advances).toHaveLength(1));
+
+    expect(advances[0]).toEqual({
+      mediaId: targetMediaId,
+      repeat: false,
+      queueIndex: targetIndex,
+      trackId: targetTrack.id,
+    });
+    expect(positions.at(-1)).toEqual({
+      position: 63_500,
+      duration: targetTrack.duration,
+    });
+    // 回前台对齐绝不能触发二次 load 或回滚到第 0 首
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("回前台先落地未确认原生追加曲目并直接对齐到该曲，不重新 load", async () => {
+    const baseTracks: Track[] = [
+      {
+        id: "1000",
+        source: "netease",
+        title: "当前曲",
+        artists: [{ id: "1", name: "歌手" }],
+        album: { id: "2", name: "专辑" },
+        duration: 200_000,
+      },
+      {
+        id: "1001",
+        source: "netease",
+        title: "下一首",
+        artists: [{ id: "1", name: "歌手" }],
+        album: { id: "2", name: "专辑" },
+        duration: 200_000,
+      },
+    ];
+    const api = await createAdoptApi(baseTracks);
+    const { queue, queueEntries, setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { resolvePlaybackQueueIndex } = await import("./playbackOccurrence");
+    const heartContext = {
+      provider: "netease",
+      originType: "playlist",
+      originId: "pl-1",
+      heartMode: true,
+    } as const;
+    setQueue(baseTracks, heartContext);
+    const status = useStatusStore();
+    status.playIndex = 0;
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+
+    await api.load("https://m801.music.126.net/1000.flac", {
+      autoPlay: true,
+      meta: baseTracks[0],
+    });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+
+    playerPlugin.nativeAppendedTracks.mockResolvedValue({
+      revision: 3,
+      pendingCount: 1,
+      tracks: [
+        {
+          revision: 3,
+          mediaId: "occ:nh-resync:2",
+          itemKey: "netease||0|||2001",
+          trackId: "2001",
+          queueIndex: 2,
+          moreRcmd: true,
+          algorithm: "Alg_2001",
+          track: {
+            id: "2001",
+            source: "netease",
+            title: "后台追加曲",
+            artists: [{ id: "1", name: "歌手" }],
+            album: { id: "2", name: "专辑", cover: "https://cover.test/new.jpg" },
+            duration: 210_000,
+            moreRcmd: true,
+            algorithm: "Alg_2001",
+          },
+        },
+      ],
+    });
+    playerPlugin.ackNativeQueueDelta.mockResolvedValue({ acked: 1, revision: 3, pendingCount: 0 });
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "playing",
+      position: 15_000,
+      duration: 210_000,
+      volume: 1,
+      token: "occ:nh-resync:2",
+      currentMediaId: "occ:nh-resync:2",
+      queueIndex: 2,
+      currentTrackId: "2001",
+      itemKey: "netease||0|||2001",
+    });
+
+    const advances: Array<{ mediaId: string; queueIndex?: number; trackId?: string }> = [];
+    const positions: Array<{ position: number; duration: number }> = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced") advances.push(event.data);
+      if (event.type === "position") positions.push(event.data);
+    });
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await vi.waitFor(() => expect(advances).toHaveLength(1));
+    expect(advances[0]).toEqual({
+      mediaId: "occ:nh-resync:2",
+      repeat: false,
+      queueIndex: 2,
+      trackId: "2001",
+    });
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "1001", "2001"]);
+    expect(queueEntries.value[2].context).toEqual(heartContext);
+    expect(queue.value[2]).toMatchObject({
+      title: "后台追加曲",
+      moreRcmd: true,
+      algorithm: "Alg_2001",
+    });
+    expect(
+      resolvePlaybackQueueIndex(queue.value, {
+        mediaId: "occ:nh-resync:2",
+        queueIndex: 2,
+        trackId: "2001",
+      }),
+    ).toBe(2);
+    expect(positions.at(-1)).toEqual({ position: 15_000, duration: 210_000 });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+    expect(playerPlugin.ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 3 });
+  });
+  it("六条后台增量含三条重复曲目，前台只追加三首并按新曲 mediaId 对齐下标", async () => {
+    const baseTracks: Track[] = Array.from({ length: 151 }, (_, index) => ({
+      id: String(1000 + index),
+      source: "netease",
+      title: `原队列曲目 ${index}`,
+      artists: [{ name: "歌手" }],
+      duration: 200_000,
+    }));
+    const api = await createAdoptApi(baseTracks);
+    const { queue, setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { resolvePlaybackQueueIndex } = await import("./playbackOccurrence");
+    setQueue(baseTracks, {
+      provider: "netease",
+      originType: "playlist",
+      originId: "pl-1",
+      heartMode: true,
+    });
+    const status = useStatusStore();
+    status.playIndex = 148;
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    await api.load("https://m801.music.126.net/1148.flac", {
+      autoPlay: true,
+      meta: baseTracks[148],
+    });
+    const deltaIds = ["2001", "1000", "1075", "2002", "2003", "1140"];
+    playerPlugin.nativeAppendedTracks.mockResolvedValue({
+      revision: 6,
+      tracks: deltaIds.map((id, index) => ({
+        revision: index + 1,
+        mediaId: `occ:nh-six:${151 + index}`,
+        itemKey: `netease||0|||${id}`,
+        trackId: id,
+        queueIndex: 151 + index,
+        track: { id, source: "netease", title: `后台曲目 ${id}`, artists: [], duration: 210_000 },
+      })),
+    });
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "paused",
+      position: 97_485,
+      duration: 210_000,
+      volume: 1,
+      token: "occ:nh-six:154",
+      currentMediaId: "occ:nh-six:154",
+      queueIndex: 154,
+      currentTrackId: "2002",
+      itemKey: "netease||0|||2002",
+    });
+    const advances: Array<{ mediaId: string; queueIndex?: number; trackId?: string }> = [];
+    const positions: Array<{ position: number; duration: number }> = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced") advances.push(event.data);
+      if (event.type === "position") positions.push(event.data);
+    });
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(advances).toHaveLength(1));
+
+    expect(queue.value).toHaveLength(baseTracks.length + 3);
+    expect(queue.value.slice(151).map((item) => item.id)).toEqual(["2001", "2002", "2003"]);
+    expect(advances[0]).toEqual({
+      mediaId: "occ:nh-six:154",
+      repeat: false,
+      queueIndex: 152,
+      trackId: "2002",
+    });
+    expect(
+      resolvePlaybackQueueIndex(queue.value, {
+        mediaId: "occ:nh-six:154",
+        queueIndex: 154,
+        trackId: "2002",
+      }),
+    ).toBe(152);
+    expect(positions.at(-1)).toEqual({ position: 97_485, duration: 210_000 });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+    expect(playerPlugin.ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 6 });
+  });
 });
 
 describe("Android 播放适配器的真实音频参数", () => {
@@ -1474,6 +1770,10 @@ describe("Android 播放适配器的真实音频参数", () => {
       offsetMs: 120,
       asTitle: true,
       showTranslation: true,
+      version: 1700000000000001,
+      preferenceVersion: 1700000000000000,
+      source: "renderer" as const,
+      preferenceOnly: false,
     };
 
     await api.setNotificationLyricTimeline?.(payload);

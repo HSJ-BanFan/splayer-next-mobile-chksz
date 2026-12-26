@@ -46,18 +46,21 @@ import { onPlayerEvent, playerPlugin } from "../plugins/player";
 import type { MotionCoverApi } from "../types";
 import { findSidecarLyricFiles } from "../lyrics/local";
 import { libraryPlugin } from "../plugins/library";
+import { isLocalMediaUrl, toNativeMediaUrl } from "./localMediaUri";
 import { installNativeNextItemWatchers } from "./nativeNextItem";
+import { applyNativeAppendedTracks } from "./nativeQueueDelta";
 import { trackIdentity } from "@/utils/track/identity";
 import {
   adoptPlaybackOccurrence,
   beginPlaybackOccurrence,
   getPlaybackOccurrenceAnchor,
+  parsePlaybackOccurrenceIndex,
   resetPlaybackOccurrence,
   resolvePlaybackQueueIndex,
   setPlaybackOccurrenceAnchor,
   syncPlaybackOccurrenceQueue,
 } from "./playbackOccurrence";
-import type { PlaybackQueueLocation } from "./playbackOccurrence";
+import type { PlaybackOccurrenceBinding, PlaybackQueueLocation } from "./playbackOccurrence";
 import { reportStreamingPlayback, resolveStreamingPlaybackSource } from "./streaming";
 import { stubApi } from "./stub";
 
@@ -305,11 +308,12 @@ const classifyNativeError = (message: string, httpStatus?: number): string => {
 const isLocalSource = (source: string): boolean => !/^(https?|streaming|data|blob):/i.test(source);
 
 /**
- * 把本地路径转成 WebView 与原生都能消费的地址
+ * 把本地路径或 Capacitor 代理地址转成原生播放器可直接打开的地址
  * @param source - 渲染层传入的路径或地址
  * @returns 可直接喂给原生播放器的地址
  */
 const toPlayableUrl = (source: string): string => {
+  if (isLocalMediaUrl(source)) return toNativeMediaUrl(source);
   if (/^(https?|content|file|blob|data):/i.test(source)) return source;
   if (source.startsWith("streaming://")) return source;
   return toWebUrl(source);
@@ -498,6 +502,8 @@ const emitNativeError = (payload: {
   const errorKey = `${token}:${payload.message ?? ""}:${payload.httpStatus ?? ""}:${position}`;
   if (errorKey === lastReportedErrorKey) return;
   lastReportedErrorKey = errorKey;
+  // 渲染层已醒着处理错误，立即取消原生兜底跳下一首的倒计时，给异步刷新地址留足时间
+  void playerPlugin.acknowledgeError?.({ token }).catch(() => {});
   endStreaming();
   const failure: PlaybackFailure = {
     error: classifyNativeError(payload.message ?? "", payload.httpStatus),
@@ -562,6 +568,34 @@ const resolveAdoptedQueueIndex = (native: NativePlayerStatus): number => {
   return hits.length === 1 ? hits[0] : -1;
 };
 
+/**
+ * WebView 重建后定位原生当前曲目下标，原生后台追加曲目优先按 delta 绑定定位
+ * @param native - 原生播放状态快照
+ * @param bindings - 本次刚落地的原生追加曲目绑定
+ * @returns 队列下标，无法确认时为 -1
+ */
+const resolveAdoptedQueueIndexWithBindings = (
+  native: NativePlayerStatus,
+  bindings: readonly PlaybackOccurrenceBinding[],
+): number => {
+  const bound = bindings.find((binding) => binding.mediaId === native.currentMediaId);
+  if (bound) return bound.index;
+  const resolved = resolveAdoptedQueueIndex(native);
+  if (resolved >= 0) return resolved;
+  // 增量落地时会预先建立身份表，旧原生媒体项不在新表里，仍按原生下标线索与唯一曲目 id 回退
+  const hint = native.queueIndex;
+  if (typeof hint === "number" && isQueueLocationValid(hint, native.currentTrackId)) return hint;
+  const parsed = parsePlaybackOccurrenceIndex(native.currentMediaId);
+  if (parsed >= 0 && isQueueLocationValid(parsed, native.currentTrackId)) return parsed;
+  const statusIndex = useStatusStore().playIndex;
+  if (isQueueLocationValid(statusIndex, native.currentTrackId)) return statusIndex;
+  if (!native.currentTrackId) return -1;
+  const hits = queue.value
+    .map((item, index) => (item.id === native.currentTrackId ? index : -1))
+    .filter((index) => index >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+};
+
 /** 按当前缓存下标把播放身份同步到最新队列结构 */
 const syncOccurrenceQueue = (): void => {
   syncPlaybackOccurrenceQueue(
@@ -598,6 +632,8 @@ const resyncFromNative = async (): Promise<void> => {
     console.warn("[android:player] 回到前台读取原生状态失败", error);
     return;
   }
+  // 先把原生后台追加且未确认的曲目落入 Pinia 队列，原生当前项若已推进到这些曲目才能映射回准确下标
+  await applyNativeAppendedTracks();
   if (
     !native ||
     isPlaybackLoading() ||
@@ -605,6 +641,7 @@ const resyncFromNative = async (): Promise<void> => {
     activeToken !== tokenBefore ||
     currentMeta?.id !== metaIdBefore
   ) {
+    if (advanceSignal) pendingAdvanceSignal = advanceSignal;
     return;
   }
   syncOccurrenceQueue();
@@ -1053,6 +1090,10 @@ const bindNativeEvents = (): void => {
     }
     requestNativeSync();
   });
+
+  onPlayerEvent<{ revision?: number; count?: number }>("nativeQueueDelta", () => {
+    void applyNativeAppendedTracks();
+  });
 };
 
 /**
@@ -1349,6 +1390,12 @@ export const createPlayerApi = (): PlayerApi => {
         offsetMs: payload.offsetMs,
         asTitle: payload.asTitle,
         showTranslation: payload.showTranslation,
+        ...(payload.version !== undefined ? { version: payload.version } : {}),
+        ...(payload.preferenceVersion !== undefined
+          ? { preferenceVersion: payload.preferenceVersion }
+          : {}),
+        ...(payload.source !== undefined ? { source: payload.source } : {}),
+        ...(payload.preferenceOnly !== undefined ? { preferenceOnly: payload.preferenceOnly } : {}),
       });
     },
 
@@ -1463,10 +1510,11 @@ export const createPlayerApi = (): PlayerApi => {
       }
       // 媒体项就是原生会话本身，它没了才说明没有可接管的东西
       if (!native?.currentMediaId) return null;
+      const applied = await applyNativeAppendedTracks();
       lastReportedErrorKey = "";
       const identities = queue.value.map((item) => trackIdentity(item));
-      const adoptedIndex = resolveAdoptedQueueIndex(native);
-      adoptPlaybackOccurrence(native.currentMediaId, adoptedIndex, identities);
+      const adoptedIndex = resolveAdoptedQueueIndexWithBindings(native, applied.bindings);
+      adoptPlaybackOccurrence(native.currentMediaId, adoptedIndex, identities, applied.bindings);
       // 界面重建期间原生可能已推进到别的 occurrence；即使曲目 id 相同，
       // 也要凭队列下标把渲染层对齐到真正在播的那一项
       const aligned = activeToken === native.currentMediaId && currentMeta !== null;

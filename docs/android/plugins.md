@@ -291,6 +291,18 @@ adb shell settings put system user_rotation 1
 
 `resolveUrl` 与 `search` 失败时抛出带 `code` 的错误（其返回类型没有 `ok` 字段，与桌面端一致，调用方已 `try/catch`）；`invokeMenu`、`matchLyric`、`matchCover`、`market` 失败时返回 `{ ok: false, error }`。
 
+## 原生后台 QuickJS 沙箱（PR-2B）
+
+当 WebView 在后台冻结或熄屏时，原生播放服务（`SplayerPlaybackService`）通过 `com.splayer.next.plugins.quickjs.NativePluginSandbox` 在专属 `QuickJsRuntimeThread` 上执行启用插件，为 `NativeWindowReplenisher` 的后台 JIT 补窗提供 VIP、灰色、多平台与插件源曲目兜底解析：
+
+- **双协议兼容**：同时支持 `splayer.*` 原生插件协议（`register` / `on` / `request` / `storage` / `getSetting` / `utils`）与 LX 脚本兼容层（`lx.EVENT_NAMES` / `on` / `send` / `request` / `utils`），并屏蔽 `fetch`、`XMLHttpRequest`、`WebSocket`、`Worker` 等危险全局入口。
+- **匿名网络与 SSRF 防护**：强制派生自 `SplayerHttpClients.anonymousClient`（`CookieJar.NO_COOKIES`），剥离响应头 `Set-Cookie` / `Set-Cookie2`；禁用自动重定向并逐跳复核目标与 HTTPS 降级；挂载 `PluginSafeDns` 在建连前核验解析出的全部 IP 防止 DNS 重绑定。URL 判定规则与 `src/platform/android/online/urlPolicy.ts` 共享 `src/platform/android/online/urlPolicyVectors.json` golden vectors。
+- **硬上限与生命周期**：响应体上限 `8MB`、Range 探测与单次请求头/正文小上限 `4KB`、网络连接/默认读取超时 `15s`（最大 `60s`）、脚本中断 `12s`、QuickJS 内存上限 `32MB` / 栈上限 `1MB`；支持 epoch / generation 取消与服务销毁时的完整释放。
+- **有界缓存**：`NativePluginResultCache` 仅保存轻量可播 URL 与过期时间（LRU 128 条、正缓存 5 分钟并受远端 `expire - 30s` 约束、负缓存 1 分钟），不保留 `TrackDetail` 或大段响应。
+- **脚本来源**：按 `plugins/registry.json`、`plugins/scripts/*.js` 与 `splayer_store` 偏好懒加载，并暴露 `SplayerPlayerPlugin.setNativePluginScripts` 供后续同步内存内置脚本（如随 Vite `?raw` 打包的 `chksz.splayer-source.js`）。
+
+详情与真机验证命令见 [quickjs-spike.md](./quickjs-spike.md)。
+
 ## 验收
 
 ```bash

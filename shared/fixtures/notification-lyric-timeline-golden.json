@@ -1,0 +1,205 @@
+{
+  "cases": [
+    {
+      "name": "lrc_basic_multi_timestamp",
+      "format": "lrc",
+      "trackDurationMs": 15000,
+      "content": "[ti:Demo]\n[ar:Tester]\n[00:01.00]First line\n[00:03.5]Second line\n[00:05.250]Third line\n[00:07.00][00:09.00]Shared chorus",
+      "expected": [
+        {
+          "startTime": 1000,
+          "endTime": 3500,
+          "text": "First line",
+          "translatedText": "First line",
+          "isBackground": false
+        },
+        {
+          "startTime": 3500,
+          "endTime": 5250,
+          "text": "Second line",
+          "translatedText": "Second line",
+          "isBackground": false
+        },
+        {
+          "startTime": 5250,
+          "endTime": 7000,
+          "text": "Third line",
+          "translatedText": "Third line",
+          "isBackground": false
+        },
+        {
+          "startTime": 7000,
+          "endTime": 9000,
+          "text": "Shared chorus",
+          "translatedText": "Shared chorus",
+          "isBackground": false
+        },
+        {
+          "startTime": 9000,
+          "endTime": 15000,
+          "text": "Shared chorus",
+          "translatedText": "Shared chorus",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "lrc_translation_missing_and_truncation",
+      "format": "lrc",
+      "trackDurationMs": 12000,
+      "content": "[00:00.50]Short original\n[00:02.00]This is a very long original lyric line that exceeds forty characters total\n[00:05.00]No translation here",
+      "translation": "[00:00.50]短译文\n[00:02.00]这是一段超过四十个字符的通知栏译文文本用于验证截断逻辑是否正确处理超长内容并且继续延长到五十个字符以上",
+      "expected": [
+        {
+          "startTime": 500,
+          "endTime": 2000,
+          "text": "Short original",
+          "translatedText": "短译文",
+          "isBackground": false
+        },
+        {
+          "startTime": 2000,
+          "endTime": 5000,
+          "text": "This is a very long original lyric line ",
+          "translatedText": "这是一段超过四十个字符的通知栏译文文本用于验证截断逻辑是否正确处理超长内容并且继",
+          "isBackground": false
+        },
+        {
+          "startTime": 5000,
+          "endTime": 12000,
+          "text": "No translation here",
+          "translatedText": "No translation here",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "lrc_background_trailing",
+      "format": "lrc",
+      "trackDurationMs": 12000,
+      "content": "[00:00.00]Main line\n[00:02.00]Second line (echo part)\n[00:05.00]Last line",
+      "translation": "[00:00.00]主歌词\n[00:02.00]第二句\n[00:05.00]最后一句",
+      "expected": [
+        {
+          "startTime": 0,
+          "endTime": 2000,
+          "text": "Main line",
+          "translatedText": "主歌词",
+          "isBackground": false
+        },
+        {
+          "startTime": 2000,
+          "endTime": 5000,
+          "text": "Second line",
+          "translatedText": "第二句",
+          "isBackground": false
+        },
+        {
+          "startTime": 2000,
+          "endTime": 5000,
+          "text": "echo part",
+          "translatedText": "echo part",
+          "isBackground": true
+        },
+        {
+          "startTime": 5000,
+          "endTime": 12000,
+          "text": "Last line",
+          "translatedText": "最后一句",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "lrc_background_wrapped",
+      "format": "lrc",
+      "trackDurationMs": 12000,
+      "content": "[00:00.00]Main line\n[00:02.00]（Background vocal）\n[00:05.00]Last line",
+      "translation": "[00:00.00]主歌词\n[00:05.00]最后一句",
+      "expected": [
+        {
+          "startTime": 0,
+          "endTime": 5000,
+          "text": "Main line",
+          "translatedText": "主歌词",
+          "isBackground": false
+        },
+        {
+          "startTime": 0,
+          "endTime": 5000,
+          "text": "Background vocal",
+          "translatedText": "Background vocal",
+          "isBackground": true
+        },
+        {
+          "startTime": 5000,
+          "endTime": 12000,
+          "text": "Last line",
+          "translatedText": "最后一句",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "yrc_word_timing_with_translation",
+      "format": "yrc",
+      "trackDurationMs": 12000,
+      "content": "[1000,3000](1000,500,0)Hello (1500,500,0)world(2000,2000,0)!\n[5000,2500](5000,400,0)Second(5400,600,0) line(6000,1500,0) here",
+      "translation": "[00:01.00]你好世界\n[00:05.00]第二行",
+      "expected": [
+        {
+          "startTime": 1000,
+          "endTime": 4000,
+          "text": "Hello world!",
+          "translatedText": "你好世界",
+          "isBackground": false
+        },
+        {
+          "startTime": 5000,
+          "endTime": 7500,
+          "text": "Second line here",
+          "translatedText": "第二行",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "yrc_missing_translation",
+      "format": "yrc",
+      "trackDurationMs": 10000,
+      "content": "[2000,1500](2000,300,0)No(2300,400,0) trans(2700,800,0)lation",
+      "expected": [
+        {
+          "startTime": 2000,
+          "endTime": 3500,
+          "text": "No translation",
+          "translatedText": "No translation",
+          "isBackground": false
+        }
+      ]
+    },
+    {
+      "name": "lrc_whitespace_and_placeholder_translation",
+      "format": "lrc",
+      "trackDurationMs": 9000,
+      "content": "[00:01.00]Keep   inner spaces\n[00:03.00]Original only",
+      "translation": "[00:01.00]//\n[00:03.00]仅译文",
+      "expected": [
+        {
+          "startTime": 1000,
+          "endTime": 3000,
+          "text": "Keep inner spaces",
+          "translatedText": "Keep inner spaces",
+          "isBackground": false
+        },
+        {
+          "startTime": 3000,
+          "endTime": 9000,
+          "text": "Original only",
+          "translatedText": "仅译文",
+          "isBackground": false
+        }
+      ]
+    }
+  ]
+}

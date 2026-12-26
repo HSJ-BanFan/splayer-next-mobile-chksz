@@ -37,6 +37,9 @@ class SplayerLyricOverlayPlugin : Plugin() {
     /** 原生切歌监听，插件销毁时注销 */
     private var removePlaybackObserver: (() -> Unit)? = null
 
+    /** 原生预取歌词时间轴更新监听，插件销毁时注销 */
+    private var removeNativeLyricObserver: (() -> Unit)? = null
+
     /** 上一次上报的悬浮窗权限状态，用于回到前台时判断是否变化 */
     private var permissionGranted = false
 
@@ -241,7 +244,7 @@ class SplayerLyricOverlayPlugin : Plugin() {
         val itemKey = SplayerPlayerBridge.playbackItemSnapshot()?.itemKey.orEmpty()
         if (itemKey.isEmpty()) return
         val view = overlay ?: return
-        val timeline = timelines.get(itemKey)
+        val timeline = timelines.get(itemKey) ?: nativeFallbackTimeline(itemKey)
         if (timeline == null) {
             view.updateLines(
                 next = emptyList(),
@@ -253,10 +256,28 @@ class SplayerLyricOverlayPlugin : Plugin() {
         view.updateLines(timeline.lines, timeline.title, timeline.artist)
     }
 
+    /**
+     * 把播放器服务里的原生预取时间轴转换为浮窗缓存格式
+     *
+     * 仅在渲染层尚未下发该播放项的浮窗歌词时兜底，背景行不参与浮窗滚动，
+     * 偏移按渲染层口径直接折算进时间
+     * @param itemKey - 播放项归属键
+     * @returns 浮窗时间轴，服务侧没有可用歌词时为 null
+     */
+    private fun nativeFallbackTimeline(itemKey: String): CachedOverlayTimeline? {
+        val timeline = SplayerPlayerBridge.nativeNotificationLyricTimeline(itemKey) ?: return null
+        val (title, artist) = SplayerPlayerBridge.currentTrackDisplayForOverlay()
+        return buildNativeOverlayTimeline(timeline, title, artist)
+    }
+
     override fun load() {
         super.load()
         removePlaybackObserver?.invoke()
         removePlaybackObserver = SplayerPlayerBridge.addPlaybackItemObserver {
+            bridge.executeOnMainThread { applyCurrentTimeline() }
+        }
+        removeNativeLyricObserver?.invoke()
+        removeNativeLyricObserver = SplayerPlayerBridge.addNativeLyricObserver {
             bridge.executeOnMainThread { applyCurrentTimeline() }
         }
     }
@@ -356,6 +377,8 @@ class SplayerLyricOverlayPlugin : Plugin() {
     override fun handleOnDestroy() {
         removePlaybackObserver?.invoke()
         removePlaybackObserver = null
+        removeNativeLyricObserver?.invoke()
+        removeNativeLyricObserver = null
         timelines.clear()
         overlay?.release()
         super.handleOnDestroy()
@@ -380,4 +403,35 @@ class SplayerLyricOverlayPlugin : Plugin() {
             view.playbackSource = { SplayerPlayerBridge.service?.playbackSample() }
             overlay = view
         }
+}
+
+/**
+ * 把通知栏时间轴转换为浮窗兜底时间轴
+ *
+ * 背景行不参与浮窗滚动，偏移按渲染层口径直接折算进时间，缺失翻译时保留空串
+ * @param timeline - 播放器服务保存的通知栏时间轴
+ * @param title - 当前曲目名称
+ * @param artist - 当前曲目歌手
+ * @returns 浮窗时间轴，没有可展示行时为 null
+ */
+internal fun buildNativeOverlayTimeline(
+    timeline: NotificationLyricTimeline,
+    title: String,
+    artist: String,
+): CachedOverlayTimeline? {
+    val offsetMs = timeline.offsetMs
+    val lines = timeline.marks.asSequence()
+        .filter { !it.isBackground }
+        .map { mark ->
+            OverlayLine(
+                startTime = mark.startTime - offsetMs,
+                endTime = mark.endTime - offsetMs,
+                text = mark.text,
+                translation = if (mark.translatedText != mark.text) mark.translatedText else "",
+            )
+        }
+        .filter { it.text.isNotEmpty() }
+        .toList()
+    if (lines.isEmpty()) return null
+    return CachedOverlayTimeline(lines = lines, title = title, artist = artist)
 }
