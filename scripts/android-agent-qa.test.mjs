@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   buildIssueReport,
@@ -12,6 +17,118 @@ import {
   summarizeLogcat,
   validateTestPackage,
 } from "./android-agent-qa.mjs";
+
+/**
+ * 在离线命令桩下运行真实 restore 入口
+ * @param t - 测试上下文，用于清理临时目录
+ * @param statuses - 各恢复命令的退出码
+ * @param json - 是否输出 JSON
+ * @returns CLI 进程结果
+ */
+const runRestoreCli = (t, statuses, json) => {
+  const root = mkdtempSync(join(tmpdir(), "splayer-restore-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const baseline = join(root, "baseline");
+  mkdirSync(baseline);
+  writeFileSync(
+    join(baseline, "meta.json"),
+    JSON.stringify({
+      serial: "qa-offline-mock",
+      testPackage: "com.splayer.next.agenttest",
+      device: {
+        stayOnWhilePluggedIn: "0",
+        airplaneMode: false,
+        wifiEnabled: true,
+        mobileDataEnabled: false,
+      },
+    }),
+  );
+  const mockPath = join(root, "mock-adb.mjs");
+  writeFileSync(
+    mockPath,
+    String.raw`import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { fileURLToPath } from "node:url";
+
+process.env.ADB = fileURLToPath(import.meta.url);
+const statuses = ${JSON.stringify(statuses)};
+let index = 0;
+childProcess.spawnSync = (command, args) => {
+  if (command !== process.env.ADB) throw new Error("Unexpected executable in offline probe");
+  if (args.join(" ") === "devices -l") {
+    return { status: 0, stdout: "List of devices attached\nqa-offline-mock device model:offline_fixture\n", stderr: "" };
+  }
+  if (args[0] !== "-s" || args[1] !== "qa-offline-mock" || args[2] !== "shell") {
+    throw new Error("Unexpected command in offline probe");
+  }
+  if (index >= statuses.length) throw new Error("Unexpected extra restore command");
+  const status = statuses[index++];
+  return { status, stdout: "", stderr: status ? "offline fixture: command rejected\n" : "" };
+};
+syncBuiltinESMExports();
+`,
+  );
+  return spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(mockPath).href,
+      fileURLToPath(new URL("./android-agent-qa.mjs", import.meta.url)),
+      "restore",
+      "--serial",
+      "qa-offline-mock",
+      "--snapshot",
+      baseline,
+      ...(json ? ["--json"] : []),
+    ],
+    { encoding: "utf8", timeout: 10_000, windowsHide: true },
+  );
+};
+
+for (const { name, statuses, ok } of [
+  { name: "全部成功", statuses: [0, 0, 0, 0, 0, 0], ok: true },
+  { name: "部分失败", statuses: [0, 0, 1, 0, 0, 0], ok: false },
+  { name: "全部失败", statuses: [1, 1, 1, 1, 1, 1], ok: false },
+]) {
+  for (const json of [false, true]) {
+    test(`restore CLI ${name}的${json ? "JSON" : "文本"}输出保留所有命令并传播状态`, (t) => {
+      const child = runRestoreCli(t, statuses, json);
+      assert.equal(child.error, undefined);
+      assert.equal(child.signal, null);
+      assert.equal(child.stderr, "");
+      assert.equal(child.status, ok ? 0 : 1);
+      const args = [
+        ["shell", "am", "force-stop", "com.splayer.next.agenttest"],
+        ["shell", "settings", "put", "global", "stay_on_while_plugged_in", "0"],
+        ["shell", "dumpsys", "battery", "reset"],
+        ["shell", "cmd", "connectivity", "airplane-mode", "disable"],
+        ["shell", "svc", "wifi", "enable"],
+        ["shell", "svc", "data", "disable"],
+      ];
+      if (json) {
+        const result = JSON.parse(child.stdout);
+        assert.equal(result.ok, ok);
+        assert.equal(result.serial, "qa-offline-mock");
+        assert.equal(result.testPackage, "com.splayer.next.agenttest");
+        assert.deepEqual(
+          result.commands,
+          args.map((args, index) => ({ args, status: statuses[index] })),
+        );
+      } else {
+        if (ok) assert.match(child.stdout, /已恢复设备状态并停止测试包/);
+        else {
+          assert.match(child.stdout, /恢复未完成/);
+          assert.doesNotMatch(child.stdout, /已恢复设备状态并停止测试包/);
+        }
+        assert.match(child.stdout, /com\.splayer\.next\.agenttest/);
+        assert.deepEqual(
+          child.stdout.trim().split(/\r?\n/).slice(1),
+          args.map((args, index) => `- ${args.join(" ")} (exit ${statuses[index]})`),
+        );
+      }
+    });
+  }
+}
 
 test("parseDevices 只保留有效设备行", () => {
   const output = `List of devices attached
