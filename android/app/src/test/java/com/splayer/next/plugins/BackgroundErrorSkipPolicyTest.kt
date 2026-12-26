@@ -347,14 +347,49 @@ class BackgroundErrorSkipPolicyTest {
         assertTrue(isLocalMediaUri("File:///storage/emulated/0/Music/a.mp3"))
         assertTrue(isLocalMediaUri("content://media/external/audio/media/1"))
         assertTrue(isLocalMediaUri("CONTENT://media/external/audio/media/1"))
+        assertTrue(isLocalMediaUri("https://localhost/_capacitor_file_/data/user/0/cache/songs/a.mp3"))
+        assertTrue(isLocalMediaUri("http://localhost/_capacitor_file_/data/user/0/cache/songs/a.mp3"))
+        assertTrue(isLocalMediaUri("http://127.0.0.1:8080/_capacitor_file_/cache/songs/a.mp3"))
+        assertTrue(isLocalMediaUri("capacitor://localhost/_capacitor_file_/cache/songs/a.mp3"))
+        assertTrue(isLocalMediaUri("https://localhost/_capacitor_content_/media/external/audio/media/1"))
         assertFalse(isLocalMediaUri("https://example.com/a.mp3"))
         assertFalse(isLocalMediaUri("http://example.com/a.mp3"))
         assertFalse(isLocalMediaUri("HTTPS://example.com/a.mp3"))
+        assertFalse(isLocalMediaUri("https://evil.example.com/_capacitor_file_/data/user/0/a.mp3"))
+        assertFalse(isLocalMediaUri("https://evil.example.com/_capacitor_content_/media/1"))
         assertFalse(isLocalMediaUri("file:/storage/emulated/0/Music/a.mp3"))
         assertFalse(isLocalMediaUri("content:/media/external/audio/media/1"))
         assertFalse(isLocalMediaUri(null))
         assertFalse(isLocalMediaUri(""))
         assertFalse(isLocalMediaUri("   "))
+    }
+
+    @Test
+    fun extractsCapacitorLocalPathsAndContentUrisSafely() {
+        assertEquals(
+            "/data/user/0/com.splayer.next/cache/songs/Track #1?v=2.mp3",
+            extractCapacitorLocalFilePath(
+                "https://localhost/_capacitor_file_/data/user/0/com.splayer.next/cache/songs/Track #1?v=2.mp3",
+            ),
+        )
+        assertEquals(
+            "/cache/a.mp3",
+            extractCapacitorLocalFilePath("http://127.0.0.1:8080/_capacitor_file_/cache/a.mp3"),
+        )
+        assertEquals(
+            null,
+            extractCapacitorLocalFilePath("https://cdn.example.com/_capacitor_file_/cache/a.mp3"),
+        )
+        assertEquals(
+            "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2Fa.mp3",
+            extractCapacitorLocalContentUri(
+                "https://localhost/_capacitor_content_/com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2Fa.mp3",
+            ),
+        )
+        assertEquals(
+            null,
+            extractCapacitorLocalContentUri("https://cdn.example.com/_capacitor_content_/media/1"),
+        )
     }
 
     @Test

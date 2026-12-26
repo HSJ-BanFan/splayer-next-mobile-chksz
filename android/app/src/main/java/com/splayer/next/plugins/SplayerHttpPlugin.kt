@@ -1,11 +1,8 @@
 package com.splayer.next.plugins
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.util.Base64
-import android.util.Log
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -15,8 +12,6 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.splayer.next.NeteaseLoginActivity
 import okhttp3.Call
-import okhttp3.Cookie
-import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -25,7 +20,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -33,255 +27,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
-/** Cookie 重建失败时的日志标签 */
-private const val COOKIE_LOG_TAG = "SplayerCookie"
-
-/**
- * 持久化的 Cookie 数据
- *
- * OkHttp 的 `Cookie` 不保留 hostOnly 信息，因此单独记录，
- * 以便重启后仍能区分 `Set-Cookie` 带域和不带域两种情况
- */
-internal data class StoredCookie(
-    /** Cookie 名 */
-    val name: String,
-    /** Cookie 值 */
-    val value: String,
-    /** 作用域域名，OkHttp 解析 `Set-Cookie` 时已去掉前导点 */
-    val domain: String,
-    /** 作用路径 */
-    val path: String,
-    /** 过期时间戳，会话 Cookie 为 Long.MAX_VALUE */
-    val expiresAt: Long,
-    /** 是否仅 HTTPS 发送 */
-    val secure: Boolean,
-    /** 是否禁止脚本读取 */
-    val httpOnly: Boolean,
-    /** 是否为 host-only Cookie */
-    val hostOnly: Boolean,
-) {
-    /**
-     * 还原为 OkHttp Cookie
-     *
-     * 域名必须不带前导点：`Cookie.Builder.domain()` 遇到 `.example.com` 会抛
-     * IllegalArgumentException，重建失败会让该条 Cookie 永远送不出去
-     * @returns Cookie，字段非法时为 null
-     */
-    fun toCookie(): Cookie? = try {
-        val host = domain.removePrefix(".")
-        val builder = Cookie.Builder().name(name).value(value).path(path)
-        if (hostOnly) builder.hostOnlyDomain(host) else builder.domain(host)
-        if (secure) builder.secure()
-        if (httpOnly) builder.httpOnly()
-        builder.expiresAt(expiresAt).build()
-    } catch (error: IllegalArgumentException) {
-        Log.w(COOKIE_LOG_TAG, "重建 Cookie 失败：$name@$domain ${error.message}")
-        null
-    }
-
-    /**
-     * 序列化为偏好存储中的 JSON
-     * @returns JSON 对象
-     */
-    fun toJson(): JSONObject = JSONObject()
-        .put("name", name)
-        .put("value", value)
-        .put("domain", domain)
-        .put("path", path)
-        .put("expiresAt", expiresAt)
-        .put("secure", secure)
-        .put("httpOnly", httpOnly)
-        .put("hostOnly", hostOnly)
-
-    companion object {
-        /**
-         * 从偏好存储还原
-         * @param json - 序列化的 Cookie
-         * @returns Cookie 数据，字段缺失时为 null
-         */
-        fun fromJson(json: JSONObject): StoredCookie? {
-            val name = json.optString("name")
-            val domain = json.optString("domain")
-            val path = json.optString("path", "/")
-            if (name.isEmpty() || domain.isEmpty()) return null
-            return StoredCookie(
-                name = name,
-                value = json.optString("value"),
-                domain = domain,
-                path = path,
-                expiresAt = json.optLong("expiresAt", Long.MAX_VALUE),
-                secure = json.optBoolean("secure", false),
-                httpOnly = json.optBoolean("httpOnly", false),
-                hostOnly = json.optBoolean("hostOnly", false),
-            )
-        }
-
-        /**
-         * 由 OkHttp Cookie 转换
-         * @param cookie - 服务端下发的 Cookie
-         * @returns 可持久化的数据
-         */
-        fun fromCookie(cookie: Cookie): StoredCookie = StoredCookie(
-            name = cookie.name,
-            value = cookie.value,
-            domain = cookie.domain,
-            path = cookie.path,
-            expiresAt = cookie.expiresAt,
-            secure = cookie.secure,
-            httpOnly = cookie.httpOnly,
-            hostOnly = cookie.hostOnly,
-        )
-    }
-}
-
-/**
- * 基于 SharedPreferences 的持久化 CookieJar
- *
- * 媒体服务器的登录态全部依赖 Cookie 或令牌，WebView 内的 fetch 无法携带跨域 Cookie，
- * 因此所有会话都由原生层保管；写入时按 name + domain + path 去重，过期条目在每次写回时清理
- */
-private class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
-    companion object {
-        /** 偏好存储中的 Cookie 列表键 */
-        private const val KEY_COOKIES = "cookies"
-
-        /** 旧平台基础域到当前基础域的迁移映射 */
-        private val LEGACY_DOMAIN_MAPPINGS = mapOf("163.com" to "music.163.com")
-    }
-
-    /**
-     * 读取全部持久化 Cookie，并把旧平台基础域的条目迁移到当前域
-     * @returns 可用的 Cookie 列表
-     */
-    private fun loadAll(): MutableList<StoredCookie> {
-        val raw = prefs.getString(KEY_COOKIES, null) ?: return mutableListOf()
-        val legacyPlaintext = !CookieVaultCipher.isEncrypted(raw)
-        val plain = if (legacyPlaintext) {
-            raw
-        } else {
-            try {
-                CookieVaultCipher.decrypt(raw)
-            } catch (error: Exception) {
-                Log.w(COOKIE_LOG_TAG, "Cookie 密文无法解密，已跳过加载：${error.javaClass.simpleName}")
-                return mutableListOf()
-            }
-        }
-        val array = try {
-            JSONArray(plain)
-        } catch (error: Exception) {
-            return mutableListOf()
-        }
-        val cookies = mutableListOf<StoredCookie>()
-        for (index in 0 until array.length()) {
-            val json = array.optJSONObject(index) ?: continue
-            StoredCookie.fromJson(json)?.copy(secure = true, httpOnly = true)?.let { cookies.add(it) }
-        }
-        val migration = CookieScopeMigration.migrate(cookies, LEGACY_DOMAIN_MAPPINGS)
-        // 历史明文数据首次读取后立即迁移为加密存储，旧平台域 cookie 收窄到当前基础域后写回
-        if (legacyPlaintext || migration.changed) saveAll(migration.cookies)
-        return migration.cookies.toMutableList()
-    }
-
-    /** 写回全部 Cookie，同时清理已过期条目 */
-    private fun saveAll(cookies: List<StoredCookie>) {
-        val now = System.currentTimeMillis()
-        val array = JSONArray()
-        for (cookie in cookies) {
-            if (cookie.expiresAt <= now) continue
-            array.put(cookie.toJson())
-        }
-        val encrypted = try {
-            CookieVaultCipher.encrypt(array.toString())
-        } catch (error: Exception) {
-            Log.w(COOKIE_LOG_TAG, "Cookie 加密失败，已跳过本次持久化：${error.javaClass.simpleName}")
-            return
-        }
-        prefs.edit().putString(KEY_COOKIES, encrypted).apply()
-    }
-
-    /**
-     * 记录响应下发的 Cookie
-     * @param url - 请求地址
-     * @param cookies - 服务端下发的 Cookie
-     */
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (!url.isHttps) {
-            Log.w(COOKIE_LOG_TAG, "忽略明文响应下发的 Cookie：${url.host}")
-            return
-        }
-        synchronized(this) {
-            val stored = loadAll().toMutableList()
-            for (cookie in cookies) {
-                val replacement = StoredCookie.fromCookie(cookie).copy(secure = true, httpOnly = true)
-                stored.removeAll { existing ->
-                    existing.name == replacement.name &&
-                        existing.domain == replacement.domain &&
-                        existing.path == replacement.path
-                }
-                if (replacement.expiresAt > System.currentTimeMillis()) stored.add(replacement)
-            }
-            saveAll(stored)
-        }
-    }
-
-    /**
-     * 取出本次请求应携带的 Cookie
-     * @param url - 请求地址
-     * @returns 匹配域名、路径、安全策略且未过期的 Cookie
-     */
-    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        synchronized(this) {
-            val now = System.currentTimeMillis()
-            val stored = loadAll()
-            val usable = mutableListOf<Cookie>()
-            val kept = mutableListOf<StoredCookie>()
-            for (cookie in stored) {
-                if (cookie.expiresAt <= now) continue
-                kept.add(cookie)
-                if (cookie.secure && !url.isHttps) continue
-                val host = cookie.domain.removePrefix(".")
-                if (cookie.hostOnly) {
-                    if (!url.host.equals(host, ignoreCase = true)) continue
-                } else if (!url.host.equals(host, ignoreCase = true) &&
-                    !url.host.endsWith(".$host", ignoreCase = true)
-                ) {
-                    continue
-                }
-                val parsed = cookie.toCookie() ?: continue
-                if (!parsed.matches(url)) continue
-                usable.add(parsed)
-            }
-            if (kept.size != stored.size) saveAll(kept)
-            return usable
-        }
-    }
-
-    /**
-     * 清除全部或指定域名的 Cookie
-     * @param domain - 目标域名，为 null 时清空全部
-     */
-    fun clear(domain: String?) {
-        synchronized(this) {
-            if (domain.isNullOrBlank()) {
-                prefs.edit().remove(KEY_COOKIES).apply()
-                return
-            }
-            val kept = loadAll().filter { cookie ->
-                val host = cookie.domain.removePrefix(".")
-                !host.equals(domain, ignoreCase = true) &&
-                    !host.endsWith(".$domain", ignoreCase = true)
-            }
-            saveAll(kept)
-        }
-    }
-}
-
 /**
  * 原生 HTTP 插件
  *
  * WebView 直连媒体服务器会被 CORS 拦下，渲染层的所有服务器请求（Subsonic / Jellyfin / Emby）
  * 都经由本插件转发：OkHttp 负责连接复用、重定向跟随、gzip 解压与超时，
- * Cookie 由 SharedPreferences 持久化，媒体封面与原始文件可通过 `saveTo` 直接落盘，
+ * Cookie 由共享的 [SplayerHttpClients] 持久化，媒体封面与原始文件可通过 `saveTo` 直接落盘，
  * 避免二进制内容经 JSON 桥传输
  */
 @CapacitorPlugin(name = "SplayerHttp")
@@ -295,17 +46,8 @@ class SplayerHttpPlugin : Plugin() {
     )
 
     companion object {
-        /** 偏好存储文件名 */
-        private const val PREFS_NAME = "splayer_http"
-
         /** 默认整体调用超时，毫秒 */
         private const val DEFAULT_TIMEOUT_MS = 15_000L
-
-        /** 连接超时，秒 */
-        private const val CONNECT_TIMEOUT_SECONDS = 15L
-
-        /** 读写超时，秒 */
-        private const val READ_TIMEOUT_SECONDS = 30L
 
         /** 落盘文件默认后缀 */
         private const val DEFAULT_SUFFIX = "bin"
@@ -320,11 +62,12 @@ class SplayerHttpPlugin : Plugin() {
         private const val COPY_BUFFER_BYTES = 64 * 1024
     }
 
-    /** 偏好存储，保存 Cookie */
-    private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    /** 进程级共享客户端集合，与后台播放服务共用同一份持久 Cookie 仓库与连接池 */
+    private val clients: SplayerHttpClientSet by lazy { SplayerHttpClients.get(context) }
 
     /** Cookie 仓库，跨请求保持登录态 */
-    private val cookieJar by lazy { PersistentCookieJar(prefs) }
+    private val cookieJar: PersistentCookieJar
+        get() = clients.cookieJar
 
     /** 缓存根目录，`saveTo` 的相对路径以此为准 */
     private val cacheRoot: File by lazy {
@@ -333,23 +76,13 @@ class SplayerHttpPlugin : Plugin() {
         dir
     }
 
-    /** 单例客户端，复用连接池与线程池 */
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .cookieJar(cookieJar)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .retryOnConnectionFailure(true)
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .build()
-    }
+    /** 携带持久化 Cookie 的客户端 */
+    private val client: OkHttpClient
+        get() = clients.cookieClient
 
     /** 不携带 Cookie 的客户端，`useCookies` 为 false 时使用，复用同一连接池 */
-    private val anonymousClient: OkHttpClient by lazy {
-        client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
-    }
+    private val anonymousClient: OkHttpClient
+        get() = clients.anonymousClient
 
     /**
      * 发起一次请求

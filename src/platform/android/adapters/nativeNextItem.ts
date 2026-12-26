@@ -2,12 +2,13 @@ import type { Track } from "@shared/types/player";
 import { resolveTrackCover } from "@shared/utils/track";
 import { watch } from "vue";
 import { getNextTrackCandidate } from "@/core/player/candidate";
-import { resolveTrackSource } from "@/services/audioSource";
+import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
 import { queue, queueEntries } from "@/stores/queue";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { trackIdentity } from "@/utils/track/identity";
 import { playerPlugin, type NativeNextItemOptions } from "../plugins/player";
+import { isLocalMediaUrl, toNativeMediaUrl } from "./localMediaUri";
 import { getPlaybackOccurrenceKey, syncPlaybackOccurrenceQueue } from "./playbackOccurrence";
 import { resolveStreamingPlaybackSource } from "./streaming";
 
@@ -89,6 +90,18 @@ const nativeCoverUrl = (cover: string | undefined): string | null => {
 };
 
 /**
+ * 判断已解析的音源是否落在本机（本地文件、已下载或磁盘缓存）
+ * @param resolved - 音源解析结果
+ * @returns 命中本机文件时返回 true，不计入在线窗口上限
+ */
+const isLocalResolvedSource = (resolved: ResolvedTrackSource): boolean =>
+  Boolean(resolved.fromCache) ||
+  resolved.provider === "local" ||
+  resolved.provider === "download" ||
+  resolved.provider === "cache" ||
+  isLocalMediaUrl(resolved.source);
+
+/**
  * 解析曲目的原生可装载地址与鉴权头
  * @param track - 待解析曲目
  * @returns 地址、请求头与是否为在线源，无法解析时为 null
@@ -97,7 +110,11 @@ const resolvePlayable = async (track: Track): Promise<PlayableSource | null> => 
   const resolved = await resolveTrackSource(track, { silent: true });
   if (!resolved?.source) return null;
   if (!resolved.source.startsWith("streaming://")) {
-    return { url: resolved.source, remote: /^https?:/i.test(resolved.source) };
+    const local = isLocalResolvedSource(resolved);
+    return {
+      url: local ? toNativeMediaUrl(resolved.source) : resolved.source,
+      remote: !local && /^https?:/i.test(resolved.source),
+    };
   }
   const playable = await resolveStreamingPlaybackSource(resolved.source);
   const headers = Object.keys(playable.headers).length > 0 ? playable.headers : undefined;
