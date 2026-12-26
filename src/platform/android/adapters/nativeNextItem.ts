@@ -16,6 +16,7 @@ import {
   type NativeNextItemOptions,
   type NativeQueueSnapshotOptions,
   type NativeResolveConfigOptions,
+  type NativeTrackPluginInfo,
   type NativeTrackStub,
 } from "../plugins/player";
 import { isLocalMediaUrl, toNativeMediaUrl } from "./localMediaUri";
@@ -50,6 +51,125 @@ const MAX_NATIVE_QUEUE_STUBS = 200;
 
 /** 已知本机缓存/下载 URI 内存缓存上限，避免长期运行无限增长 */
 const MAX_KNOWN_LOCAL_URLS = 500;
+
+/** 单个 plugin 存根携带的轻量 musicInfo 最大 UTF-8 字节数，防止 200 条快照膨胀 */
+const MAX_PLUGIN_MUSIC_INFO_BYTES = 2048;
+
+/** 允许透传给原生后台沙箱的插件标识字段白名单 */
+const PLUGIN_SCALAR_KEYS = [
+  "id",
+  "songmid",
+  "songId",
+  "hash",
+  "strMediaMid",
+  "mediaMid",
+  "mid",
+  "albumId",
+  "albumMid",
+  "albumName",
+  "albumAudioId",
+  "album_audio_id",
+  "copyrightId",
+  "copyright_id",
+  "contentId",
+  "rid",
+  "musicrid",
+  "interval",
+  "img",
+  "picUrl",
+  "name",
+  "singer",
+  "artist",
+] as const;
+
+/** 超长时回退保留的最小核心取址标识键 */
+const PLUGIN_CORE_KEYS = [
+  "id",
+  "songmid",
+  "songId",
+  "hash",
+  "strMediaMid",
+  "mediaMid",
+  "albumAudioId",
+  "copyrightId",
+  "rid",
+  "musicrid",
+] as const;
+
+/**
+ * 仅挑选对象中白名单内的标量字段，过滤大字段与嵌套结构
+ * @param raw - 待裁剪对象
+ * @param keys - 允许保留的键名集合
+ * @returns 紧凑标量键值表
+ */
+const pickScalarFields = (
+  raw: Record<string, unknown> | undefined,
+  keys: readonly string[],
+): Record<string, string | number | boolean> => {
+  const out: Record<string, string | number | boolean> = {};
+  if (!raw) return out;
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed) out[key] = trimmed.length > 256 ? trimmed.slice(0, 256) : trimmed;
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      out[key] = value;
+    } else if (typeof value === "boolean") {
+      out[key] = value;
+    }
+  }
+  return out;
+};
+
+/**
+ * 构造独立插件曲目的轻量身份与取址标识快照，单条严格限长
+ * @param track - 曲目对象
+ * @returns 紧凑的 pluginInfo，非插件曲目或缺少归属信息时返回 undefined
+ */
+const compactPluginInfoForTrack = (track: Track): NativeTrackPluginInfo | undefined => {
+  if (track.source !== "plugin" || !track.plugin?.pluginId || !track.plugin?.source) {
+    return undefined;
+  }
+  const rawMusicInfo = track.plugin.musicInfo as Record<string, unknown> | undefined;
+  const rawExtra =
+    rawMusicInfo?.extra && typeof rawMusicInfo.extra === "object"
+      ? (rawMusicInfo.extra as Record<string, unknown>)
+      : undefined;
+  const rawMeta =
+    rawMusicInfo?.meta && typeof rawMusicInfo.meta === "object"
+      ? (rawMusicInfo.meta as Record<string, unknown>)
+      : undefined;
+
+  // 先合并 extra 再叠加顶层字段，避免把原始搜索响应里的歌词/冗余对象塞进快照
+  const mergedScalars: Record<string, unknown> = {
+    ...pickScalarFields(rawExtra, PLUGIN_SCALAR_KEYS),
+    ...pickScalarFields(rawMusicInfo, PLUGIN_SCALAR_KEYS),
+  };
+  const metaScalars = pickScalarFields(rawMeta, PLUGIN_SCALAR_KEYS);
+  if (Object.keys(metaScalars).length > 0) mergedScalars.meta = metaScalars;
+
+  let musicInfo: Record<string, unknown> | undefined;
+  if (Object.keys(mergedScalars).length > 0) {
+    const encoder = new TextEncoder();
+    if (encoder.encode(JSON.stringify(mergedScalars)).byteLength <= MAX_PLUGIN_MUSIC_INFO_BYTES) {
+      musicInfo = mergedScalars;
+    } else {
+      const minimal = pickScalarFields(mergedScalars, PLUGIN_CORE_KEYS);
+      if (
+        Object.keys(minimal).length > 0 &&
+        encoder.encode(JSON.stringify(minimal)).byteLength <= MAX_PLUGIN_MUSIC_INFO_BYTES
+      ) {
+        musicInfo = minimal;
+      }
+    }
+  }
+  return {
+    pluginId: track.plugin.pluginId,
+    source: track.plugin.source,
+    ...(musicInfo ? { musicInfo } : {}),
+  };
+};
 
 /** 项目音质档位映射到网易云 song/url v1 level 参数 */
 const NETEASE_LEVEL_BY_QUALITY: Record<QualityLevel, string> = {
@@ -250,10 +370,15 @@ const collectNativeQueueStubs = (): {
     if (!mediaId) continue;
     const { track } = entry;
     const localUrl = knownLocalUrlForTrack(track);
+    const pluginInfo = compactPluginInfoForTrack(track);
     stubs.push({
       mediaId,
       itemKey: trackIdentity(track),
       trackId: track.id,
+      ...(track.mediaId ? { trackMediaId: track.mediaId } : {}),
+      ...(track.extId ? { trackExtId: track.extId } : {}),
+      ...(track.album?.id ? { albumId: track.album.id } : {}),
+      ...(pluginInfo ? { pluginInfo } : {}),
       platform: track.source,
       title: track.title,
       artist: track.artists.map((artist) => artist.name).join(" / "),

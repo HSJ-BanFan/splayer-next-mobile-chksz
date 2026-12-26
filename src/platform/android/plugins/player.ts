@@ -211,6 +211,44 @@ export interface NativeNextWindowOptions {
   loop: boolean;
 }
 
+/** 原生元数据队列中的轻量插件曲目附加信息 */
+export interface NativeTrackPluginInfo {
+  /** 插件 id */
+  pluginId: string;
+  /** 插件内音源 key */
+  source: string;
+  /** 取址所需的轻量 musicInfo（仅保留受限标识字段与 extra 标量） */
+  musicInfo?: Record<string, unknown>;
+}
+
+/** 同步给原生后台 QuickJS 沙箱的内存内置插件脚本载荷 */
+export interface NativePluginScriptPayload {
+  /** 插件 id */
+  pluginId: string;
+  /** 解压后的脚本源码 */
+  source: string;
+  /** 脚本文件名 */
+  fileName: string;
+  /** 插件声明的 apiLevel */
+  apiLevel: number;
+  /** 宿主语言 */
+  locale: string;
+  /** 宿主版本 */
+  appVersion: string;
+  /** 当前生效的插件设置值 */
+  userSettings: Record<string, unknown>;
+  /** 脚本头部元信息，供 lx.currentScriptInfo 展示 */
+  scriptInfo: {
+    name: string;
+    description: string;
+    version: string;
+    author: string;
+    homepage: string;
+  };
+  /** 是否授予网络权限 */
+  networkAllowed: boolean;
+}
+
 /** 原生元数据队列单曲存根，仅保存身份、展示元数据与可选本机稳定地址 */
 export interface NativeTrackStub {
   /** 与 playbackOccurrence 对齐的唯一媒体项标识 */
@@ -219,6 +257,14 @@ export interface NativeTrackStub {
   itemKey: string;
   /** 曲目业务 id */
   trackId: string;
+  /** 平台媒体文件标识（对应 Track.mediaId，如 QQ strMediaMid），与播放 occurrence mediaId 区分 */
+  trackMediaId?: string;
+  /** 平台二级标识（对应 Track.extId，如酷狗 albumAudioId、咪咕 copyrightId、酷我 rid） */
+  trackExtId?: string;
+  /** 所属专辑标识（对应 Track.album?.id，如 QQ albumMid） */
+  albumId?: string;
+  /** 独立插件曲目的轻量身份与取址所需附加字段（仅 source === "plugin" 时携带） */
+  pluginInfo?: NativeTrackPluginInfo;
   /** 曲目所属平台（netease / qqmusic / kugou / kuwo / migu / local / streaming / plugin） */
   platform: string;
   /** 曲目标题 */
@@ -349,6 +395,8 @@ export interface SplayerPlayerPlugin {
   setNativeQueueSnapshot: (options: NativeQueueSnapshotOptions) => Promise<void>;
   /** 下发原生后台取址所需的设备、音质与总开关配置 */
   setNativeResolveConfig: (options: NativeResolveConfigOptions) => Promise<void>;
+  /** 同步内存内置插件脚本与偏好变化通知，驱动原生后台 QuickJS 沙箱刷新缓存 */
+  setNativePluginScripts: (options: { plugins: NativePluginScriptPayload[] }) => Promise<void>;
 }
 
 /** 原生播放器代理 */

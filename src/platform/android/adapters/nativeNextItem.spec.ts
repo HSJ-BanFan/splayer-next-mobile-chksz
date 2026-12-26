@@ -484,4 +484,92 @@ describe("Android 原生预置窗口（nativeNextItem）", () => {
     expect(setNativeResolveConfig.mock.calls[1]?.[0]?.enabled).toBe(false);
     mockSettings.player.songLevel = "hq";
   });
+
+  it("syncNativeQueueSnapshot 携带多平台标识与紧凑插件信息，且普通平台不附带 pluginInfo", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { syncNativeQueueSnapshot } = await import("./nativeNextItem");
+
+    const qqTrack: Track = {
+      id: "qq-song-1",
+      mediaId: "001StrMediaMid",
+      extId: "qq-ext-1",
+      title: "QQ Song",
+      source: "qqmusic",
+      artists: [{ name: "Singer" }],
+      album: { id: "002AlbumMid", name: "Album" },
+      duration: 210_000,
+    };
+    const kgTrack: Track = {
+      id: "0123456789abcdef0123456789abcdef",
+      extId: "kg-album-audio-id",
+      title: "KG Song",
+      source: "kugou",
+      artists: [{ name: "Singer" }],
+      duration: 180_000,
+    };
+    const pluginTrack: Track = {
+      id: "plugin:my.plugin:kw:MUSIC_12345",
+      title: "Plugin Song",
+      source: "plugin",
+      artists: [{ name: "Singer" }],
+      duration: 195_000,
+      plugin: {
+        pluginId: "my.plugin",
+        source: "kw",
+        musicInfo: {
+          id: "12345",
+          name: "Plugin Song",
+          extra: {
+            rid: "12345",
+            musicrid: "MUSIC_12345",
+            hugePayload: "x".repeat(5000),
+          },
+        },
+      },
+    };
+    const list = [qqTrack, kgTrack, pluginTrack];
+    setQueue(list);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      list.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.playIndex = 0;
+
+    await syncNativeQueueSnapshot();
+
+    const stubs = setNativeQueueSnapshot.mock.calls[0]?.[0]?.stubs ?? [];
+    expect(stubs).toHaveLength(3);
+
+    expect(stubs[0]).toMatchObject({
+      trackId: "qq-song-1",
+      trackMediaId: "001StrMediaMid",
+      trackExtId: "qq-ext-1",
+      albumId: "002AlbumMid",
+    });
+    expect(stubs[0].pluginInfo).toBeUndefined();
+
+    expect(stubs[1]).toMatchObject({
+      trackId: "0123456789abcdef0123456789abcdef",
+      trackExtId: "kg-album-audio-id",
+    });
+    expect(stubs[1].pluginInfo).toBeUndefined();
+
+    expect(stubs[2].pluginInfo).toEqual({
+      pluginId: "my.plugin",
+      source: "kw",
+      musicInfo: {
+        id: "12345",
+        name: "Plugin Song",
+        rid: "12345",
+        musicrid: "MUSIC_12345",
+      },
+    });
+    expect(JSON.stringify(stubs[2].pluginInfo)).not.toContain("hugePayload");
+  });
 });

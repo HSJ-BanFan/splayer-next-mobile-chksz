@@ -33,6 +33,7 @@ import type {
   SourceCapability,
 } from "@shared/types/plugin";
 import { dataPath } from "../core/paths";
+import { playerPlugin, type NativePluginScriptPayload } from "../plugins/player";
 import { storePlugin } from "../plugins/store";
 import { errorCodeOf, pluginError, toErrorPayload } from "./errors";
 import { dispatchHostCall, type PluginHostDeps } from "./dispatch";
@@ -673,6 +674,47 @@ const seedBuiltinPlugins = async (): Promise<void> => {
 };
 
 /**
+ * 将内存内置插件脚本同步给原生后台 QuickJS 沙箱，并触发原生插件缓存失效
+ *
+ * 用户已安装与在线更新落盘的插件由原生 `NativePluginLoader` 直接读取磁盘，
+ * 此处仅下发未落盘的启用中内置插件源码，避免经桥接重复传输用户插件全文；
+ * 即使列表为空也仍发起同步调用，以确保启停/安装/卸载/权限/设置变化后刷新原生缓存
+ */
+const syncNativePluginScripts = async (): Promise<void> => {
+  const sync = playerPlugin?.setNativePluginScripts;
+  if (typeof sync !== "function") return;
+  const plugins: NativePluginScriptPayload[] = [];
+  for (const runtime of runtimes.values()) {
+    const id = runtime.manifest.id;
+    if (runtime.manifest.origin !== "builtin") continue;
+    if (persistedBuiltins.has(id)) continue;
+    if (!runtime.enabled) continue;
+    plugins.push({
+      pluginId: id,
+      source: runtime.source,
+      fileName: runtime.manifest.fileName,
+      apiLevel: runtime.manifest.apiLevel,
+      locale: navigator.language || "zh-CN",
+      appVersion: APP_VERSION,
+      userSettings: { ...settingsOf(runtime), ...runtime.settingsValues },
+      scriptInfo: {
+        name: runtime.manifest.name,
+        description: runtime.manifest.description ?? "",
+        version: runtime.manifest.version,
+        author: runtime.manifest.author ?? "",
+        homepage: runtime.manifest.homepage ?? "",
+      },
+      networkAllowed: runtime.permissions.network !== false,
+    });
+  }
+  try {
+    await sync({ plugins });
+  } catch (error) {
+    console.warn("[plugins] 同步原生后台插件脚本失败", error);
+  }
+};
+
+/**
  * 单个插件沙箱失联后的独立重启调度
  * @param pluginId - 失联的插件 id
  */
@@ -790,6 +832,7 @@ export const initPluginRegistry = async (deps: PluginHostDeps): Promise<void> =>
     await loadPrefs();
     await loadInstalled();
     await seedBuiltinPlugins();
+    await syncNativePluginScripts();
     for (const runtime of runtimes.values()) {
       if (runtime.enabled) void start(runtime);
     }
@@ -856,6 +899,7 @@ export const installFromSource = async (
     runtimes.set(manifest.id, runtime);
     await writeRegistryFile();
     await writePref(enabledKey(manifest.id), "1");
+    await syncNativePluginScripts();
 
     // 安装成功与否只看落盘与启用，脚本跑不起来的原因由状态广播回到卡片
     await start(runtime);
@@ -1069,6 +1113,7 @@ export const uninstallPlugin = async (
     await removePref(enabledKey(pluginId));
     await removePref(permissionsKey(pluginId));
     await removePref(settingsKey(pluginId));
+    await syncNativePluginScripts();
     return { ok: true };
   } catch (error) {
     return { ok: false, error: messageOf(error) };
@@ -1086,6 +1131,7 @@ export const setPluginEnabled = async (pluginId: string, enabled: boolean): Prom
 
   runtime.enabled = enabled;
   await writePref(enabledKey(pluginId), enabled ? "1" : "0");
+  await syncNativePluginScripts();
 
   if (enabled) {
     clearRestart(pluginId);
@@ -1115,6 +1161,7 @@ export const setPluginPermission = async (
 
   runtime.permissions = { ...runtime.permissions, [grant]: enabled };
   await writePref(permissionsKey(pluginId), JSON.stringify(runtime.permissions));
+  await syncNativePluginScripts();
   setStatus(runtime, runtime.status);
 };
 
@@ -1138,6 +1185,7 @@ export const setPluginSetting = async (
   const sanitized = sanitizeSettingValue(item, value);
   runtime.settingsValues = { ...runtime.settingsValues, [key]: sanitized };
   await writePref(settingsKey(pluginId), JSON.stringify(runtime.settingsValues));
+  await syncNativePluginScripts();
 
   if (isPluginReady(pluginId)) sendSettingsUpdate(pluginId, { [key]: sanitized });
   setStatus(runtime, runtime.status);
@@ -1320,6 +1368,7 @@ export const applyPluginUpdate = async (
     runtime.permissions = parsePermissions(manifest);
     runtime.settingsValues = parseSettings(pluginId);
     await writeRegistryFile();
+    await syncNativePluginScripts();
 
     if (runtime.enabled) {
       await start(runtime);

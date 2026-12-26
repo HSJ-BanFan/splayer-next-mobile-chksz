@@ -65,19 +65,22 @@ D:/02_Dev/Tools/android-sdk/build-tools/37.0.0/zipalign.exe -P 16 -c -v 4 androi
 
 ## 隔离边界与 PR-2B 兼容契约
 
-- 本次新增代码全部隔离在 `com.splayer.next.plugins.quickjs` 包内（`QuickJsSmokeHarness.kt`），未接入 `MainActivity`、`SplayerPlaybackService` 或线上取址主路径；PR-2B 可直接将其替换为专属 `QuickJsRuntimeThread` 上的完整 `NativePluginSandbox`。
-- `QuickJsSandboxBudget` 已显式预留 PR-2B 安全预算契约：`memoryLimitBytes`、`maxStackSizeBytes`、`evaluationTimeoutMs`、`maxResponseBytes` 及强制 `allowCookies = false`（对应仅允许 `CookieJar.NO_COOKIES` 匿名客户端，禁止接入宿主持久 Cookie 罐）。
-- 冒烟环境已验证 `splayer.*` 宿主 API 最小子集与 `lx`（`lx-shim`）全局兼容占位，以及内置 `src/platform/android/builtin-plugins/chksz.splayer-source.js` 的顶层加载与死循环超时中断。
+- PR-2A 冒烟代码（`QuickJsSmokeHarness.kt`）保留用于离线验证；PR-2B 已在同一包 `com.splayer.next.plugins.quickjs` 下实现完整 `NativePluginSandbox` 并接入 `SplayerPlaybackService` 的后台 JIT 补窗链路（`NativeWindowReplenisher`）。
+- 资源与安全预算（`PluginSandboxBudget`）严格执行：QuickJS 内存上限 `32MB`、调用栈上限 `1MB`、脚本执行中断 `12s`、响应体上限 `8MB`、Range 探测与单次请求头/正文小上限 `4KB`、网络连接/默认读取超时 `15s`（最大 `60s`），以及强制 `allowCookies = false`。
+- 网络层（`PluginHttpClient`）强制要求基于 `SplayerHttpClients.anonymousClient`（`CookieJar.NO_COOKIES`），禁止接入持久化 Cookie 客户端；响应头统一剥离 `Set-Cookie` / `Set-Cookie2`；禁用自动重定向并在有界循环（最多 5 跳）内逐跳复核目标与 HTTPS 降级，跨域跳转剥离凭据头。
+- URL / SSRF 策略（`PluginUrlPolicy` + `PluginSafeDns`）完整移植 `src/platform/android/online/urlPolicy.ts` 与 `src/platform/android/plugin-host/net.ts`，并与 `urlPolicy.spec.ts` 共享 `src/platform/android/online/urlPolicyVectors.json` golden vectors；DNS 解析后逐地址核验，阻断 DNS 重绑定进入回环/私网/链路本地/组播/保留/文档/IPv4 映射 IPv6/Teredo/6to4 地址段。
+- 后台 JIT 接入保持 JS 优先 `1500ms` 宽限、epoch/generation 防旧结果、本地缓存 URI 零网络快速路径、运行时总开关与连续跳过上限；当 `NeteaseEapiClient` 返回 `NeedPluginFallback` 或遇到多平台/插件源曲目时转交 `NativePluginUrlResolver`（含 128 条有界 LRU + TTL 缓存与 `PluginUrlPolicy` 出站直链校验）。
+- 运行时按 `plugins/registry.json` + `plugins/scripts/*.js` + `splayer_store` 偏好懒加载启用插件；渲染层已在 `src/platform/android/plugin-host/registry.ts` 通过 Vite `?raw` 读取内置插件源码，并在初始化及插件状态变化时调用 `SplayerPlayerPlugin.setNativePluginScripts` 同步启用中的内存内置脚本与刷新原生缓存。
 
 ## 真机 / 模拟器验证命令（供协调器执行）
 
-在连接真机或启动 Android 模拟器后，可执行以下离线仪器测试与手动验证：
+在连接真机或启动 Android 模拟器后，可执行以下离线仪器测试与手动验证（注意：当前真机若已有正式包 `com.splayer.next`，避免直接覆盖安装）：
 
 ```bash
-# 1. 运行离线仪器测试（覆盖 libquickjs.so 加载、脚本求值与死循环中断）
-ANDROID_HOME=D:/02_Dev/Tools/android-sdk ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.splayer.next.plugins.quickjs.QuickJsSmokeInstrumentedTest
+# 1. 运行 PR-2A / PR-2B 离线仪器测试（覆盖 libquickjs.so 加载、脚本求值、SSRF 拒绝与死循环中断）
+ANDROID_HOME=D:/02_Dev/Tools/android-sdk ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.splayer.next.plugins.quickjs.QuickJsSmokeInstrumentedTest,com.splayer.next.plugins.quickjs.NativePluginSandboxInstrumentedTest
 
 # 2. 若仅需安装 universal 包并单独拉起仪器测试
 adb install -r android/app/build/outputs/apk/debug/app-universal-debug.apk
-adb shell am instrument -w -e class com.splayer.next.plugins.quickjs.QuickJsSmokeInstrumentedTest com.splayer.next.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.splayer.next.plugins.quickjs.NativePluginSandboxInstrumentedTest com.splayer.next.test/androidx.test.runner.AndroidJUnitRunner
 ```

@@ -6,6 +6,89 @@ import org.json.JSONObject
 /** 原生元数据队列快照的最大曲目数，防止大歌单占满桥接与服务内存 */
 internal const val MAX_NATIVE_QUEUE_STUBS = 200
 
+/** 存根标量身份字段最大字符数 */
+internal const val MAX_STUB_FIELD_LENGTH = 256
+
+/** 单个 plugin 存根携带的 musicInfo JSON 最大 UTF-8 字节数 */
+internal const val MAX_PLUGIN_MUSIC_INFO_BYTES = 2048
+
+/** 插件标识最大字符数 */
+internal const val MAX_PLUGIN_ID_LENGTH = 128
+
+/** 插件音源键最大字符数 */
+internal const val MAX_PLUGIN_SOURCE_LENGTH = 64
+
+/**
+ * 独立插件曲目的轻量身份与取址所需附加字段（仅 `source == "plugin"` 时保留）
+ * @param pluginId - 插件 ID
+ * @param source - 插件内音源键
+ * @param musicInfoJson - 受限长度的轻量 `musicInfo` JSON 串（含筛选后的 extra/meta 标识）
+ */
+internal data class NativeTrackPluginInfo(
+    val pluginId: String,
+    val source: String,
+    val musicInfoJson: String? = null,
+) {
+    companion object {
+        /** 超限回退保留的最小核心取址字段 */
+        private val CORE_KEYS = listOf(
+            "id",
+            "songmid",
+            "songId",
+            "hash",
+            "strMediaMid",
+            "mediaMid",
+            "albumAudioId",
+            "copyrightId",
+            "rid",
+            "musicrid",
+        )
+
+        /**
+         * 从桥接 JSON 对象解析插件附加信息并执行长度限制
+         * @param raw - 渲染层传入的 `pluginInfo` 对象
+         * @returns 合法的轻量插件信息，缺少必要字段时返回 null
+         */
+        fun fromJson(raw: JSONObject?): NativeTrackPluginInfo? {
+            if (raw == null) return null
+            val pluginId = raw.optString("pluginId", "").trim()
+                .takeIf { it.isNotEmpty() && it.length <= MAX_PLUGIN_ID_LENGTH }
+                ?: return null
+            val source = raw.optString("source", "").trim()
+                .takeIf { it.isNotEmpty() && it.length <= MAX_PLUGIN_SOURCE_LENGTH }
+                ?: return null
+            val musicInfoJson = compactMusicInfo(raw.optJSONObject("musicInfo"))
+            return NativeTrackPluginInfo(
+                pluginId = pluginId,
+                source = source,
+                musicInfoJson = musicInfoJson,
+            )
+        }
+
+        private fun compactMusicInfo(raw: JSONObject?): String? {
+            if (raw == null || raw.length() == 0) return null
+            val serialized = raw.toString()
+            if (serialized.toByteArray(Charsets.UTF_8).size <= MAX_PLUGIN_MUSIC_INFO_BYTES) {
+                return serialized
+            }
+            val extra = raw.optJSONObject("extra")
+            val minimal = JSONObject()
+            for (key in CORE_KEYS) {
+                val value = raw.opt(key)?.takeIf { it !== JSONObject.NULL }
+                    ?: extra?.opt(key)?.takeIf { it !== JSONObject.NULL }
+                    ?: continue
+                val text = value.toString().trim()
+                if (text.isNotEmpty()) minimal.put(key, text.take(MAX_STUB_FIELD_LENGTH))
+            }
+            if (minimal.length() == 0) return null
+            val compact = minimal.toString()
+            return compact.takeIf {
+                it.toByteArray(Charsets.UTF_8).size <= MAX_PLUGIN_MUSIC_INFO_BYTES
+            }
+        }
+    }
+}
+
 /**
  * 原生元数据队列中的单曲存根
  *
@@ -22,6 +105,10 @@ internal const val MAX_NATIVE_QUEUE_STUBS = 200
  * @param localUrl - 已知的本机稳定 URI（仅接受 file://、content:// 或本机 Capacitor 代理地址），无本机文件为 null
  * @param queueIndex - 在渲染层主队列中的准确下标
  * @param source - 曲目来源标识，与通知栏元数据 EXTRA_SOURCE 一致
+ * @param trackMediaId - 平台媒体文件标识（对应 `Track.mediaId`，如 QQ `strMediaMid`），避免与 occurrence `mediaId` 混淆
+ * @param trackExtId - 平台二级标识（对应 `Track.extId`，如酷狗 `albumAudioId`、咪咕 `copyrightId`、酷我 `rid`）
+ * @param albumId - 所属专辑标识（对应 `Track.album?.id`，如 QQ `albumMid`）
+ * @param pluginInfo - 独立插件曲目的轻量身份与取址标识快照（仅 `source == "plugin"` 时保留）
  */
 internal data class NativeTrackStub(
     val mediaId: String,
@@ -36,6 +123,10 @@ internal data class NativeTrackStub(
     val localUrl: String?,
     val queueIndex: Int,
     val source: String,
+    val trackMediaId: String? = null,
+    val trackExtId: String? = null,
+    val albumId: String? = null,
+    val pluginInfo: NativeTrackPluginInfo? = null,
 ) {
     companion object {
         /**
@@ -49,7 +140,7 @@ internal data class NativeTrackStub(
             if (raw == null) return null
             val mediaId = raw.optString("mediaId", "").trim()
             if (mediaId.isEmpty()) return null
-            val trackId = raw.optString("trackId", "").trim()
+            val trackId = raw.optString("trackId", "").trim().take(MAX_STUB_FIELD_LENGTH)
             val itemKey = raw.optString("itemKey", "").trim().ifEmpty { mediaId }
             val source = raw.optString("source", "").trim()
             val platform = raw.optString("platform", "").trim().ifEmpty { source }
@@ -60,6 +151,19 @@ internal data class NativeTrackStub(
             }
             val durationMs = raw.optDouble("duration", 0.0).let { value ->
                 if (value.isFinite() && value > 0.0) value.toLong() else 0L
+            }
+            val trackMediaId = raw.optString("trackMediaId", "").trim()
+                .takeIf { it.isNotEmpty() }?.take(MAX_STUB_FIELD_LENGTH)
+            val trackExtId = raw.optString("trackExtId", "").trim()
+                .takeIf { it.isNotEmpty() }?.take(MAX_STUB_FIELD_LENGTH)
+            val albumId = raw.optString("albumId", "").trim()
+                .takeIf { it.isNotEmpty() }?.take(MAX_STUB_FIELD_LENGTH)
+            val isPlugin = source.equals("plugin", ignoreCase = true) ||
+                platform.equals("plugin", ignoreCase = true)
+            val pluginInfo = if (isPlugin) {
+                NativeTrackPluginInfo.fromJson(raw.optJSONObject("pluginInfo"))
+            } else {
+                null
             }
             return NativeTrackStub(
                 mediaId = mediaId,
@@ -74,6 +178,10 @@ internal data class NativeTrackStub(
                 localUrl = safeLocalUrl,
                 queueIndex = raw.optInt("queueIndex", -1),
                 source = source.ifEmpty { platform },
+                trackMediaId = trackMediaId,
+                trackExtId = trackExtId,
+                albumId = albumId,
+                pluginInfo = pluginInfo,
             )
         }
     }

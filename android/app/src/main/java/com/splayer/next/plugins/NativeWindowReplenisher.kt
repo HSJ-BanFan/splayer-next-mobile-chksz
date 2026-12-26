@@ -99,6 +99,29 @@ internal fun interface NativeStubResolver {
 }
 
 /**
+ * 原生插件沙箱兜底解析器抽象（PR-2B）
+ *
+ * 在 `NeteaseEapiClient` 返回 `NeedPluginFallback` 或遇到多平台/插件源曲目时调用
+ */
+internal interface NativePluginFallbackResolver {
+    /**
+     * 在后台线程通过插件沙箱解析播放地址
+     * @param stub - 目标曲目存根
+     * @param config - 渲染层同步的设备与音质配置
+     * @param fallbackReason - 触发兜底的原因（如 `trial_clip` / `vip_required` / `platform_qqmusic`）
+     * @returns 严格分类后的解析结果
+     */
+    fun resolve(
+        stub: NativeTrackStub,
+        config: NativeResolveConfig,
+        fallbackReason: String,
+    ): NeteaseResolveResult
+
+    /** 取消当前在途的插件调用，默认空实现 */
+    fun cancelAll() = Unit
+}
+
+/**
  * 后台按需（JIT）窗口补齐器
  *
  * 遵循「JS 优先、原生接管」策略：
@@ -113,6 +136,7 @@ internal class NativeWindowReplenisher(
     private val scheduler: NativeMainScheduler,
     private val ioExecutor: Executor,
     private val resolver: NativeStubResolver,
+    private val pluginFallbackResolver: NativePluginFallbackResolver? = null,
     private val graceDelayMs: Long = NATIVE_JIT_JS_GRACE_MS,
     private val refillThreshold: Int = NATIVE_JIT_REFILL_THRESHOLD,
     private val targetTailSize: Int = NATIVE_JIT_TARGET_TAIL_SIZE,
@@ -216,6 +240,7 @@ internal class NativeWindowReplenisher(
         replenishEpoch += 1L
         inFlight = false
         inFlightEpoch = -1L
+        pluginFallbackResolver?.cancelAll()
         bridge.logNote("原生 JIT 补窗取消 reason=$reason epoch=$replenishEpoch")
     }
 
@@ -283,6 +308,28 @@ internal class NativeWindowReplenisher(
             }
 
             if (!stub.platform.equals("netease", ignoreCase = true)) {
+                val fallback = pluginFallbackResolver
+                if (fallback != null && isPluginRoutablePlatform(stub.platform)) {
+                    when (val pluginRes = fallback.resolve(stub, activeConfig, "platform_${stub.platform}")) {
+                        is NeteaseResolveResult.Playable -> {
+                            resolved.add(NativeResolvedWindowItem(stub = stub, resolvedUrl = pluginRes.url))
+                            consecutiveFallbacks = 0
+                        }
+                        is NeteaseResolveResult.NeedPluginFallback -> {
+                            newlySkipped.add(stub.mediaId to pluginRes.reason)
+                            consecutiveFallbacks += 1
+                            if (consecutiveFallbacks >= maxConsecutiveFallbackSkips) break
+                        }
+                        is NeteaseResolveResult.TransientError -> {
+                            stoppedByTransientError = true
+                            bridge.logNote(
+                                "原生 JIT 插件解析遇瞬时错误暂停 platform=${stub.platform} trackId=${stub.trackId} msg=${pluginRes.message}",
+                            )
+                            break
+                        }
+                    }
+                    continue
+                }
                 newlySkipped.add(stub.mediaId to "unsupported_platform_${stub.platform}")
                 consecutiveFallbacks += 1
                 if (consecutiveFallbacks >= maxConsecutiveFallbackSkips) break
@@ -296,6 +343,29 @@ internal class NativeWindowReplenisher(
                 }
 
                 is NeteaseResolveResult.NeedPluginFallback -> {
+                    val fallback = pluginFallbackResolver
+                    if (fallback != null && !isStaleWorker(expectedEpoch, expectedQueueGen)) {
+                        when (val pluginRes = fallback.resolve(stub, activeConfig, result.reason)) {
+                            is NeteaseResolveResult.Playable -> {
+                                resolved.add(NativeResolvedWindowItem(stub = stub, resolvedUrl = pluginRes.url))
+                                consecutiveFallbacks = 0
+                                continue
+                            }
+                            is NeteaseResolveResult.TransientError -> {
+                                stoppedByTransientError = true
+                                bridge.logNote(
+                                    "原生 JIT 插件兜底遇瞬时错误暂停 trackId=${stub.trackId} reason=${result.reason} msg=${pluginRes.message}",
+                                )
+                                break
+                            }
+                            is NeteaseResolveResult.NeedPluginFallback -> {
+                                newlySkipped.add(stub.mediaId to "${result.reason}:${pluginRes.reason}")
+                                consecutiveFallbacks += 1
+                                if (consecutiveFallbacks >= maxConsecutiveFallbackSkips) break
+                                continue
+                            }
+                        }
+                    }
                     newlySkipped.add(stub.mediaId to result.reason)
                     consecutiveFallbacks += 1
                     if (consecutiveFallbacks >= maxConsecutiveFallbackSkips) break
@@ -373,6 +443,13 @@ internal class NativeWindowReplenisher(
             bridge.isAppInForeground() ||
             expectedEpoch != replenishEpoch
 
+    private fun isPluginRoutablePlatform(platform: String): Boolean {
+        val key = platform.trim().lowercase()
+        return key == "plugin" ||
+            key.startsWith("plugin:") ||
+            key in PLUGIN_ROUTABLE_PLATFORMS
+    }
+
     private fun recordSkipped(mediaId: String) {
         skippedMediaIds.add(mediaId)
         while (skippedMediaIds.size > MAX_NATIVE_QUEUE_STUBS) {
@@ -381,5 +458,19 @@ internal class NativeWindowReplenisher(
             first.next()
             first.remove()
         }
+    }
+
+    companion object {
+        private val PLUGIN_ROUTABLE_PLATFORMS = setOf(
+            "qqmusic",
+            "qq",
+            "tx",
+            "kugou",
+            "kg",
+            "kuwo",
+            "kw",
+            "migu",
+            "mg",
+        )
     }
 }
