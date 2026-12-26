@@ -7,6 +7,9 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// 允许 QA 通过 -PqaApplicationId 构建隔离测试包，默认保持正式包名
+def qaApplicationId = project.findProperty("qaApplicationId")?.toString()?.trim()
+
 // 复用渲染层网易云协议常量，避免原生侧重复维护高熵字符串
 def neteaseConfigFile = rootProject.file("../src/platform/android/online/netease/config.ts")
 if (!neteaseConfigFile.isFile()) {
@@ -92,7 +95,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId "com.splayer.next"
+        applicationId qaApplicationId ?: "com.splayer.next"
         minSdkVersion rootProject.ext.minSdkVersion
         // 无 CI 注入，发版时手动递增：覆盖安装要求版本号不降低
         versionCode 14
