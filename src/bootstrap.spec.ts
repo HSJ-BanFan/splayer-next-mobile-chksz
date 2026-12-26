@@ -6,6 +6,7 @@ const application = vi.hoisted(() => ({
   startApplication: vi.fn(),
 }));
 vi.mock("./main", () => application);
+vi.mock("./platform", () => ({ installPlatformBridge: vi.fn().mockResolvedValue(undefined) }));
 
 let finishEntrance: () => void;
 let finishMount: () => void;
@@ -70,11 +71,14 @@ describe("单窗口启动过渡", () => {
   it("隐藏态冷启动不等待入场或淡出动画，正常移交播放且不误报超时", async () => {
     vi.useFakeTimers();
     setHidden(true);
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 0),
+    );
     await import("./bootstrap");
     await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
     finishMount();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(startupComplete).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(startupComplete).toHaveBeenCalledOnce());
     expect(application.startApplication).toHaveBeenCalledOnce();
     expect(document.getElementById("app-loading")).toBeNull();
     expect(document.getElementById("app")!.inert).toBe(false);
@@ -97,6 +101,7 @@ describe("单窗口启动过渡", () => {
   });
 
   it("淡出等待期间隐藏页面会立即完成启动并清理监听", async () => {
+    const addListener = vi.spyOn(document, "addEventListener");
     const removeListener = vi.spyOn(document, "removeEventListener");
     await import("./bootstrap");
     await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
@@ -109,8 +114,29 @@ describe("单窗口启动过渡", () => {
     await flushPromises();
     expect(startupComplete).toHaveBeenCalledOnce();
     expect(document.getElementById("app-loading")).toBeNull();
-    expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    for (const [type, listener] of addListener.mock.calls) {
+      if (type === "visibilitychange") {
+        expect(removeListener).toHaveBeenCalledWith(type, listener);
+      }
+    }
     setHidden(false);
+    expect(startupFailed).not.toHaveBeenCalled();
+  });
+
+  it("隐藏放行后取消淡出动画不会产生未处理拒绝或启动失败", async () => {
+    let rejectFade: (reason: Error) => void;
+    const finished = new Promise<void>((_, reject) => {
+      rejectFade = reject;
+    });
+    const cancel = vi.fn(() => rejectFade(new Error("动画取消")));
+    animate.mockReturnValue({ finished, cancel } as unknown as Animation);
+    setHidden(true);
+    await import("./bootstrap");
+    await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
+    finishMount();
+    await vi.waitFor(() => expect(startupComplete).toHaveBeenCalledOnce());
+    await flushPromises();
+    expect(cancel).toHaveBeenCalledOnce();
     expect(startupFailed).not.toHaveBeenCalled();
   });
 

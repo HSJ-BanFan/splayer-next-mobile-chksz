@@ -39,7 +39,29 @@ const waitFrames = (count: number, budgetMs: number): Promise<boolean> =>
     step(count);
   });
 
-/** 显示启动层并在首屏就绪后移交播放控制，避免静态导入 Vue 或业务模块 */
+/**
+ * 等待启动动画完成，页面隐藏时立即放行
+ * @param finished - 动画完成信号，仍订阅它以处理隐藏放行后的取消
+ */
+const waitAnimationOrHidden = async (finished: Promise<unknown>): Promise<void> => {
+  let release: () => void;
+  const hidden = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  /** 页面隐藏后动画可能暂停，不再让动画阻塞启动 */
+  const onVisibilityChange = (): void => {
+    if (document.hidden) release();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  onVisibilityChange();
+  try {
+    await Promise.race([finished, hidden]);
+  } finally {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
+};
+
+/** 显示启动层并在首屏就绪后移交播放控制，隐藏时跳过动画等待 */
 export const bootstrap = async (): Promise<void> => {
   await installPlatformBridge();
   const splash = document.getElementById("app-loading")!;
@@ -73,9 +95,11 @@ export const bootstrap = async (): Promise<void> => {
     await window.api.window.ready();
     splash.classList.add("started");
     // 只等待有限入场动画，循环圆点不参与就绪判定。
-    const entrance = Promise.allSettled(
-      Array.from(splash.querySelectorAll(".entrance")).flatMap((element) =>
-        element.getAnimations().map((animation) => animation.finished),
+    const entrance = waitAnimationOrHidden(
+      Promise.allSettled(
+        Array.from(splash.querySelectorAll(".entrance")).flatMap((element) =>
+          element.getAnimations().map((animation) => animation.finished),
+        ),
       ),
     );
     // 先提交动画首帧，再解析业务模块，避免热缓存下模块求值抢占入场。
@@ -92,7 +116,7 @@ export const bootstrap = async (): Promise<void> => {
       easing: "ease-out",
       fill: "forwards",
     });
-    await fade.finished;
+    await waitAnimationOrHidden(fade.finished);
     clearTimeout(timeout);
     splash.remove();
     fade.cancel();
