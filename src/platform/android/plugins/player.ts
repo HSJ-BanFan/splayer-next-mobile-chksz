@@ -211,6 +211,72 @@ export interface NativeNextWindowOptions {
   loop: boolean;
 }
 
+/** 原生元数据队列单曲存根，仅保存身份、展示元数据与可选本机稳定地址 */
+export interface NativeTrackStub {
+  /** 与 playbackOccurrence 对齐的唯一媒体项标识 */
+  mediaId: string;
+  /** 歌词归属键（规范曲目身份） */
+  itemKey: string;
+  /** 曲目业务 id */
+  trackId: string;
+  /** 曲目所属平台（netease / qqmusic / kugou / kuwo / migu / local / streaming / plugin） */
+  platform: string;
+  /** 曲目标题 */
+  title: string;
+  /** 艺术家展示串 */
+  artist: string;
+  /** 专辑名 */
+  album: string;
+  /** 时长毫秒 */
+  duration: number;
+  /** 原生可读封面地址 */
+  coverUrl?: string | null;
+  /** 已知本机文件/缓存 URI（仅限 file:// 或 content://），不含带时效的在线直链 */
+  localUrl?: string;
+  /** 在渲染层队列中的准确下标 */
+  queueIndex: number;
+  /** 曲目来源标识 */
+  source: string;
+}
+
+/** 渲染层推送到原生的元数据队列快照 */
+export interface NativeQueueSnapshotOptions {
+  /** 从当前曲起步按实际播放顺序排列的曲目存根，最多 200 条 */
+  stubs: NativeTrackStub[];
+  /** 当前曲目的 mediaId */
+  currentMediaId: string;
+  /** 当前曲目在渲染层队列中的下标 */
+  currentIndex: number;
+  /** 当前播放模式标识 */
+  playMode: string;
+  /** 存根列表是否覆盖完整一轮队列且允许循环绕回 */
+  loopWindow: boolean;
+  /** 单调递增快照代次 */
+  generation: number;
+}
+
+/** 渲染层同步到原生的后台取址配置快照 */
+export interface NativeResolveConfigOptions {
+  /** 运行时总开关，false 时禁用原生后台 JIT 解析 */
+  enabled: boolean;
+  /** 兼容别名，与 enabled 含义一致 */
+  nativeBackgroundResolverEnabled?: boolean;
+  /** 网易云设备标识 */
+  deviceId: string;
+  /** 网易云匿名用户标识 */
+  nuid: string;
+  /** 网易云音质档位 */
+  level: string;
+  /** 期望编码格式 */
+  encodeType: string;
+  /** 客户端伪装系统版本 */
+  osver: string;
+  /** 客户端伪装应用版本 */
+  appver: string;
+  /** 客户端伪装渠道 */
+  channel: string;
+}
+
 /** 原生播放器插件，底层为 Media3 ExoPlayer + MediaSessionService */
 export interface SplayerPlayerPlugin {
   /** 载入曲目 */
@@ -279,6 +345,10 @@ export interface SplayerPlayerPlugin {
   setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
   /** 确认渲染层已接管播放错误，取消原生兜底跳下一首倒计时 */
   acknowledgeError: (options?: { token?: string }) => Promise<void>;
+  /** 下发不含在线直链的元数据队列快照，供后台原生 JIT 按需补窗 */
+  setNativeQueueSnapshot: (options: NativeQueueSnapshotOptions) => Promise<void>;
+  /** 下发原生后台取址所需的设备、音质与总开关配置 */
+  setNativeResolveConfig: (options: NativeResolveConfigOptions) => Promise<void>;
 }
 
 /** 原生播放器代理 */

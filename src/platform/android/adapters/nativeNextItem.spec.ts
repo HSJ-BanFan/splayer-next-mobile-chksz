@@ -3,7 +3,11 @@ import { createPinia, setActivePinia } from "pinia";
 import type { Track } from "@shared/types/player";
 import type { ResolvedTrackSource } from "@/services/audioSource";
 import { trackIdentity } from "@/utils/track/identity";
-import type { NativeNextWindowOptions } from "../plugins/player";
+import type {
+  NativeNextWindowOptions,
+  NativeQueueSnapshotOptions,
+  NativeResolveConfigOptions,
+} from "../plugins/player";
 
 const resolveTrackSource =
   vi.fn<(track: Track, options?: unknown) => Promise<ResolvedTrackSource | null>>();
@@ -19,15 +23,23 @@ const setNextItems = vi.fn<
 }));
 const clearNextItem = vi.fn<() => Promise<void>>(async () => undefined);
 const setRepeatMode = vi.fn<(options: { mode: string }) => Promise<void>>(async () => undefined);
+const setNativeQueueSnapshot = vi.fn<(options: NativeQueueSnapshotOptions) => Promise<void>>(
+  async () => undefined,
+);
+const setNativeResolveConfig = vi.fn<(options: NativeResolveConfigOptions) => Promise<void>>(
+  async () => undefined,
+);
+const mockSettings = {
+  preset: { skipKeywordsSongs: false, skipTrackKeywords: [] as string[] },
+  player: { songLevel: "hq" as "lq" | "sq" | "hq" | "lossless" | "hi-res" },
+};
 
 vi.mock("@/services/audioSource", () => ({
   resolveTrackSource: (track: Track, options?: unknown) => resolveTrackSource(track, options),
 }));
 
 vi.mock("@/stores/settings", () => ({
-  useSettingsStore: () => ({
-    preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
-  }),
+  useSettingsStore: () => mockSettings,
 }));
 
 vi.mock("../plugins/player", () => ({
@@ -35,6 +47,10 @@ vi.mock("../plugins/player", () => ({
     setNextItems: (options: NativeNextWindowOptions) => setNextItems(options),
     clearNextItem: () => clearNextItem(),
     setRepeatMode: (options: { mode: string }) => setRepeatMode(options),
+    setNativeQueueSnapshot: (options: NativeQueueSnapshotOptions) =>
+      setNativeQueueSnapshot(options),
+    setNativeResolveConfig: (options: NativeResolveConfigOptions) =>
+      setNativeResolveConfig(options),
   },
   onPlayerEvent: vi.fn(),
 }));
@@ -382,5 +398,90 @@ describe("Android 原生预置窗口（nativeNextItem）", () => {
     expect(armed).toHaveLength(10);
     expect(armed[0]?.url).toBe("file:///cache/songs/track-1.mp3");
     expect(armed[4]?.url).toBe("https://cdn.test/_capacitor_file_/track-5.mp3");
+  });
+
+  it("syncNativeQueueSnapshot 最多推送 200 条元数据存根，不携带在线直链且保留本机 URI", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence, getPlaybackOccurrenceKey } =
+      await import("./playbackOccurrence");
+    const { syncNativeQueueSnapshot } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 240 }, (_, index) =>
+      index === 1 ? makeLocalTrack("local-1") : makeOnlineTrack(index),
+    );
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.playIndex = 0;
+
+    await syncNativeQueueSnapshot();
+
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(1);
+    const snapshot = setNativeQueueSnapshot.mock.calls[0]?.[0];
+    expect(snapshot?.stubs).toHaveLength(200);
+    expect(snapshot?.currentMediaId).toBe("root-token");
+    expect(snapshot?.currentIndex).toBe(0);
+    expect(snapshot?.loopWindow).toBe(false);
+    expect(snapshot?.generation).toBeGreaterThan(0);
+    // 在线曲目不含 localUrl，本地曲目带标准 file:// URI
+    expect(snapshot?.stubs[0]?.localUrl).toBeUndefined();
+    expect(snapshot?.stubs[1]?.localUrl).toBe("file:///music/local-1.mp3");
+    expect(snapshot?.stubs[1]?.mediaId).toBe(getPlaybackOccurrenceKey(1));
+    expect(snapshot?.stubs[1]?.queueIndex).toBe(1);
+  });
+
+  it("syncNativeQueueSnapshot 在仅元数据变化时也会重新推送并递增代次", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { syncNativeQueueSnapshot } = await import("./nativeNextItem");
+
+    const first = makeOnlineTrack(0);
+    setQueue([first]);
+    beginPlaybackOccurrence("root-token", 0, [trackIdentity(first)]);
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.playIndex = 0;
+
+    await syncNativeQueueSnapshot();
+    const firstGeneration = setNativeQueueSnapshot.mock.calls[0]?.[0]?.generation;
+    setQueue([{ ...first, title: "更新后的标题" }]);
+    await syncNativeQueueSnapshot();
+
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(2);
+    expect(setNativeQueueSnapshot.mock.calls[1]?.[0]?.stubs[0]?.title).toBe("更新后的标题");
+    expect(setNativeQueueSnapshot.mock.calls[1]?.[0]?.generation).toBeGreaterThan(
+      firstGeneration ?? 0,
+    );
+  });
+
+  it("syncNativeResolveConfig 同步音质档位、客户端伪装参数与运行时总开关", async () => {
+    mockSettings.player.songLevel = "lossless";
+    const { syncNativeResolveConfig, setNativeBackgroundResolverEnabled } =
+      await import("./nativeNextItem");
+
+    await syncNativeResolveConfig();
+    expect(setNativeResolveConfig).toHaveBeenCalledTimes(1);
+    const first = setNativeResolveConfig.mock.calls[0]?.[0];
+    expect(first?.enabled).toBe(true);
+    expect(first?.nativeBackgroundResolverEnabled).toBe(true);
+    expect(first?.level).toBe("lossless");
+    expect(first?.encodeType).toBe("flac");
+    expect(first?.osver).toBe("14");
+    expect(first?.deviceId.length).toBeGreaterThan(0);
+    expect(first?.nuid.length).toBeGreaterThan(0);
+
+    await setNativeBackgroundResolverEnabled(false);
+    expect(setNativeResolveConfig).toHaveBeenCalledTimes(2);
+    expect(setNativeResolveConfig.mock.calls[1]?.[0]?.enabled).toBe(false);
+    mockSettings.player.songLevel = "hq";
   });
 });

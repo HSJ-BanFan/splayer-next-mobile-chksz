@@ -175,6 +175,13 @@ internal object SplayerPlayerBridge {
     /** 自身采集服务正在使用的录音会话，旁路识别其他应用录音时据此排除自己 */
     val ownRecordingSessionIds: MutableSet<Int> =
         java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** 进程级共享原生元数据队列，服务尚未启动时也可安全缓存渲染层推送的快照 */
+    val nativeTrackQueue: NativeTrackQueue = NativeTrackQueue()
+
+    /** 渲染层同步的原生后台取址配置快照（含运行时总开关） */
+    @Volatile
+    var nativeResolveConfig: NativeResolveConfig = NativeResolveConfig()
 }
 
 /**
@@ -531,6 +538,50 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 最近一次原生自动切歌尚未真正出声的曲目令牌，用于在切歌后迟到的 BUFFERING 时补挂看门狗 */
     private var pendingTransitionToken: String = ""
+
+    /** 后台 JIT 补窗专用单线程 IO 执行器，严禁阻塞 ExoPlayer 主线程或 Binder */
+    private val nativeReplenishExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "splayer-native-jit").apply { isDaemon = true }
+    }
+
+    /** 进程级共享网易云原生 eapi 客户端，复用 SplayerHttpClients 的持久化 CookieJar */
+    private val neteaseEapiClient by lazy { NeteaseEapiClient.forContext(applicationContext) }
+
+    /** 后台按需窗口补齐器，WebView 冻结后按 JS 优先策略在后台接管补窗 */
+    private val nativeWindowReplenisher by lazy {
+        NativeWindowReplenisher(
+            queue = SplayerPlayerBridge.nativeTrackQueue,
+            bridge = object : NativeReplenishPlayerBridge {
+                override fun isAppInForeground(): Boolean = appInForeground
+                override fun wantsPlay(): Boolean = wantsPlay
+                override fun isRepeatOne(): Boolean = repeatOne
+                override fun isLoopWindowArmed(): Boolean = loopWindow
+                override fun currentMediaId(): String = player?.currentMediaItem?.mediaId.orEmpty()
+                override fun tailMediaIds(): List<String> = player?.let { tailIds(it) }.orEmpty()
+                override fun appendResolvedItems(items: List<NativeResolvedWindowItem>) {
+                    appendNativeReplenishedItems(items)
+                }
+
+                override fun logNote(message: String) {
+                    ProcessGuard.note(this@SplayerPlaybackService, message)
+                }
+            },
+            scheduler = object : NativeMainScheduler {
+                override fun postDelayed(delayMs: Long, task: Runnable): NativeCancellable {
+                    mainHandler.postDelayed(task, delayMs)
+                    return NativeCancellable { mainHandler.removeCallbacks(task) }
+                }
+
+                override fun post(task: Runnable) {
+                    mainHandler.post(task)
+                }
+            },
+            ioExecutor = nativeReplenishExecutor,
+            resolver = NativeStubResolver { stub, cfg ->
+                neteaseEapiClient.resolveSongUrl(stub.trackId, cfg, stub.durationMs)
+            },
+        )
+    }
 
     /** 后台播放出错后延迟执行的原生兜底跳下一首任务 */
     private var backgroundErrorSkipTask: Runnable? = null
@@ -1372,6 +1423,7 @@ class SplayerPlaybackService : MediaSessionService() {
     fun onAppForeground() {
         appInForeground = true
         SplayerPlayerBridge.appInForeground = true
+        nativeWindowReplenisher.onAppForeground()
         cancelBackgroundErrorSkip()
         consecutiveBackgroundErrorSkips = 0
         val kind = focusWatchKind()
@@ -1418,10 +1470,11 @@ class SplayerPlaybackService : MediaSessionService() {
         scheduleFocusReclaim(max(settleRemaining, quietRemaining))
     }
 
-    /** 应用退到后台时恢复后台续播去抖 */
+    /** 应用退到后台时恢复后台续播去抖，并在尾部余量偏低时启动原生 JIT 补窗观察 */
     fun onAppBackground() {
         appInForeground = false
         SplayerPlayerBridge.appInForeground = false
+        nativeWindowReplenisher.maybeSchedule("app_background")
     }
 
     /**
@@ -1499,6 +1552,7 @@ class SplayerPlaybackService : MediaSessionService() {
             mainHandler.removeCallbacks(networkRecoverTask)
             mainHandler.postDelayed(networkRecoverTask, NATIVE_NETWORK_RECOVER_DELAY_MS)
         }
+        nativeWindowReplenisher.maybeSchedule("network_available")
     }
 
     /** WebView 冻结导致渲染层未在宽限期内接管时，由原生从断流位置重连当前媒体项 */
@@ -1771,6 +1825,7 @@ class SplayerPlaybackService : MediaSessionService() {
         SplayerPlayerBridge.service = this
         // 播放服务可能先于 Activity 启动或被系统单独重建，冷启动时从桥接单例恢复前后台状态
         appInForeground = SplayerPlayerBridge.appInForeground
+        nativeWindowReplenisher.updateConfig(SplayerPlayerBridge.nativeResolveConfig)
         // 进程重启后渲染层可能晚于服务恢复，先从偏好里读回上次选择的音频模式
         activeAudioMode = AudioFocusModeStore.read(this)
         SplayerPlayerBridge.audioMode = activeAudioMode
@@ -2021,6 +2076,8 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.removeCallbacks(notificationKeepAliveTask)
         mainHandler.removeCallbacks(networkRecoverTask)
         cancelBackgroundErrorSkip()
+        nativeWindowReplenisher.release()
+        nativeReplenishExecutor.shutdownNow()
         lyricTimelines.clear()
         cancelTransitionWatchdog()
         if (networkCallbackRegistered) {
@@ -2090,6 +2147,7 @@ class SplayerPlaybackService : MediaSessionService() {
         // 换曲前还在跑的淡入淡出与旧中断观察必须作废，否则收尾回调会把新曲的音量改掉
         cancelTransitionWatchdog()
         cancelBackgroundErrorSkip()
+        nativeWindowReplenisher.onQueueReset()
         consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         clearFocusObservationState()
@@ -2137,13 +2195,14 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         exo.playWhenReady = autoPlay
         exo.prepare()
+        if (autoPlay) nativeWindowReplenisher.maybeSchedule("prepare")
 
         val timeout = Runnable { failPrepared("载入超时") }
         prepareTimeoutTask = timeout
         mainHandler.postDelayed(timeout, PREPARE_TIMEOUT_MS)
     }
 
-    /** 开始播放，从暂停或停止态起步时按设置淡入 */
+    /** 开始播放，从暂停或停止态起步时按设置淡入，并补查后台原生 JIT 窗口 */
     fun play() {
         if (player == null) return
         ensureEqualizerApplied()
@@ -2153,6 +2212,7 @@ class SplayerPlaybackService : MediaSessionService() {
         clearFocusObservationState()
         acquireFocusForPlayback()
         startPlayback()
+        nativeWindowReplenisher.maybeSchedule("play")
     }
 
     /** 在当前已拿到焦点的前提下起播，负责淡入与瞬时音量处理 */
@@ -2234,6 +2294,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val exo = player ?: return
         cancelTransitionWatchdog()
         cancelBackgroundErrorSkip()
+        nativeWindowReplenisher.onQueueReset()
         consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         failPrepared("播放已停止")
@@ -2288,6 +2349,7 @@ class SplayerPlaybackService : MediaSessionService() {
      * @param loop - 窗口是否覆盖完整一轮队列，为 true 时曲尾交给播放器整体循环
      */
     fun applyNextWindow(items: List<NextWindowItem>, loop: Boolean) {
+        nativeWindowReplenisher.onJsWindowRefilled()
         val exo = player ?: return
         val current = exo.currentMediaItem?.mediaId ?: return
         // 重复预置当前曲会白占一个队列项，也会让通知栏下一首原地打转
@@ -2337,11 +2399,92 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 撤销预置的整个窗口，队列变更、单曲循环或随机模式切换时调用 */
     fun clearNextItem() {
+        nativeWindowReplenisher.onQueueReset()
         val exo = player ?: return
         loopWindow = false
         applyPlaybackMode()
         clearWindow(exo)
         pruneLyricTimelines()
+    }
+
+    /** 渲染层推送新的原生元数据队列快照时重置并按需触发后台 JIT 检查 */
+    internal fun onNativeQueueSnapshotUpdated() {
+        mainHandler.post {
+            nativeWindowReplenisher.onQueueReset()
+            nativeWindowReplenisher.maybeSchedule("snapshot_updated")
+        }
+    }
+
+    /** 渲染层更新原生后台取址配置（含运行时总开关）时立即同步 */
+    internal fun onNativeResolveConfigUpdated(config: NativeResolveConfig) {
+        mainHandler.post {
+            nativeWindowReplenisher.updateConfig(config)
+            if (config.enabled) {
+                nativeWindowReplenisher.maybeSchedule("config_updated")
+            }
+        }
+    }
+
+    /**
+     * 在 ExoPlayer 主线程将后台 JIT 解析得到的曲目追加到队列尾部并裁剪已播项
+     * @param items - 保留原 mediaId / itemKey / trackId / queueIndex 的解析结果
+     */
+    private fun appendNativeReplenishedItems(items: List<NativeResolvedWindowItem>) {
+        val exo = player ?: return
+        val current = exo.currentMediaItem?.mediaId ?: return
+        val existingTail = tailIds(exo).toSet()
+        var appended = false
+        for (resolved in items) {
+            val stub = resolved.stub
+            if (stub.mediaId.isEmpty() || stub.mediaId == current || stub.mediaId in existingTail) {
+                continue
+            }
+            val nextItem = NextWindowItem(
+                url = resolved.resolvedUrl,
+                headers = emptyMap(),
+                mediaId = stub.mediaId,
+                metadata = buildMetadataFromStub(stub),
+                lyricKey = stub.itemKey,
+            )
+            exo.addMediaSource(sourceOf(nextItem))
+            appended = true
+        }
+        if (appended) {
+            prunePlayedItems(exo)
+            armedMediaIds = tailIds(exo)
+            pruneLyricTimelines()
+        }
+    }
+
+    /**
+     * 将原生元数据存根转换为与渲染层 `buildMetadata` 等价的 MediaMetadata
+     * @param stub - 原生队列存根
+     * @returns 携带完整 extras 与封面 URI 的媒体元数据
+     */
+    private fun buildMetadataFromStub(stub: NativeTrackStub): MediaMetadata {
+        val builder = MediaMetadata.Builder()
+            .setTitle(stub.title.ifEmpty { null })
+            .setArtist(stub.artist.ifEmpty { null })
+            .setAlbumTitle(stub.album.ifEmpty { null })
+            .setDurationMs(if (stub.durationMs > 0L) stub.durationMs else null)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+        val extras = Bundle()
+        if (stub.trackId.isNotEmpty()) extras.putString(EXTRA_TRACK_ID, stub.trackId)
+        if (stub.source.isNotEmpty()) extras.putString(EXTRA_SOURCE, stub.source)
+        if (stub.itemKey.isNotEmpty()) extras.putString(EXTRA_ITEM_KEY, stub.itemKey)
+        if (stub.queueIndex >= 0) extras.putInt(EXTRA_QUEUE_INDEX, stub.queueIndex)
+        if (!extras.isEmpty) builder.setExtras(extras)
+        val coverUrl = stub.coverUrl
+        if (!coverUrl.isNullOrEmpty()) {
+            val artwork = if (coverUrl.startsWith("http", ignoreCase = true)) {
+                Uri.parse(coverUrl)
+            } else {
+                resolveCompatUri(coverUrl)
+            }
+            runCatching { builder.setArtworkUri(artwork) }
+        }
+        return builder.build()
     }
 
     /**
@@ -3277,6 +3420,7 @@ class SplayerPlaybackService : MediaSessionService() {
         if (exo.isPlaying) {
             mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
         }
+        nativeWindowReplenisher.maybeSchedule("transition")
     }
 
     /**
@@ -4268,6 +4412,35 @@ class SplayerPlayerPlugin : Plugin() {
         SplayerPlayerBridge.audioMode = mode
         AudioFocusModeStore.write(context, mode)
         SplayerPlayerBridge.service?.onAudioModeChanged(mode)
+        call.resolve()
+    }
+
+    /**
+     * 同步原生元数据队列快照（不含会过期的在线音频直链），供后台 JIT 按需补窗使用
+     *
+     * 只写入桥接单例并在服务存活时通知，不主动绑定前台服务，避免启动期无故拉起通知栏
+     * @param call - stubs / currentMediaId / currentIndex / playMode / loopWindow / generation
+     */
+    @PluginMethod
+    fun setNativeQueueSnapshot(call: PluginCall) {
+        val snapshot = NativeQueueSnapshot.fromJson(call.data)
+        if (SplayerPlayerBridge.nativeTrackQueue.update(snapshot)) {
+            SplayerPlayerBridge.service?.onNativeQueueSnapshotUpdated()
+        }
+        call.resolve()
+    }
+
+    /**
+     * 同步原生后台取址配置（设备标识、音质档位与运行时总开关）
+     *
+     * 只写入桥接单例并在服务存活时通知，不主动绑定前台服务
+     * @param call - enabled / deviceId / nuid / level / encodeType / osver / appver / channel
+     */
+    @PluginMethod
+    fun setNativeResolveConfig(call: PluginCall) {
+        val config = NativeResolveConfig.fromJson(call.data)
+        SplayerPlayerBridge.nativeResolveConfig = config
+        SplayerPlayerBridge.service?.onNativeResolveConfigUpdated(config)
         call.resolve()
     }
 

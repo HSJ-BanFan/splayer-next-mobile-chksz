@@ -7,6 +7,17 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// 复用渲染层网易云协议常量，避免原生侧重复维护高熵字符串
+def neteaseConfigFile = rootProject.file("../src/platform/android/online/netease/config.ts")
+if (!neteaseConfigFile.isFile()) {
+    throw new GradleException("找不到网易云协议常量文件: ${neteaseConfigFile}")
+}
+def neteaseEapiKeyMatcher = neteaseConfigFile.text =~ /export const EAPI_KEY = "([^"]+)"/
+if (!neteaseEapiKeyMatcher.find()) {
+    throw new GradleException("网易云协议常量文件缺少 EAPI_KEY: ${neteaseConfigFile}")
+}
+def neteaseEapiKey = neteaseEapiKeyMatcher.group(1)
+
 // 发行签名信息放在 android/keystore.properties，不进版本库
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 def keystoreProperties = new Properties()
@@ -24,12 +35,16 @@ android {
         // 无 CI 注入，发版时手动递增：覆盖安装要求版本号不降低
         versionCode 14
         versionName "1.2.13"
+        buildConfigField "String", "NETEASE_EAPI_KEY", "\"${neteaseEapiKey}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig true
     }
     signingConfigs {
         release {

@@ -6,8 +6,18 @@ import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSo
 import { queue, queueEntries } from "@/stores/queue";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { useUserStore } from "@/stores/user";
+import type { QualityLevel } from "@/utils/quality";
 import { trackIdentity } from "@/utils/track/identity";
-import { playerPlugin, type NativeNextItemOptions } from "../plugins/player";
+import { ANDROID_CLIENT } from "../online/netease/config";
+import { getDeviceId, getNuid } from "../online/netease/session";
+import {
+  playerPlugin,
+  type NativeNextItemOptions,
+  type NativeQueueSnapshotOptions,
+  type NativeResolveConfigOptions,
+  type NativeTrackStub,
+} from "../plugins/player";
 import { isLocalMediaUrl, toNativeMediaUrl } from "./localMediaUri";
 import { getPlaybackOccurrenceKey, syncPlaybackOccurrenceQueue } from "./playbackOccurrence";
 import { resolveStreamingPlaybackSource } from "./streaming";
@@ -34,6 +44,36 @@ const REMOTE_WINDOW_SIZE = 6;
 
 /** 在线窗口剩余后续曲目少于该值时触发滚动补窗，防止退后台前窗口已见底 */
 const REMOTE_REFILL_THRESHOLD = 3;
+
+/** 推送到原生的元数据队列存根上限，覆盖长歌单后台连播同时控制桥接与内存体积 */
+const MAX_NATIVE_QUEUE_STUBS = 200;
+
+/** 已知本机缓存/下载 URI 内存缓存上限，避免长期运行无限增长 */
+const MAX_KNOWN_LOCAL_URLS = 500;
+
+/** 项目音质档位映射到网易云 song/url v1 level 参数 */
+const NETEASE_LEVEL_BY_QUALITY: Record<QualityLevel, string> = {
+  lq: "standard",
+  sq: "higher",
+  hq: "exhigh",
+  lossless: "lossless",
+  "hi-res": "hires",
+};
+
+/** 运行时总开关，默认开启，供紧急降级或测试关闭原生后台 JIT 取址 */
+let nativeBackgroundResolverEnabled = true;
+
+/** 原生元数据队列快照递增代次，以时间基准起步，WebView 重建后仍可高于旧实例 */
+let snapshotGeneration = Date.now() * 1_000;
+
+/** 上一次推送给原生的快照签名，未变化时跳过重复桥接 */
+let lastSnapshotSignature = "";
+
+/** 上一次推送给原生的取址配置签名，未变化时跳过重复桥接 */
+let lastResolveConfigSignature = "";
+
+/** 已确认落盘的曲目本机 URI 缓存，键为规范曲目身份，只保存通过 isLocalMediaUrl 校验的地址 */
+const knownLocalUrls = new Map<string, string>();
 
 /** 已预置的窗口曲目标识，顺序与原生队列一致 */
 let armedIds: string[] = [];
@@ -102,6 +142,213 @@ const isLocalResolvedSource = (resolved: ResolvedTrackSource): boolean =>
   isLocalMediaUrl(resolved.source);
 
 /**
+ * 记录已确认的本机稳定 URI（本地文件 / 已下载 / 磁盘缓存），超限时淘汰最早条目
+ * @param identity - 规范曲目身份
+ * @param url - 已归一化的原生本机 URI
+ */
+const rememberKnownLocalUrl = (identity: string, url: string): void => {
+  if (!identity || !isLocalMediaUrl(url)) return;
+  knownLocalUrls.delete(identity);
+  knownLocalUrls.set(identity, url);
+  while (knownLocalUrls.size > MAX_KNOWN_LOCAL_URLS) {
+    const oldest = knownLocalUrls.keys().next().value;
+    if (oldest === undefined) break;
+    knownLocalUrls.delete(oldest);
+  }
+};
+
+/**
+ * 读取曲目已知的本机稳定 URI（零异步 I/O，绝不返回会过期的在线链接）
+ * @param track - 目标曲目
+ * @returns 原生可读的 `file://` 或 `content://` 地址，无本机文件时为 undefined
+ */
+const knownLocalUrlForTrack = (track: Track): string | undefined => {
+  if (track.source === "local") {
+    const raw = track.cueAudioPath ?? track.path;
+    if (raw && isLocalMediaUrl(raw)) return toNativeMediaUrl(raw);
+    return undefined;
+  }
+  const cached = knownLocalUrls.get(trackIdentity(track));
+  return cached && isLocalMediaUrl(cached) ? cached : undefined;
+};
+
+/**
+ * 推导当前播放模式标识，随快照同步给原生用于日志与策略识别
+ * @returns 播放模式字符串
+ */
+const resolveNativePlayMode = (): string => {
+  const status = useStatusStore();
+  if (status.fmMode) return "fm";
+  if (status.repeatMode === "one") return "one";
+  if (status.heartMode) return "heart";
+  if (status.shuffleMode) return "shuffle";
+  return status.repeatMode;
+};
+
+/**
+ * 沿当前播放模式收集最多 200 首曲目的元数据存根（从当前曲目起步）
+ * @returns 存根序列与是否构成整轮循环
+ */
+const collectNativeQueueStubs = (): {
+  stubs: NativeTrackStub[];
+  currentMediaId: string;
+  currentIndex: number;
+  loopWindow: boolean;
+} => {
+  const status = useStatusStore();
+  const settings = useSettingsStore();
+  const list = queue.value;
+  if (
+    list.length === 0 ||
+    status.playIndex < 0 ||
+    status.playIndex >= list.length ||
+    status.fmMode ||
+    status.repeatMode === "one" ||
+    status.state === "stopped" ||
+    status.state === "idle"
+  ) {
+    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false };
+  }
+  syncPlaybackOccurrenceQueue(
+    list.map((track) => trackIdentity(track)),
+    status.playIndex,
+  );
+  const currentMediaId = getPlaybackOccurrenceKey(status.playIndex);
+  if (!currentMediaId) {
+    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false };
+  }
+
+  const context = {
+    queue: list,
+    fmMode: status.fmMode,
+    heartMode: status.heartMode,
+    heartModeWantMore: status.heartModeWantMore,
+    playedOnce: status.heartMode ? queueEntries.value.map((item) => Boolean(item.playedOnce)) : [],
+    skipKeywordsSongs: settings.preset.skipKeywordsSongs,
+    skipTrackKeywords: settings.preset.skipTrackKeywords,
+    shuffleMode: status.shuffleMode,
+  };
+  const entries: NextWindowEntry[] = [{ track: list[status.playIndex], index: status.playIndex }];
+  const visited = new Set<number>([status.playIndex]);
+  let index = status.playIndex;
+  let covered = false;
+  for (let step = 1; step < MAX_NATIVE_QUEUE_STUBS; step += 1) {
+    const next = getNextTrackCandidate({ ...context, playIndex: index });
+    if (!next) break;
+    if (visited.has(next.index)) {
+      covered = next.index === status.playIndex;
+      break;
+    }
+    visited.add(next.index);
+    entries.push({ track: next.track, index: next.index });
+    index = next.index;
+  }
+
+  const stubs: NativeTrackStub[] = [];
+  for (const entry of entries) {
+    const mediaId = getPlaybackOccurrenceKey(entry.index);
+    if (!mediaId) continue;
+    const { track } = entry;
+    const localUrl = knownLocalUrlForTrack(track);
+    stubs.push({
+      mediaId,
+      itemKey: trackIdentity(track),
+      trackId: track.id,
+      platform: track.source,
+      title: track.title,
+      artist: track.artists.map((artist) => artist.name).join(" / "),
+      album: track.album?.name ?? "",
+      duration: track.duration ?? 0,
+      coverUrl: nativeCoverUrl(resolveTrackCover(track)),
+      ...(localUrl ? { localUrl } : {}),
+      queueIndex: entry.index,
+      source: track.source,
+    });
+  }
+  const loopWindow = covered && status.repeatMode === "list" && stubs.length > 1;
+  return { stubs, currentMediaId, currentIndex: status.playIndex, loopWindow };
+};
+
+/**
+ * 将不含在线直链的元数据队列快照推送给原生，供后台冻结后原生 JIT 按需补窗
+ * @param forceEmpty - 为 true 时清空原生元数据队列（如停止、单曲循环、FM 模式）
+ */
+export const syncNativeQueueSnapshot = async (forceEmpty = false): Promise<void> => {
+  const playMode = resolveNativePlayMode();
+  const collected = forceEmpty
+    ? { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false }
+    : collectNativeQueueStubs();
+  const signature = JSON.stringify({
+    currentMediaId: collected.currentMediaId,
+    currentIndex: collected.currentIndex,
+    playMode,
+    loopWindow: collected.loopWindow,
+    stubs: collected.stubs,
+  });
+  if (signature === lastSnapshotSignature) return;
+  const payload: NativeQueueSnapshotOptions = {
+    stubs: collected.stubs,
+    currentMediaId: collected.currentMediaId,
+    currentIndex: collected.currentIndex,
+    playMode,
+    loopWindow: collected.loopWindow,
+    generation: ++snapshotGeneration,
+  };
+  try {
+    await playerPlugin.setNativeQueueSnapshot?.(payload);
+    lastSnapshotSignature = signature;
+  } catch (error) {
+    console.warn("[android:player] 同步原生元数据队列快照失败", error);
+  }
+};
+
+/**
+ * 切换原生后台 JIT 取址运行时总开关并立即同步给原生
+ * @param enabled - 是否允许原生后台 JIT 解析网易云在线地址
+ */
+export const setNativeBackgroundResolverEnabled = async (enabled: boolean): Promise<void> => {
+  nativeBackgroundResolverEnabled = enabled;
+  await syncNativeResolveConfig();
+};
+
+/**
+ * 读取当前网易云设备标识与音质配置并同步给原生后台取址器
+ */
+export const syncNativeResolveConfig = async (): Promise<void> => {
+  const settings = useSettingsStore();
+  const songLevel = settings.player.songLevel;
+  const level = NETEASE_LEVEL_BY_QUALITY[songLevel] ?? "exhigh";
+  const encodeType = level === "vivid" ? "mp3" : "flac";
+  let deviceId = "";
+  let nuid = "";
+  try {
+    deviceId = getDeviceId();
+    nuid = getNuid();
+  } catch {
+    // 极简测试环境缺少 localStorage 时留空，原生侧会兜底生成
+  }
+  const payload: NativeResolveConfigOptions = {
+    enabled: nativeBackgroundResolverEnabled,
+    nativeBackgroundResolverEnabled,
+    deviceId,
+    nuid,
+    level,
+    encodeType,
+    osver: ANDROID_CLIENT.osver,
+    appver: ANDROID_CLIENT.appver,
+    channel: ANDROID_CLIENT.channel,
+  };
+  const signature = JSON.stringify(payload);
+  if (signature === lastResolveConfigSignature) return;
+  try {
+    await playerPlugin.setNativeResolveConfig?.(payload);
+    lastResolveConfigSignature = signature;
+  } catch (error) {
+    console.warn("[android:player] 同步原生后台取址配置失败", error);
+  }
+};
+
+/**
  * 解析曲目的原生可装载地址与鉴权头
  * @param track - 待解析曲目
  * @returns 地址、请求头与是否为在线源，无法解析时为 null
@@ -111,8 +358,10 @@ const resolvePlayable = async (track: Track): Promise<PlayableSource | null> => 
   if (!resolved?.source) return null;
   if (!resolved.source.startsWith("streaming://")) {
     const local = isLocalResolvedSource(resolved);
+    const url = local ? toNativeMediaUrl(resolved.source) : resolved.source;
+    if (local) rememberKnownLocalUrl(trackIdentity(track), url);
     return {
-      url: local ? toNativeMediaUrl(resolved.source) : resolved.source,
+      url,
       remote: !local && /^https?:/i.test(resolved.source),
     };
   }
@@ -232,6 +481,7 @@ export const clearNativeNextItem = async (): Promise<void> => {
     armedLyricItems = [];
     notifyLyricWindow();
   }
+  await syncNativeQueueSnapshot(true);
   try {
     await playerPlugin.clearNextItem();
   } catch (error) {
@@ -277,6 +527,7 @@ export const armNativeNextItem = async (): Promise<void> => {
     await clearNativeNextItem();
     return;
   }
+  void syncNativeQueueSnapshot();
   const signature = itemKeys.join("|");
   if (signature === armedIds.join("|") && loop === armedLoop) return;
   // 已预置窗口仍足够覆盖后台连播且队列尾未变化时不重复解析，避免切歌时频繁请求直链
@@ -340,6 +591,7 @@ export const armNativeNextItem = async (): Promise<void> => {
       }
       armedLyricItems = armed;
       notifyLyricWindow();
+      void syncNativeQueueSnapshot();
     }
   } catch (error) {
     if (token !== armToken) return;
@@ -359,6 +611,15 @@ export const installNativeNextItemWatchers = (): void => {
   bound = true;
   const status = useStatusStore();
   const settings = useSettingsStore();
+  const user = useUserStore();
+  void syncNativeResolveConfig();
+  watch(
+    () => [settings.player.songLevel, user.isLoggedIn, user.profile?.userId] as const,
+    () => {
+      void syncNativeResolveConfig();
+    },
+    { flush: "post" },
+  );
   watch(
     () =>
       [

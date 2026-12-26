@@ -1332,6 +1332,72 @@ describe("页面重建后接管原生会话", () => {
     expect(states.at(-1)).toBe("paused");
     expect(positions.at(-1)).toEqual({ position: 31_000, duration: 200_000 });
   });
+
+  it("后台原生 JIT 连续推进 25 首后解锁回前台，resyncFromNative 准确对齐且不重新 load", async () => {
+    const tracks: Track[] = Array.from({ length: 40 }, (_, index) => ({
+      id: `netease-${10_000 + index}`,
+      title: `后台长连播曲目 ${index}`,
+      source: "netease",
+      artists: [{ name: `歌手 ${index}` }],
+      album: { name: `专辑 ${index}` },
+      duration: 210_000 + index * 1_000,
+    }));
+    const api = await createAdoptApi(tracks);
+    const { useStatusStore } = await import("@/stores/status");
+    const { getPlaybackOccurrenceSnapshot } = await import("./playbackOccurrence");
+    const { trackIdentity } = await import("@/utils/track/identity");
+    useStatusStore().playIndex = 0;
+
+    await api.load("https://m801.music.126.net/10000.flac", {
+      autoPlay: true,
+      meta: tracks[0],
+    });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+
+    const { keys } = getPlaybackOccurrenceSnapshot();
+    const targetIndex = 25;
+    const targetTrack = tracks[targetIndex];
+    const targetMediaId = keys[targetIndex];
+    expect(targetMediaId).toBeTruthy();
+
+    // 模拟 WebView 冻结期间原生 JIT 自行推进了 25 首，渲染层没有收到任何中间事件
+    const advances: Array<{ mediaId: string; queueIndex?: number; trackId?: string }> = [];
+    const positions: Array<{ position: number; duration: number }> = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced") advances.push(event.data);
+      if (event.type === "position") positions.push(event.data);
+    });
+
+    // 前面用例重置模块后仍会遗留 visibilitychange 监听，使用持久快照避免一次性返回值被旧实例抢先消费
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "playing",
+      position: 63_500,
+      duration: targetTrack.duration,
+      volume: 1,
+      token: targetMediaId,
+      currentMediaId: targetMediaId,
+      queueIndex: targetIndex,
+      currentTrackId: targetTrack.id,
+      itemKey: trackIdentity(targetTrack),
+    });
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(advances).toHaveLength(1));
+
+    expect(advances[0]).toEqual({
+      mediaId: targetMediaId,
+      repeat: false,
+      queueIndex: targetIndex,
+      trackId: targetTrack.id,
+    });
+    expect(positions.at(-1)).toEqual({
+      position: 63_500,
+      duration: targetTrack.duration,
+    });
+    // 回前台对齐绝不能触发二次 load 或回滚到第 0 首
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Android 播放适配器的真实音频参数", () => {
