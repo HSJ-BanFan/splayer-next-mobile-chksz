@@ -5,12 +5,11 @@
 ## 环境与边界
 
 - 基线为 `v1.3.0` / `b3727e3ba7ca0a506ebedd558f0d966dd55114c6`，与验证开始时拉取的 `origin/main` 一致
-- 使用新建的 Android 15 / SDK 35 / Google APIs x86_64 AVD、独立数据盘和 `com.splayer.next.agenttest`
+- 代理验证使用新建的 Android 15 / SDK 35 / Google APIs x86_64 AVD、独立数据盘和 `com.splayer.next.agenttest`；Owner 另完成 Xiaomi 原机隔离包复测
 - 版本仍为 versionCode 15 / versionName 1.3.0，通过现有 `qaApplicationId` 参数隔离，未改包名、版本或签名配置源码
-- 基线 APK SHA256 为 `a5066a640b0a2d701b180de94fcc542b0a32aeaf641a13d4dd8123d8fe951769`
-- 修复 APK SHA256 为 `d6cdcf3663217ebfacd892377d0e5962a3ba0f946e588d7bc9bff8e90fcb9c33`
-- 未唤醒、解锁、安装或操作 Xiaomi 平板与受保护包，也未操作已有模拟器
-- 原机 Xiaomi 23046RP50C / Android 15 的安全锁屏及 OEM 调度尚未回归，AVD 证据只证明 Android WebView 上的暂停动画机制
+- 模拟器基线 APK SHA256 为 `a5066a640b0a2d701b180de94fcc542b0a32aeaf641a13d4dd8123d8fe951769`
+- 模拟器修复 APK SHA256 为 `d6cdcf3663217ebfacd892377d0e5962a3ba0f946e588d7bc9bff8e90fcb9c33`
+- 代理验证未操作 Xiaomi 平板、受保护包或已有模拟器；本次原机复测结果由 Owner 提供
 
 ## 根因与改动
 
@@ -18,7 +17,7 @@
 
 入场与淡出现在同时等待动画完成和页面隐藏信号，任一到达即放行，并清理可见性监听。保留 15 秒启动看门狗、前台动画、实际挂载等待和播放初始化接口
 
-## 改前与改后
+## 模拟器改前与改后
 
 同一 AVD 通过 adb 休眠后冷启动，等待 18 秒，再唤醒并解除非安全锁屏
 
@@ -35,6 +34,17 @@ AVD 把超时回调推迟到唤醒后执行，因此改前错误的可见性为 
 ![改前唤醒后仍显示启动失败](evidence/issue27-before.png)
 
 ![修复后唤醒正常进入首页](evidence/issue27-after.png)
+
+## 原机隔离包复测
+
+以下结果由 Owner 提供，覆盖原工单的 Xiaomi 23046RP50C / Android 15 设备
+
+- 成功安装隔离包 `com.splayer.next.agenttest`，versionCode 15 / versionName 1.3.0
+- `force-stop` 后，在休眠锁屏状态冷启动，等待 18 秒再唤醒解锁，直接进入应用流程，无“启动失败”或“启动超时”
+- 普通前台冷启动正常
+- `logcat` 无 `FATAL` 或 `startupFailed`
+
+原机锁屏或休眠冷启动及普通前台冷启动复测已完成。暂停动画的因果定位、故障注入与播放状态保留证据仍来自上面的独立模拟器验证
 
 ## 单测与构建
 
@@ -61,7 +71,7 @@ cd android
 
 项目 `preflight`、`snapshot` 与基于初始快照的 `verify-protected` 均已执行，受保护包核验通过。启动超过 60 秒后用 `adb shell dumpsys meminfo com.splayer.next.agenttest` 采样，基线 PSS 为 116,217KB，修复后为 133,784KB；前者为空队列引导页，后者为两条队列及含推荐封面的首页，这两个样本只记录运行状态，不用于判断内存回归
 
-## 复跑休眠场景
+## 复跑模拟器休眠场景
 
 `QA_SERIAL` 必须指向独立新建 AVD，`QA_APK`、`QA_BASELINE` 与 `QA_SNAPSHOT` 指向本次隔离产物和证据目录。安装前完成项目 preflight，已有用户的场景需在测试包内先完成引导
 
