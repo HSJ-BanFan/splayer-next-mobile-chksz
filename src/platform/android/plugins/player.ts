@@ -201,6 +201,14 @@ export interface NativeNotificationLyricTimeline {
   asTitle: boolean;
   /** 通知栏歌词是否优先显示翻译 */
   showTranslation?: boolean;
+  /** 时间轴版本，内容变化或回前台强制对齐时递增 */
+  version?: number;
+  /** 歌词解析偏好版本，任一影响解析的设置变化时递增 */
+  preferenceVersion?: number;
+  /** 时间轴来源，缺省按 renderer 处理 */
+  source?: "renderer" | "native";
+  /** 仅同步偏好，不清空或覆盖已有时间轴 */
+  preferenceOnly?: boolean;
 }
 
 /** 预置播放窗口参数，顺序即原生连播顺序 */

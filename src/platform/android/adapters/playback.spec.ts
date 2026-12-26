@@ -1691,6 +1691,10 @@ describe("Android 播放适配器的真实音频参数", () => {
       offsetMs: 120,
       asTitle: true,
       showTranslation: true,
+      version: 1700000000000001,
+      preferenceVersion: 1700000000000000,
+      source: "renderer" as const,
+      preferenceOnly: false,
     };
 
     await api.setNotificationLyricTimeline?.(payload);

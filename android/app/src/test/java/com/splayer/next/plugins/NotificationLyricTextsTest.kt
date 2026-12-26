@@ -153,6 +153,40 @@ class NotificationLyricTextsTest {
         assertEquals(NotificationLyricLines("第一句", ""), notificationLyricLinesAt(timeline, 1500))
     }
 
+    /** 后台播放位置推进时，原生时间轴直接驱动原文/译文/背景行切换，不依赖 WebView RAF */
+    @Test
+    fun backgroundTimelineAdvancesByPlaybackPositionWithTranslationAndBackground() {
+        val marks = NativeLyricParser.parse(
+            NativeLyricPayload(
+                content = "[00:00.00]Main\n[00:02.00]Second (echo)\n[00:05.00]Last",
+                format = "lrc",
+                translation = "[00:00.00]主\n[00:02.00]第二\n[00:05.00]最后",
+            ),
+            durationMs = 10_000L,
+        )
+        val timeline = NotificationLyricTimeline(marks, offsetMs = 200L, showTranslation = true)
+
+        assertEquals(NotificationLyricLines("主", "第二"), notificationLyricLinesAt(timeline, 1_500))
+        assertEquals(NotificationLyricLines("echo", "最后"), notificationLyricLinesAt(timeline, 2_500))
+        assertEquals(NotificationLyricLines("最后", ""), notificationLyricLinesAt(timeline, 5_100))
+    }
+
+    /** 间奏占位行在时间窗口内保持展示，前后行照常推进 */
+    @Test
+    fun interludePlaceholderIsShownBetweenLines() {
+        val marks = NativeLyricParser.parse(
+            NativeLyricPayload(
+                content = "[00:00.00]Before\n[00:02.00]\n[00:05.00]After",
+                format = "lrc",
+            ),
+            durationMs = 9_000L,
+        )
+        val timeline = NotificationLyricTimeline(marks, offsetMs = 0L)
+        assertEquals(NotificationLyricLines("Before", "···"), notificationLyricLinesAt(timeline, 1_000))
+        assertEquals(NotificationLyricLines("···", "After"), notificationLyricLinesAt(timeline, 3_000))
+        assertEquals(NotificationLyricLines("After", ""), notificationLyricLinesAt(timeline, 6_000))
+    }
+
     /** 单曲循环停在同一媒体项下标时不算回绕，歌词身份相同也不能当回绕 */
     @Test
     fun repeatOnSameItemIndexIsNotWrap() {

@@ -2,6 +2,7 @@ package com.splayer.next.plugins
 
 import android.content.Context
 import com.splayer.next.BuildConfig
+import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -103,6 +104,34 @@ internal sealed interface NeteaseResolveResult {
      * @param httpStatus - 对应 HTTP 或业务异常码
      */
     data class TransientError(val message: String, val httpStatus: Int? = null) : NeteaseResolveResult
+}
+
+/** 网易云原生歌词接口的严格分类结果 */
+internal sealed interface NeteaseLyricResult {
+    /**
+     * 拿到可解析的歌词载荷
+     * @param payload - 主歌词与译文原文
+     */
+    data class Success(val payload: NativeLyricPayload) : NeteaseLyricResult
+
+    /**
+     * 当前接口不可用，需要转交插件 musicLyric 兜底
+     * @param reason - 结构化原因
+     */
+    data class NeedPluginFallback(val reason: String) : NeteaseLyricResult
+
+    /**
+     * 瞬时网络或服务端异常
+     * @param message - 错误描述
+     * @param httpStatus - HTTP 或业务状态码
+     */
+    data class TransientError(val message: String, val httpStatus: Int? = null) : NeteaseLyricResult
+
+    /**
+     * 请求已取消或代次过期
+     * @param reason - 取消原因
+     */
+    data class Cancelled(val reason: String) : NeteaseLyricResult
 }
 
 /**
@@ -329,6 +358,86 @@ internal class NeteaseEapiClient(
         } else {
             config.encodeType.ifBlank { DEFAULT_NETEASE_ENCODE_TYPE }
         }
+        val header = buildEapiHeaderJson(
+            config = config,
+            cookies = cookies,
+            nowMs = nowMs,
+            requestIdSuffix = requestIdSuffix,
+            fallbackNmtid = fallbackNmtid,
+        )
+
+        val payload = JSONObject().apply {
+            put("ids", "[$trackId]")
+            put("level", level)
+            put("encodeType", encodeType)
+            if (level == "sky") {
+                put("immerseType", "c51")
+            }
+            put("e_r", false)
+            put("header", header)
+        }
+        return payload.toString()
+    }
+
+    /**
+     * 构造 `/api/song/lyric/v1` 的 eapi 明文请求 JSON
+     *
+     * 业务字段与渲染层 `endpoints/song.ts` 的 `lyricNew` 对齐，并补齐 eapi header 与 `e_r=false`
+     * @param trackId - 网易云歌曲数字 ID
+     * @param config - 原生配置
+     * @param cookies - 当前 Cookie
+     * @param nowMs - 当前墙钟时间戳（毫秒）
+     * @param requestIdSuffix - 可选的 requestId 尾部
+     * @param fallbackNmtid - 缺失 NMTID 时的替代值
+     * @returns 可直接送入 `encryptEapi` 的 JSON 字符串
+     */
+    internal fun buildLyricPayloadJson(
+        trackId: String,
+        config: NativeResolveConfig,
+        cookies: Map<String, String>,
+        nowMs: Long = clock(),
+        requestIdSuffix: String? = null,
+        fallbackNmtid: String? = null,
+    ): String {
+        val header = buildEapiHeaderJson(
+            config = config,
+            cookies = cookies,
+            nowMs = nowMs,
+            requestIdSuffix = requestIdSuffix,
+            fallbackNmtid = fallbackNmtid,
+        )
+        val payload = JSONObject().apply {
+            put("id", trackId)
+            put("cp", false)
+            put("tv", 0)
+            put("lv", 0)
+            put("rv", 0)
+            put("kv", 0)
+            put("yv", 0)
+            put("ytv", 0)
+            put("yrv", 0)
+            put("e_r", false)
+            put("header", header)
+        }
+        return payload.toString()
+    }
+
+    /**
+     * 构造 eapi 请求 header 对象
+     * @param config - 原生配置
+     * @param cookies - 当前 Cookie
+     * @param nowMs - 当前时间戳（毫秒）
+     * @param requestIdSuffix - 可选 requestId 尾部
+     * @param fallbackNmtid - 可选 NMTID 兜底值
+     * @returns header JSON 对象
+     */
+    internal fun buildEapiHeaderJson(
+        config: NativeResolveConfig,
+        cookies: Map<String, String>,
+        nowMs: Long,
+        requestIdSuffix: String? = null,
+        fallbackNmtid: String? = null,
+    ): JSONObject {
         val deviceId = config.deviceId.ifBlank { cookies["deviceId"].orEmpty().ifBlank { randomHex(32) } }
         val osver = config.osver.ifBlank { DEFAULT_NETEASE_OSVER }
         val appver = config.appver.ifBlank { DEFAULT_NETEASE_APPVER }
@@ -337,8 +446,7 @@ internal class NeteaseEapiClient(
             ?: fallbackNmtid
             ?: "00O${randomHex(38)}"
         val suffix = requestIdSuffix ?: randomHex(2)
-
-        val header = JSONObject().apply {
+        return JSONObject().apply {
             put("osver", osver)
             put("deviceId", deviceId)
             put("os", DEFAULT_NETEASE_OS)
@@ -354,18 +462,179 @@ internal class NeteaseEapiClient(
             cookies["MUSIC_A"]?.takeIf { it.isNotBlank() }?.let { put("MUSIC_A", it) }
             if (nmtid.isNotBlank()) put("NMTID", nmtid)
         }
+    }
 
-        val payload = JSONObject().apply {
-            put("ids", "[$trackId]")
-            put("level", level)
-            put("encodeType", encodeType)
-            if (level == "sky") {
-                put("immerseType", "c51")
-            }
-            put("e_r", false)
-            put("header", header)
+    /**
+     * 通过 eapi 获取单首网易云歌词
+     *
+     * 响应体按有界流读取并支持取消；HTTP/业务失败严格分类，空歌词或新版 JSON 歌词转插件兜底
+     * @param trackId - 网易云歌曲数字 ID
+     * @param config - 原生配置
+     * @param isCancelled - 取消状态检查
+     * @param onCall - 发起请求前的 OkHttp Call 回调，供取消在途连接
+     * @returns 严格分类后的歌词结果
+     */
+    fun resolveLyric(
+        trackId: String,
+        config: NativeResolveConfig,
+        isCancelled: () -> Boolean = { false },
+        onCall: (Call) -> Unit = {},
+    ): NeteaseLyricResult {
+        if (isCancelled()) return NeteaseLyricResult.Cancelled("before_request")
+        val cleanId = trackId.trim()
+        if (cleanId.isEmpty() || !cleanId.all { it.isDigit() }) {
+            return NeteaseLyricResult.NeedPluginFallback("invalid_track_id")
         }
-        return payload.toString()
+        if (!config.enabled) return NeteaseLyricResult.NeedPluginFallback("config_disabled")
+
+        val nowMs = clock()
+        val payloadJson = buildLyricPayloadJson(
+            trackId = cleanId,
+            config = config,
+            cookies = cookiesProvider(),
+            nowMs = nowMs,
+        )
+        val encryptedParams = NeteaseEapiCrypto.encryptEapi(SONG_LYRIC_V1_URI, payloadJson)
+        val requestUrl = "${eapiDomain.trimEnd('/')}/eapi/${SONG_LYRIC_V1_URI.removePrefix("/api/")}"
+        val request = Request.Builder()
+            .url(requestUrl)
+            .post(FormBody.Builder().add("params", encryptedParams).build())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", EAPI_USER_AGENT)
+            .build()
+        val call = client.newCall(request)
+        onCall(call)
+
+        return try {
+            if (isCancelled()) {
+                call.cancel()
+                return NeteaseLyricResult.Cancelled("before_execute")
+            }
+            call.execute().use { response ->
+                if (isCancelled()) return NeteaseLyricResult.Cancelled("after_response")
+                val httpStatus = response.code
+                if (httpStatus >= 500 || httpStatus == 408 || httpStatus == 429) {
+                    return NeteaseLyricResult.TransientError("http_$httpStatus", httpStatus)
+                }
+                val body = response.body
+                    ?: return NeteaseLyricResult.TransientError("empty_body", httpStatus)
+                val bodyBytes = try {
+                    body.byteStream().use { stream ->
+                        BoundedRead.readBounded(stream, MAX_LYRIC_RESPONSE_BYTES)
+                    }
+                } catch (_: BoundedRead.LimitExceededException) {
+                    return NeteaseLyricResult.NeedPluginFallback("response_too_large")
+                }
+                if (bodyBytes.isEmpty()) {
+                    return NeteaseLyricResult.TransientError("empty_body", httpStatus)
+                }
+                val rawBody = String(bodyBytes, Charsets.UTF_8)
+                val parsed = NeteaseEapiCrypto.parseEapiResponseBody(
+                    rawBody,
+                    response.header("x-aeapi-gzip"),
+                ) ?: return if (httpStatus >= 400) {
+                    NeteaseLyricResult.NeedPluginFallback("http_$httpStatus")
+                } else {
+                    NeteaseLyricResult.TransientError("invalid_response", httpStatus)
+                }
+                if (httpStatus >= 400 && parsed.optInt("code", 0) !in 200..299) {
+                    return NeteaseLyricResult.NeedPluginFallback("http_$httpStatus")
+                }
+                classifyLyricResponse(parsed)
+            }
+        } catch (error: IOException) {
+            if (isCancelled() || call.isCanceled()) {
+                NeteaseLyricResult.Cancelled("network_cancelled")
+            } else {
+                NeteaseLyricResult.TransientError(error.message ?: "network_io_error")
+            }
+        } catch (error: Exception) {
+            if (isCancelled()) {
+                NeteaseLyricResult.Cancelled("cancelled")
+            } else {
+                NeteaseLyricResult.TransientError(error.message ?: "unexpected_error")
+            }
+        }
+    }
+
+    /**
+     * 严格分类 `/api/song/lyric/v1` 响应
+     *
+     * 优先返回含可解析时间轴的逐字 YRC 并附带 LRC 回退，其次返回 LRC；
+     * 保留混合在原文中的 JSON 元数据，空歌词、无可解析时间轴内容与业务拒绝转插件兜底
+     * @param body - 解密或明文解析后的响应 JSON
+     * @returns 分类结果
+     */
+    internal fun classifyLyricResponse(body: JSONObject): NeteaseLyricResult {
+        val code = body.optInt("code", 200)
+        if (code != 200) {
+            return if (code in 500..599 || code == 408 || code == 429 ||
+                code == -460 || code == -462
+            ) {
+                NeteaseLyricResult.TransientError("api_code_$code", code)
+            } else {
+                NeteaseLyricResult.NeedPluginFallback("api_code_$code")
+            }
+        }
+        val lrc = readLyricPart(body.optJSONObject("lrc"))
+        val yrc = readLyricPart(body.optJSONObject("yrc"))
+        val tlyric = readLyricPart(body.optJSONObject("tlyric"))
+        val ytlrc = readLyricPart(body.optJSONObject("ytlrc"))
+        val lrcValid = lrc != null && hasLyricTimeline(lrc, yrc = false)
+        val yrcValid = yrc != null && hasLyricTimeline(yrc, yrc = true)
+        if (yrcValid) {
+            return NeteaseLyricResult.Success(
+                NativeLyricPayload(
+                    content = yrc,
+                    format = "yrc",
+                    translation = ytlrc ?: tlyric,
+                    fallbackContent = if (lrcValid) lrc else null,
+                    fallbackTranslation = tlyric,
+                ),
+            )
+        }
+        if (lrcValid) {
+            return NeteaseLyricResult.Success(
+                NativeLyricPayload(
+                    content = lrc,
+                    format = "lrc",
+                    translation = tlyric,
+                ),
+            )
+        }
+        if (lrc != null || yrc != null) {
+            return NeteaseLyricResult.NeedPluginFallback("rich_lyric_unsupported")
+        }
+        return NeteaseLyricResult.NeedPluginFallback("empty_lyrics")
+    }
+
+    /**
+     * 判断歌词原文是否包含可解析的时间轴行
+     * @param text - 歌词原文
+     * @param yrc - 是否按 YRC 逐字时间轴校验
+     * @returns 至少存在一条对应格式的时间轴行时为 true
+     */
+    private fun hasLyricTimeline(text: String, yrc: Boolean): Boolean =
+        text.lineSequence().any { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("{")) {
+                false
+            } else if (yrc) {
+                YRC_TIMELINE_HEADER_RE.containsMatchIn(line) &&
+                    YRC_TIMELINE_WORD_RE.containsMatchIn(line)
+            } else {
+                LRC_TIMELINE_LINE_RE.containsMatchIn(line)
+            }
+        }
+
+    /**
+     * 读取歌词响应里的单段文本
+     * @param part - `lrc` / `yrc` / `tlyric` / `ytlrc` 对象
+     * @returns 非空文本，缺失时为 null
+     */
+    private fun readLyricPart(part: JSONObject?): String? {
+        val text = part?.optString("lyric", "")?.trim().orEmpty()
+        return text.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
     }
 
     /**
@@ -459,11 +728,26 @@ internal class NeteaseEapiClient(
         /** 网易云播放地址 v1 接口路径 */
         const val SONG_URL_V1_URI = "/api/song/enhance/player/url/v1"
 
+        /** 网易云新版歌词接口路径 */
+        const val SONG_LYRIC_V1_URI = "/api/song/lyric/v1"
+
         /** 与渲染层 transport.ts eapi 请求一致的 User-Agent */
         const val EAPI_USER_AGENT = "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
 
+        /** 歌词响应体上限，防止异常响应撑爆后台线程内存 */
+        private const val MAX_LYRIC_RESPONSE_BYTES = 1024L * 1024L
+
         /** 网易云请求超时（秒），对齐渲染层 REQUEST_TIMEOUT_MS = 20000 */
         private const val REQUEST_TIMEOUT_SECONDS = 20L
+
+        /** 可解析的 LRC 行首时间轴 */
+        private val LRC_TIMELINE_LINE_RE = Regex("^\\[\\d+:\\d+(?:[.:]\\d{1,3})?]")
+
+        /** 可解析的 YRC 行首时间轴 */
+        private val YRC_TIMELINE_HEADER_RE = Regex("^\\[\\d+,\\d+]")
+
+        /** 可解析的 YRC 逐字时间标记 */
+        private val YRC_TIMELINE_WORD_RE = Regex("\\(\\d+,\\d+,\\d+\\)")
 
         /** 收费曲目时长截断判定阈值：原曲至少 60s 而返回 <=45s 视为试听 */
         private const val FEE_TRIAL_EXPECTED_MIN_MS = 60_000L

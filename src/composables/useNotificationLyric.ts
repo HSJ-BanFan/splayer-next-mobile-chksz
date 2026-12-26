@@ -17,6 +17,7 @@ import {
   buildNotificationLyricMarks,
   getLyricPreferenceKey,
   loadNotificationTimelineForTrack,
+  nextLyricTimelineVersion,
   shouldKeepPrefetchedTimeline,
   type NotificationLyricMark,
 } from "@/services/lyric/notificationTimeline";
@@ -28,6 +29,10 @@ interface TimelinePayload {
   offsetMs: number;
   asTitle: boolean;
   showTranslation: boolean;
+  version: number;
+  preferenceVersion: number;
+  source: "renderer";
+  preferenceOnly?: boolean;
 }
 
 /**
@@ -47,20 +52,37 @@ export const useNotificationLyric = (): void => {
     notificationLyricShowTranslation?: boolean;
   };
 
+  /** 取得会影响预取歌词内容的设置快照 */
+  const preferenceKey = (): string => getLyricPreferenceKey(settings);
+
   /** 串行下发，避免旧载荷后发先至 */
   let pushChain: Promise<void> = Promise.resolve();
   let lastCurrentSignature = "";
+  let lastPreferenceOnlySignature = "";
   let lastLyricArray: unknown = null;
   let lyricVersion = 0;
   let windowGeneration = 0;
+  let preferenceKeyValue = preferenceKey();
+  let preferenceVersion = nextLyricTimelineVersion();
   let currentWindow: readonly ArmedLyricItem[] = [];
   const marksCache = new Map<string, NotificationLyricMark[]>();
   const sentPrefetch = new Map<string, string>();
   /** 原生是否已接管过歌词；未接管时不为默认关闭的空状态唤醒前台服务 */
   let nativeTimelineOwner = false;
 
-  /** 取得会影响预取歌词内容的设置快照 */
-  const preferenceKey = (): string => getLyricPreferenceKey(settings);
+  /**
+   * 解析偏好变化时推进偏好版本号并使旧缓存失效
+   * @returns 本次是否检测到偏好变化
+   */
+  const ensurePreferenceVersion = (): boolean => {
+    const key = preferenceKey();
+    if (key === preferenceKeyValue) return false;
+    preferenceKeyValue = key;
+    preferenceVersion = nextLyricTimelineVersion();
+    marksCache.clear();
+    lastPreferenceOnlySignature = "";
+    return true;
+  };
 
   /**
    * 取得当前解析结果的版本号，歌词数组被替换时递增
@@ -103,7 +125,16 @@ export const useNotificationLyric = (): void => {
     const showTranslation = enabled && systemSettings.notificationLyricShowTranslation === true;
     const itemKey = getNotificationItemKey();
     if (!enabled) {
-      return { itemKey, lines: [], offsetMs, asTitle: false, showTranslation: false };
+      return {
+        itemKey,
+        lines: [],
+        offsetMs,
+        asTitle: false,
+        showTranslation: false,
+        version: 0,
+        preferenceVersion,
+        source: "renderer",
+      };
     }
     const track = media.track;
     const lines = media.parsedLyric;
@@ -115,9 +146,21 @@ export const useNotificationLyric = (): void => {
         offsetMs,
         asTitle: true,
         showTranslation,
+        version: 0,
+        preferenceVersion,
+        source: "renderer",
       };
     }
-    return { itemKey, lines: [], offsetMs, asTitle: true, showTranslation };
+    return {
+      itemKey,
+      lines: [],
+      offsetMs,
+      asTitle: true,
+      showTranslation,
+      version: 0,
+      preferenceVersion,
+      source: "renderer",
+    };
   };
 
   /**
@@ -125,12 +168,40 @@ export const useNotificationLyric = (): void => {
    * @param force - 为 true 时忽略签名强制重发，用于回到前台后的主动重同步
    */
   const syncCurrent = (force = false): void => {
+    ensurePreferenceVersion();
     // 原生已切到新曲而渲染层曲目还没对齐时先不下发，避免把旧曲时间轴写到新曲名下
     const nativeTrackId = getNotificationItemTrackId();
     const enabled = systemSettings.notificationLyricAsTitle === true;
     if (enabled && nativeTrackId && media.track?.id && nativeTrackId !== media.track.id) return;
-    if (shouldKeepPrefetchedTimeline(enabled, media.lyricLoading, media.parsedLyric.length)) return;
-    if (!getNotificationItemKey() && !nativeTimelineOwner) return;
+    const itemKey = getNotificationItemKey();
+    if (shouldKeepPrefetchedTimeline(enabled, media.lyricLoading, media.parsedLyric.length)) {
+      if (!itemKey) return;
+      const offsetMs = status.lyricOffsetMs;
+      const showTranslation = enabled && systemSettings.notificationLyricShowTranslation === true;
+      const preferenceSignature = [
+        itemKey,
+        offsetMs,
+        showTranslation ? 1 : 0,
+        preferenceVersion,
+      ].join("|");
+      if (!force && preferenceSignature === lastPreferenceOnlySignature) return;
+      lastPreferenceOnlySignature = preferenceSignature;
+      nativeTimelineOwner = true;
+      void sendTimeline({
+        itemKey,
+        lines: [],
+        offsetMs,
+        asTitle: true,
+        showTranslation,
+        version: nextLyricTimelineVersion(),
+        preferenceVersion,
+        source: "renderer",
+        preferenceOnly: true,
+      });
+      return;
+    }
+    lastPreferenceOnlySignature = "";
+    if (!itemKey && !nativeTimelineOwner) return;
     const version = lyricArrayVersion();
     const payload = buildCurrentPayload();
     if (!payload.asTitle && !nativeTimelineOwner) return;
@@ -140,6 +211,7 @@ export const useNotificationLyric = (): void => {
       payload.asTitle ? 1 : 0,
       payload.showTranslation ? 1 : 0,
       version,
+      preferenceVersion,
       payload.offsetMs,
       payload.lines.length,
       payload.lines[0]?.startTime ?? "",
@@ -147,6 +219,7 @@ export const useNotificationLyric = (): void => {
     ].join("|");
     if (!force && signature === lastCurrentSignature) return;
     lastCurrentSignature = signature;
+    payload.version = nextLyricTimelineVersion();
     nativeTimelineOwner = payload.asTitle;
     void sendTimeline(payload);
   };
@@ -182,9 +255,9 @@ export const useNotificationLyric = (): void => {
       if (!marks || marks.length === 0) continue;
       const offsetMs = status.lyricOffsetMs;
       const showTranslation = systemSettings.notificationLyricShowTranslation === true;
-      const sentSignature = `${offsetMs}|${showTranslation ? 1 : 0}|${marks.length}|${
-        marks[0]?.startTime ?? 0
-      }|${marks[marks.length - 1]?.startTime ?? 0}`;
+      const sentSignature = `${preferenceVersion}|${offsetMs}|${
+        showTranslation ? 1 : 0
+      }|${marks.length}|${marks[0]?.startTime ?? 0}|${marks[marks.length - 1]?.startTime ?? 0}`;
       if (sentPrefetch.get(item.lyricKey) === sentSignature) continue;
       sentPrefetch.set(item.lyricKey, sentSignature);
       nativeTimelineOwner = true;
@@ -194,6 +267,9 @@ export const useNotificationLyric = (): void => {
         offsetMs,
         asTitle: true,
         showTranslation,
+        version: nextLyricTimelineVersion(),
+        preferenceVersion,
+        source: "renderer",
       });
       if (generation !== windowGeneration) return;
     }
@@ -220,7 +296,10 @@ export const useNotificationLyric = (): void => {
   const refreshPrefetch = (discardCache = false): void => {
     windowGeneration += 1;
     sentPrefetch.clear();
-    if (discardCache) marksCache.clear();
+    if (discardCache) {
+      marksCache.clear();
+      lastPreferenceOnlySignature = "";
+    }
     if (systemSettings.notificationLyricAsTitle !== true) {
       marksCache.clear();
       return;
@@ -260,7 +339,9 @@ export const useNotificationLyric = (): void => {
 
   /** 歌词来源、格式与解析选项变化后，窗口内已预取的旧时间轴立即失效 */
   const stopPreferenceWatch = watch(preferenceKey, () => {
+    ensurePreferenceVersion();
     refreshPrefetch(true);
+    syncCurrent(true);
   });
 
   const stopItemKey = onNotificationItemKeyChanged(() => {
@@ -274,10 +355,12 @@ export const useNotificationLyric = (): void => {
 
   const onVisibilityChange = (): void => {
     if (document.hidden) return;
+    ensurePreferenceVersion();
     syncCurrent(true);
     refreshPrefetch();
   };
   const onPageShow = (): void => {
+    ensurePreferenceVersion();
     syncCurrent(true);
     refreshPrefetch();
   };
