@@ -51,6 +51,9 @@ const REMOTE_REFILL_THRESHOLD = 3;
 /** 推送到原生的元数据队列存根上限，覆盖长歌单后台连播同时控制桥接与内存体积 */
 const MAX_NATIVE_QUEUE_STUBS = 200;
 
+/** 心动续推全量队列身份上限，与原生接口的 200 首限制对齐，控制桥接与去重集合体积 */
+const MAX_NATIVE_HEART_TRACK_IDS = 200;
+
 /** 已知本机缓存/下载 URI 内存缓存上限，避免长期运行无限增长 */
 const MAX_KNOWN_LOCAL_URLS = 500;
 
@@ -507,13 +510,21 @@ export const syncNativeResolveConfig = async (): Promise<void> => {
 };
 
 /**
- * 同步心动模式后台续推配置（模式开关、歌单参数与已手动移除曲目）
+ * 同步心动模式后台续推配置，完整队列身份独立于队尾播放窗口
  */
 const syncNativeHeartModeConfig = async (): Promise<void> => {
   const status = useStatusStore();
   const user = useUserStore();
   const liked = user.likedPlaylistTracks ?? [];
   const firstPlayableId = liked.find((track) => track.fee !== 4)?.id;
+  const queueTrackIds = new Set<string>();
+  for (const track of queue.value) {
+    if (track.source !== "netease") continue;
+    const id = track.id.trim();
+    if (!/^[0-9]+$/.test(id)) continue;
+    queueTrackIds.add(id);
+    if (queueTrackIds.size >= MAX_NATIVE_HEART_TRACK_IDS) break;
+  }
   const payload: NativeHeartModeConfigOptions = {
     heartMode: status.heartMode,
     wantMore: status.heartModeWantMore,
@@ -522,6 +533,7 @@ const syncNativeHeartModeConfig = async (): Promise<void> => {
     count: Math.max(liked.length, user.likedSongIds?.size ?? 0, 1),
     startMusicId: firstPlayableId ?? status.currentTrack?.id ?? "",
     excludedTrackIds: getRemovedTrackIds(),
+    queueTrackIds: [...queueTrackIds],
   };
   const signature = JSON.stringify(payload);
   if (signature === lastHeartModeConfigSignature) return;

@@ -46,6 +46,7 @@ private const val NATIVE_HEART_CANDIDATE_SCAN_LIMIT = 30
  * @param count - 智能播放列表推荐批次数
  * @param startMusicId - 智能播放列表起始曲目 ID
  * @param excludedTrackIds - 本轮已手动移除的曲目 ID（有界）
+ * @param queueTrackIds - 完整队列的网易云曲目 ID，按顺序去重且最多 200 首，与播放窗口分离
  */
 internal data class NativeHeartModeConfig(
     val heartMode: Boolean = false,
@@ -55,6 +56,7 @@ internal data class NativeHeartModeConfig(
     val count: Int = 1,
     val startMusicId: String = "",
     val excludedTrackIds: Set<String> = emptySet(),
+    val queueTrackIds: List<String> = emptyList(),
 ) {
     /** 当前是否允许原生后台续推 */
     val active: Boolean get() = heartMode && wantMore
@@ -76,6 +78,15 @@ internal data class NativeHeartModeConfig(
                     if (id.isNotEmpty() && id.length <= MAX_STUB_FIELD_LENGTH) excluded.add(id)
                 }
             }
+            val queueIds = LinkedHashSet<String>()
+            val queueArray = raw.optJSONArray("queueTrackIds")
+            if (queueArray != null) {
+                for (index in 0 until queueArray.length()) {
+                    val id = queueArray.optString(index, "").trim()
+                    if (id.length <= MAX_STUB_FIELD_LENGTH && id.isDigitsId()) queueIds.add(id)
+                    if (queueIds.size >= MAX_NATIVE_HEART_TRACK_IDS) break
+                }
+            }
             return NativeHeartModeConfig(
                 heartMode = raw.optBoolean("heartMode", false),
                 wantMore = raw.optBoolean("wantMore", false),
@@ -84,6 +95,7 @@ internal data class NativeHeartModeConfig(
                 count = raw.optInt("count", 1).coerceIn(1, MAX_NATIVE_HEART_TRACK_IDS),
                 startMusicId = raw.optString("startMusicId", "").trim().take(MAX_STUB_FIELD_LENGTH),
                 excludedTrackIds = excluded,
+                queueTrackIds = queueIds.toList(),
             )
         }
     }
@@ -442,6 +454,11 @@ internal class NativeHeartModeReplenisher(
         bridge.logNote("heart_mode action=cancel reason=$reason epoch=$epoch")
     }
 
+    /**
+     * 宽限期结束后捕获本轮配置与队列，派发后台续推
+     * @param expectedEpoch - 调度时的取消代次
+     * @param trigger - 本轮续推触发来源
+     */
     private fun onGraceElapsed(expectedEpoch: Long, trigger: String) {
         pendingGrace = null
         if (expectedEpoch != epoch || inFlight) return
@@ -453,7 +470,7 @@ internal class NativeHeartModeReplenisher(
         val queueGeneration = queue.generation()
         val activeConfig = config
         val activeResolveConfig = resolveConfig
-        val songIds = collectSongIds(snapshot, currentId)
+        val songIds = collectSongIds(snapshot, currentId, activeConfig)
         val needed = (targetTailSize - bridge.tailMediaIds().size).coerceAtLeast(1)
         val skippedSnapshot = skippedTrackIds.toSet()
         val appendedSnapshot = appendedTrackIds.toSet()
@@ -496,18 +513,46 @@ internal class NativeHeartModeReplenisher(
         return bridgeTrackId.trim().takeIf { it.isDigitsId() }.orEmpty()
     }
 
-    private fun collectSongIds(snapshot: NativeQueueSnapshot, currentSongId: String): List<String> {
+    /**
+     * 以当前曲目开头合并完整队列身份与队尾存根，限制接口上下文为 200 首
+     * @param snapshot - 本轮队尾播放窗口快照
+     * @param currentSongId - 当前网易云曲目 ID
+     * @param activeConfig - 派发时捕获的完整队列配置
+     * @returns 按顺序去重的推荐接口歌曲上下文
+     */
+    private fun collectSongIds(
+        snapshot: NativeQueueSnapshot,
+        currentSongId: String,
+        activeConfig: NativeHeartModeConfig,
+    ): List<String> {
         val ids = LinkedHashSet<String>()
         ids.add(currentSongId)
+        for (id in activeConfig.queueTrackIds) {
+            if (ids.size >= MAX_NATIVE_HEART_TRACK_IDS) break
+            ids.add(id)
+        }
         for (stub in snapshot.stubs) {
+            if (ids.size >= MAX_NATIVE_HEART_TRACK_IDS) break
             if (!stub.source.equals("netease", ignoreCase = true)) continue
             if (!stub.trackId.isDigitsId()) continue
             ids.add(stub.trackId)
-            if (ids.size >= MAX_NATIVE_HEART_TRACK_IDS) break
         }
         return ids.toList()
     }
 
+    /**
+     * 使用本轮配置取推荐并过滤完整队列中已有的曲目，解析后交回主线程追加
+     * @param expectedEpoch - 派发时的取消代次
+     * @param expectedQueueGeneration - 派发时的队列代次
+     * @param trigger - 本轮续推触发来源
+     * @param currentSongId - 当前网易云曲目 ID
+     * @param songIds - 当前曲目优先的有界歌曲上下文
+     * @param activeConfig - 派发时捕获的心动配置
+     * @param activeResolveConfig - 派发时捕获的取址配置
+     * @param snapshot - 派发时的队尾播放窗口快照
+     * @param skippedSnapshot - 已跳过的不可播曲目
+     * @param appendedSnapshot - 已原生追加的曲目
+     */
     private fun runBackgroundFetch(
         expectedEpoch: Long,
         expectedQueueGeneration: Long,
@@ -592,6 +637,7 @@ internal class NativeHeartModeReplenisher(
 
         if (candidates.isNotEmpty() && !isStaleWorker(expectedEpoch, expectedQueueGeneration, activeResolveConfig)) {
             val existingTrackIds = LinkedHashSet<String>()
+            existingTrackIds.addAll(activeConfig.queueTrackIds)
             for (stub in snapshot.stubs) {
                 if (stub.trackId.isNotEmpty()) existingTrackIds.add(stub.trackId)
             }
@@ -888,4 +934,8 @@ internal class NativeHeartModeReplenisher(
     )
 }
 
-private fun String.isDigitsId(): Boolean = isNotEmpty() && all { it.isDigit() }
+/**
+ * 校验网易云歌曲 ID 为非空十进制数字，保持与渲染层桥接校验一致
+ * @returns 是否为有效的歌曲数字 ID
+ */
+private fun String.isDigitsId(): Boolean = isNotEmpty() && all { it in '0'..'9' }
