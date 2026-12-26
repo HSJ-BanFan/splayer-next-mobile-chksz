@@ -98,8 +98,8 @@ android {
         applicationId qaApplicationId ?: "com.splayer.next"
         minSdkVersion rootProject.ext.minSdkVersion
         // 无 CI 注入，发版时手动递增：覆盖安装要求版本号不降低
-        versionCode 14
-        versionName "1.2.13"
+        versionCode 15
+        versionName "1.3.0"
         buildConfigField "String", "NETEASE_EAPI_KEY", "\"${neteaseEapiKey}\""
         buildConfigField "String", "NETEASE_WEAPI_PRESET_KEY", "\"${neteaseWeapiPresetKey}\""
         buildConfigField "String", "NETEASE_WEAPI_IV", "\"${neteaseWeapiIv}\""
