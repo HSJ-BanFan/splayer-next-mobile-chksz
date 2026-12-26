@@ -14,9 +14,25 @@ let animate: ReturnType<typeof vi.fn<Element["animate"]>>;
 let ready: ReturnType<typeof vi.fn>;
 let startupComplete: ReturnType<typeof vi.fn>;
 let startupFailed: ReturnType<typeof vi.fn>;
+let hidden: boolean;
+
+/**
+ * 模拟页面可见性变化并派发浏览器事件
+ * @param value - 页面是否隐藏
+ */
+const setHidden = (value: boolean): void => {
+  hidden = value;
+  document.dispatchEvent(new Event("visibilitychange"));
+};
 
 beforeEach(() => {
   vi.resetModules();
+  hidden = false;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (hidden ? "hidden" : "visible"),
+  });
   document.body.innerHTML =
     '<div id="app-loading"><img class="splash-logo entrance"><div class="entrance"></div><i></i></div><div id="app" inert aria-hidden="true"></div>';
   const entrance = new Promise<void>((resolve) => (finishEntrance = resolve));
@@ -45,11 +61,76 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
 describe("单窗口启动过渡", () => {
+  it("隐藏态冷启动不等待入场或淡出动画，正常移交播放且不误报超时", async () => {
+    vi.useFakeTimers();
+    setHidden(true);
+    await import("./bootstrap");
+    await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
+    finishMount();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(startupComplete).toHaveBeenCalledOnce();
+    expect(application.startApplication).toHaveBeenCalledOnce();
+    expect(document.getElementById("app-loading")).toBeNull();
+    expect(document.getElementById("app")!.inert).toBe(false);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(startupFailed).not.toHaveBeenCalled();
+  });
+
+  it("入场等待期间隐藏页面会立即放行，不依赖已暂停的动画", async () => {
+    await import("./bootstrap");
+    await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
+    finishMount();
+    await flushPromises();
+    expect(startupComplete).not.toHaveBeenCalled();
+    setHidden(true);
+    await flushPromises();
+    expect(startupComplete).toHaveBeenCalledOnce();
+    expect(application.startApplication).toHaveBeenCalledOnce();
+    expect(startupFailed).not.toHaveBeenCalled();
+  });
+
+  it("淡出等待期间隐藏页面会立即完成启动并清理监听", async () => {
+    const removeListener = vi.spyOn(document, "removeEventListener");
+    await import("./bootstrap");
+    await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
+    finishEntrance();
+    finishMount();
+    await flushPromises();
+    expect(animate).toHaveBeenCalledOnce();
+    expect(startupComplete).not.toHaveBeenCalled();
+    setHidden(true);
+    await flushPromises();
+    expect(startupComplete).toHaveBeenCalledOnce();
+    expect(document.getElementById("app-loading")).toBeNull();
+    expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    setHidden(false);
+    expect(startupFailed).not.toHaveBeenCalled();
+  });
+
+  it("隐藏态真正挂载卡死仍报告超时并保留启动层", async () => {
+    vi.useFakeTimers();
+    setHidden(true);
+    await import("./bootstrap");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(startupFailed).toHaveBeenCalledExactlyOnceWith(
+      "启动超时：停在 mount（visibility=hidden）",
+    );
+    expect(startupComplete).not.toHaveBeenCalled();
+    expect(application.startApplication).not.toHaveBeenCalled();
+    expect(document.getElementById("app-loading")).not.toBeNull();
+    finishMount();
+    finishEntrance();
+    finishFade();
+    await vi.advanceTimersByTimeAsync(1);
+  });
+
   it("首页先挂载时等待完整入场，淡出后才解锁界面并恢复播放", async () => {
     await import("./bootstrap");
     await vi.waitFor(() => expect(application.mountApplication).toHaveBeenCalledOnce());
