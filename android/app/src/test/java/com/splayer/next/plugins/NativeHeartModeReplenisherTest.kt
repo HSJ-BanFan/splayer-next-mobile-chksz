@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executor
 
 /**
@@ -165,6 +167,138 @@ class NativeHeartModeReplenisherTest {
 
         // 追加后尾部已超过阈值，不再重复调度
         assertFalse(replenisher.maybeSchedule("transition"))
+    }
+
+    /** 验证 151 首完整队列上下文过滤队首和中段重复曲目，并保留队尾存根与新曲 delta */
+    @Test
+    fun fullQueueContextFiltersHeadAndMiddleDuplicatesWithOnlyThreeTailStubs() {
+        val fullIds = (1000..1150).map { it.toString() }
+        val tailSnapshot = queueSnapshot("1148", "1149", "1150", queueLength = 151)
+        val queue = NativeTrackQueue().apply {
+            update(tailSnapshot.copy(
+                stubs = tailSnapshot.stubs.mapIndexed { index, stub -> stub.copy(queueIndex = 148 + index) },
+                currentIndex = 148,
+            ))
+        }
+        val bridge = HeartFakeBridge(
+            foreground = false,
+            current = "occ:1:0",
+            tail = mutableListOf("occ:1:1", "occ:1:2"),
+            currentTrackIdValue = "1148",
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource().apply {
+            moreHandler = { _, _ -> HeartRcmdResult.Tracks(
+                listOf("1000", "1075", "1149", "2001", "2002", "2003").map { heartTrack(it) },
+            ) }
+        }
+        val config = NativeHeartModeConfig.fromJson(JSONObject()
+            .put("heartMode", true)
+            .put("wantMore", true)
+            .put("queueTrackIds", JSONArray(fullIds)))
+        val store = NativeQueueDeltaStore()
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, store = store, config = config)
+
+        assertTrue(replenisher.maybeSchedule("app_background"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(listOf("1148") + fullIds.filter { it != "1148" }, source.moreCalls.single().first)
+        assertEquals("1148", source.moreCalls.single().second)
+        val appended = bridge.appendedHistory.single()
+        assertEquals(listOf("2001", "2002", "2003"), appended.map { it.stub.trackId })
+        assertEquals(listOf(151, 152, 153), appended.map { it.stub.queueIndex })
+        assertEquals(3L, store.snapshot().revision)
+        assertEquals(listOf(1L, 2L, 3L), store.snapshot().tracks.map { it.revision })
+        assertEquals(appended.map { it.stub.mediaId }, store.snapshot().tracks.map { it.mediaId })
+        assertEquals(listOf("2001", "2002", "2003"), store.snapshot().tracks.map { it.trackId })
+        assertEquals(3, queue.snapshot().stubs.size)
+    }
+
+    /** 验证桥接 ID 归一化后与队尾取并集，当前曲目保持首位且旧配置默认可用 */
+    @Test
+    fun normalizesQueueConfigAndUnionsTailIdsWithCurrentFirst() {
+        val queue = NativeTrackQueue().apply { update(queueSnapshot("1002", "1003")) }
+        val bridge = HeartFakeBridge(
+            foreground = false, current = "occ:1:0", tail = mutableListOf(), currentTrackIdValue = "1002",
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource()
+        val config = NativeHeartModeConfig.fromJson(JSONObject()
+            .put("heartMode", true)
+            .put("wantMore", true)
+            .put("queueTrackIds", JSONArray(listOf(" 1000 ", "1000", "", "bad", "-1", "1.5", "1001"))))
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, config = config)
+
+        assertTrue(replenisher.maybeSchedule("app_background"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(listOf("1002", "1000", "1001", "1003"), source.moreCalls.single().first)
+        assertEquals(NativeHeartModeConfig(), NativeHeartModeConfig.fromJson(null))
+        assertEquals(NativeHeartModeConfig(), NativeHeartModeConfig.fromJson(JSONObject()))
+    }
+
+    /** 验证有效去重 ID 达到 200 首时截断，当前曲目优先且完整配置末项仍参与去重 */
+    @Test
+    fun boundsNormalizedQueueIdsAndKeepsCurrentFirstOutsideTheConfigLimit() {
+        val queue = NativeTrackQueue().apply { update(queueSnapshot("9000", "9001")) }
+        val bridge = HeartFakeBridge(
+            foreground = false, current = "occ:1:0", tail = mutableListOf(), currentTrackIdValue = "9000",
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource().apply {
+            moreHandler = { _, _ -> HeartRcmdResult.Tracks(listOf(heartTrack("1199"), heartTrack("2001"))) }
+        }
+        val rawIds = JSONArray()
+        repeat(220) { rawIds.put("invalid") }
+        (1000..1219).forEach { rawIds.put(it.toString()).put(it.toString()) }
+        val config = NativeHeartModeConfig.fromJson(JSONObject()
+            .put("heartMode", true)
+            .put("wantMore", true)
+            .put("queueTrackIds", rawIds))
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, config = config)
+
+        assertTrue(replenisher.maybeSchedule("app_background"))
+        scheduler.runAllDelayed()
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(listOf("9000") + (1000..1198).map { it.toString() }, source.moreCalls.single().first)
+        assertEquals(listOf("2001"), bridge.appendedHistory.single().map { it.stub.trackId })
+    }
+
+    /** 验证派发后的配置更新不会改变本轮请求上下文和重复曲目过滤 */
+    @Test
+    fun dispatchUsesCapturedQueueConfigForContextAndDuplicateFiltering() {
+        val queue = NativeTrackQueue().apply { update(queueSnapshot("1002")) }
+        val bridge = HeartFakeBridge(
+            foreground = false, current = "occ:1:0", tail = mutableListOf(), currentTrackIdValue = "1002",
+        )
+        val scheduler = HeartManualScheduler()
+        val io = HeartManualExecutor()
+        val source = FakeHeartSource().apply {
+            moreHandler = { _, _ -> HeartRcmdResult.Tracks(listOf(heartTrack("1000"), heartTrack("2001"))) }
+        }
+        val initial = NativeHeartModeConfig.fromJson(JSONObject()
+            .put("heartMode", true)
+            .put("wantMore", true)
+            .put("queueTrackIds", JSONArray(listOf("1000", "1001", "1002"))))
+        val replenisher = createReplenisher(queue, bridge, scheduler, io, source, config = initial)
+
+        assertTrue(replenisher.maybeSchedule("app_background"))
+        scheduler.runAllDelayed()
+        replenisher.updateConfig(defaultConfig)
+        io.runAll()
+        scheduler.runAllImmediate()
+
+        assertEquals(listOf("1002", "1000", "1001"), source.moreCalls.single().first)
+        assertEquals(listOf("2001"), bridge.appendedHistory.single().map { it.stub.trackId })
     }
 
     @Test

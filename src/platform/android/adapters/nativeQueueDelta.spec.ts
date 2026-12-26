@@ -331,7 +331,7 @@ describe("原生后台追加曲目增量落地（nativeQueueDelta）", () => {
     expect(ackNativeQueueDelta).not.toHaveBeenCalled();
   });
 
-  it("过滤非法轨迹、itemKey 不一致与已存在曲目，但仍确认已消费的响应", async () => {
+  it("过滤非法轨迹与已存在曲目，只精确确认已处理的 mediaId", async () => {
     const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
     setQueue([track("1000")], HEART_CONTEXT);
     beginPlaybackOccurrence("token-0", 0, [trackIdentity(track("1000"))]);
@@ -349,6 +349,179 @@ describe("原生后台追加曲目增量落地（nativeQueueDelta）", () => {
     expect(result.inserted).toBe(1);
     expect(queue.value.map((item) => item.id)).toEqual(["1000", "2003"]);
     expect(getPlaybackOccurrenceSnapshot().keys[1]).toBe("occ:nh-7:4");
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({
+      revision: 0,
+      mediaIds: ["occ:nh-7:1", "occ:nh-7:4"],
+    });
+  });
+
+  it("六条增量中三条队首或中段重复，只追加三首新曲并整批确认", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    const base = Array.from({ length: 151 }, (_, index) => track(String(1000 + index)));
+    setQueue(base, HEART_CONTEXT);
+    beginPlaybackOccurrence("token-0", 148, base.map(trackIdentity));
+    nativeAppendedTracks.mockResolvedValue({
+      revision: 6,
+      tracks: [
+        nativeDelta("2001", "occ:nh-mixed:151", 151),
+        nativeDelta("1000", "occ:nh-mixed:152", 152),
+        nativeDelta("1075", "occ:nh-mixed:153", 153),
+        nativeDelta("2002", "occ:nh-mixed:154", 154),
+        nativeDelta("2003", "occ:nh-mixed:155", 155),
+        nativeDelta("1140", "occ:nh-mixed:156", 156),
+      ],
+    });
+
+    const result = await applyNativeAppendedTracks();
+
+    expect(result).toEqual({
+      inserted: 3,
+      bindings: [
+        { index: 151, mediaId: "occ:nh-mixed:151" },
+        { index: 152, mediaId: "occ:nh-mixed:154" },
+        { index: 153, mediaId: "occ:nh-mixed:155" },
+      ],
+    });
+    expect(queue.value).toHaveLength(154);
+    expect(queue.value.slice(151).map((item) => item.id)).toEqual(["2001", "2002", "2003"]);
+    expect(
+      resolvePlaybackQueueIndex(queue.value, {
+        mediaId: "occ:nh-mixed:154",
+        queueIndex: 154,
+        trackId: "2002",
+      }),
+    ).toBe(152);
     expect(ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 6 });
+    expect(loadTrack).not.toHaveBeenCalled();
+  });
+
+  it("解析失败项留待重放，两首合法曲目落地后精确确认且不重复插入", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    setQueue([track("1000")], HEART_CONTEXT);
+    beginPlaybackOccurrence("token-0", 0, [trackIdentity(track("1000"))]);
+    const malformed = nativeDelta("2001", "occ:nh-retry:1", 1, {}, { title: "" });
+    const valid = [
+      nativeDelta("2002", "occ:nh-retry:2", 2),
+      nativeDelta("2003", "occ:nh-retry:3", 3),
+    ];
+    nativeAppendedTracks.mockResolvedValue({ revision: 3, tracks: [malformed, ...valid] });
+
+    const first = await applyNativeAppendedTracks();
+    expect(first.inserted).toBe(2);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({
+      revision: 0,
+      mediaIds: ["occ:nh-retry:2", "occ:nh-retry:3"],
+    });
+
+    ackNativeQueueDelta.mockClear();
+    nativeAppendedTracks.mockResolvedValue({ revision: 3, tracks: [malformed] });
+    const second = await applyNativeAppendedTracks();
+    expect(second.inserted).toBe(0);
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "2002", "2003"]);
+    expect(ackNativeQueueDelta).not.toHaveBeenCalled();
+
+    nativeAppendedTracks.mockResolvedValue({
+      revision: 3,
+      tracks: [nativeDelta("2001", "occ:nh-retry:1", 1)],
+    });
+    const repaired = await applyNativeAppendedTracks();
+    expect(repaired.inserted).toBe(1);
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "2002", "2003", "2001"]);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 3 });
+  });
+
+  it("部分响应确认失败后重放，只补精确确认且不重复插入", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    setQueue([track("1000")], HEART_CONTEXT);
+    beginPlaybackOccurrence("token-0", 0, [trackIdentity(track("1000"))]);
+    nativeAppendedTracks.mockResolvedValue({
+      revision: 2,
+      tracks: [
+        nativeDelta("2001", "occ:nh-partial:1", 1, {}, { title: "" }),
+        nativeDelta("2002", "occ:nh-partial:2", 2),
+      ],
+    });
+    ackNativeQueueDelta.mockRejectedValueOnce(new Error("bridge busy"));
+
+    expect((await applyNativeAppendedTracks()).inserted).toBe(1);
+    expect((await applyNativeAppendedTracks()).inserted).toBe(0);
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "2002"]);
+    expect(ackNativeQueueDelta).toHaveBeenCalledTimes(2);
+    expect(ackNativeQueueDelta).toHaveBeenNthCalledWith(1, {
+      revision: 0,
+      mediaIds: ["occ:nh-partial:2"],
+    });
+    expect(ackNativeQueueDelta).toHaveBeenNthCalledWith(2, {
+      revision: 0,
+      mediaIds: ["occ:nh-partial:2"],
+    });
+  });
+
+  it("全部已存在或已绑定的增量不插入，仍整批确认", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    const base = [track("1000"), track("1001")];
+    setQueue(base, HEART_CONTEXT);
+    beginPlaybackOccurrence("token-0", 0, base.map(trackIdentity));
+    nativeAppendedTracks.mockResolvedValue({
+      revision: 2,
+      tracks: [
+        nativeDelta("1000", "occ:nh-duplicate:2", 2),
+        nativeDelta("1001", getPlaybackOccurrenceSnapshot().keys[1], 3, {}, { title: "" }),
+      ],
+    });
+
+    expect(await applyNativeAppendedTracks()).toEqual({ inserted: 0, bindings: [] });
+    expect(queue.value).toHaveLength(2);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 2 });
+  });
+
+  it("空增量响应不插入曲目，允许确认其有效 revision", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    setQueue([track("1000")], HEART_CONTEXT);
+    nativeAppendedTracks.mockResolvedValue({ revision: 2, tracks: [] });
+
+    expect(await applyNativeAppendedTracks()).toEqual({ inserted: 0, bindings: [] });
+    expect(queue.value).toHaveLength(1);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 2 });
+  });
+
+  it("非法 mediaId 不落地也不确认，只确认同时返回的合法条目", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    setQueue([track("1000")], HEART_CONTEXT);
+    const invalid = [
+      nativeDelta("2001", "", 1),
+      nativeDelta("2002", "   ", 2),
+      nativeDelta("2003", "unused", 3, { mediaId: 7 }),
+    ];
+    nativeAppendedTracks.mockResolvedValue({
+      revision: 4,
+      tracks: [...invalid, nativeDelta("2004", "occ:nh-valid:4", 4)],
+    });
+
+    expect((await applyNativeAppendedTracks()).inserted).toBe(1);
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "2004"]);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 0, mediaIds: ["occ:nh-valid:4"] });
+
+    ackNativeQueueDelta.mockClear();
+    nativeAppendedTracks.mockResolvedValue({ revision: 4, tracks: invalid });
+    expect((await applyNativeAppendedTracks()).inserted).toBe(0);
+    expect(ackNativeQueueDelta).not.toHaveBeenCalled();
+  });
+
+  it("超过单次处理上限的响应只确认实际落地的后 64 条，保留未处理前缀", async () => {
+    const { applyNativeAppendedTracks } = await import("./nativeQueueDelta");
+    setQueue([track("1000")], HEART_CONTEXT);
+    const deltas = Array.from({ length: 65 }, (_, index) =>
+      nativeDelta(String(2000 + index), `occ:nh-bound:${index + 1}`, index + 1),
+    );
+    nativeAppendedTracks.mockResolvedValue({ revision: 65, tracks: deltas });
+
+    expect((await applyNativeAppendedTracks()).inserted).toBe(64);
+    expect(queue.value).toHaveLength(65);
+    expect(queue.value.some((item) => item.id === "2000")).toBe(false);
+    expect(ackNativeQueueDelta).toHaveBeenCalledWith({
+      revision: 0,
+      mediaIds: deltas.slice(1).map((delta) => delta.mediaId),
+    });
   });
 });
