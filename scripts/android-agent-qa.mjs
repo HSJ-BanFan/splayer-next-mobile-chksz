@@ -683,9 +683,9 @@ const runVerifyProtected = (options) => {
 };
 
 /**
- * 恢复设备状态并停止测试包
+ * 尝试恢复设备状态并汇总所有命令状态
  * @param options - 命令行选项
- * @returns 恢复结果
+ * @returns 包含整体成功标记与各命令状态的恢复结果
  */
 const runRestore = (options) => {
   const baseline = options.baseline || options.snapshot ? loadBaseline(options) : null;
@@ -724,7 +724,12 @@ const runRestore = (options) => {
   ]);
   run(["shell", "svc", "wifi", deviceState?.wifiEnabled === false ? "disable" : "enable"]);
   run(["shell", "svc", "data", deviceState?.mobileDataEnabled ? "enable" : "disable"]);
-  return { serial: device.serial, testPackage, commands };
+  return {
+    serial: device.serial,
+    testPackage,
+    ok: commands.every((command) => command.status === 0),
+    commands,
+  };
 };
 
 /**
@@ -793,11 +798,15 @@ const printVerify = (result) => {
 };
 
 /**
- * 打印设备恢复结果
+ * 打印设备恢复状态与各命令结果
  * @param result - 恢复结果
  */
 const printRestore = (result) => {
-  console.log(`已恢复设备状态并停止测试包 ${result.testPackage}`);
+  console.log(
+    result.ok
+      ? `已恢复设备状态并停止测试包 ${result.testPackage}`
+      : `设备状态恢复未完成，请检查以下命令结果（测试包 ${result.testPackage}）`,
+  );
   for (const command of result.commands) {
     console.log(`- ${command.args.join(" ")} (exit ${command.status})`);
   }
@@ -828,7 +837,7 @@ const printHelp = () => {
 };
 
 /**
- * 执行命令行入口
+ * 执行命令行入口并传播核验或恢复失败状态
  */
 const main = () => {
   const { command, options } = parseArgs(process.argv.slice(2));
@@ -859,6 +868,7 @@ const main = () => {
     const result = runRestore(options);
     if (options.json) console.log(JSON.stringify(result, null, 2));
     else printRestore(result);
+    if (!result.ok) process.exitCode = 1;
     return;
   }
   if (command === "report") {

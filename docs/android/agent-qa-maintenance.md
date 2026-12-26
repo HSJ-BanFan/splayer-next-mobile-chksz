@@ -205,6 +205,8 @@ pnpm qa:android verify-protected --snapshot <snapshot-dir>
 pnpm qa:android restore --snapshot <snapshot-dir>
 ```
 
+恢复会尝试全部恢复命令并保留每条命令结果。任一命令失败时退出 1，JSON 返回 `ok: false`，文本提示恢复未完成；全部成功时退出 0，JSON 返回 `ok: true`。Agent 应先处理未完成的恢复；`report` 可用于保留失败证据，但不代表恢复已经成功。
+
 最后生成脱敏 Issue 摘要：
 
 ```bash
