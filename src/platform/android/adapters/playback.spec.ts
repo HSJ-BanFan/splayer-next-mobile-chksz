@@ -72,6 +72,14 @@ const playerPlugin = {
   ackFavoriteChanges: vi.fn(async () => undefined),
   rejectFavoriteChanges: vi.fn(async () => ({})),
   acknowledgeError: vi.fn(async () => undefined),
+  nativeAppendedTracks: vi.fn<
+    () => Promise<{
+      revision: number;
+      pendingCount?: number;
+      tracks: Record<string, unknown>[];
+    }>
+  >(async () => ({ revision: 0, tracks: [] })),
+  ackNativeQueueDelta: vi.fn(async () => ({ acked: 0, revision: 0, pendingCount: 0 })),
   setEqualizer: vi.fn(async (settings: { enabled: boolean; bands: number[]; preamp: number }) => {
     nativeAudioStatus.equalizerRequested = settings.enabled;
     nativeAudioStatus.equalizerActive = settings.enabled && settings.bands.length > 0;
@@ -1397,6 +1405,120 @@ describe("页面重建后接管原生会话", () => {
     });
     // 回前台对齐绝不能触发二次 load 或回滚到第 0 首
     expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("回前台先落地未确认原生追加曲目并直接对齐到该曲，不重新 load", async () => {
+    const baseTracks: Track[] = [
+      {
+        id: "1000",
+        source: "netease",
+        title: "当前曲",
+        artists: [{ id: "1", name: "歌手" }],
+        album: { id: "2", name: "专辑" },
+        duration: 200_000,
+      },
+      {
+        id: "1001",
+        source: "netease",
+        title: "下一首",
+        artists: [{ id: "1", name: "歌手" }],
+        album: { id: "2", name: "专辑" },
+        duration: 200_000,
+      },
+    ];
+    const api = await createAdoptApi(baseTracks);
+    const { queue, queueEntries, setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { resolvePlaybackQueueIndex } = await import("./playbackOccurrence");
+    const heartContext = {
+      provider: "netease",
+      originType: "playlist",
+      originId: "pl-1",
+      heartMode: true,
+    } as const;
+    setQueue(baseTracks, heartContext);
+    const status = useStatusStore();
+    status.playIndex = 0;
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+
+    await api.load("https://m801.music.126.net/1000.flac", {
+      autoPlay: true,
+      meta: baseTracks[0],
+    });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+
+    playerPlugin.nativeAppendedTracks.mockResolvedValue({
+      revision: 3,
+      pendingCount: 1,
+      tracks: [
+        {
+          revision: 3,
+          mediaId: "occ:nh-resync:2",
+          itemKey: "netease||0|||2001",
+          trackId: "2001",
+          queueIndex: 2,
+          moreRcmd: true,
+          algorithm: "Alg_2001",
+          track: {
+            id: "2001",
+            source: "netease",
+            title: "后台追加曲",
+            artists: [{ id: "1", name: "歌手" }],
+            album: { id: "2", name: "专辑", cover: "https://cover.test/new.jpg" },
+            duration: 210_000,
+            moreRcmd: true,
+            algorithm: "Alg_2001",
+          },
+        },
+      ],
+    });
+    playerPlugin.ackNativeQueueDelta.mockResolvedValue({ acked: 1, revision: 3, pendingCount: 0 });
+    playerPlugin.getStatus.mockResolvedValue({
+      state: "playing",
+      position: 15_000,
+      duration: 210_000,
+      volume: 1,
+      token: "occ:nh-resync:2",
+      currentMediaId: "occ:nh-resync:2",
+      queueIndex: 2,
+      currentTrackId: "2001",
+      itemKey: "netease||0|||2001",
+    });
+
+    const advances: Array<{ mediaId: string; queueIndex?: number; trackId?: string }> = [];
+    const positions: Array<{ position: number; duration: number }> = [];
+    api.onEvent((event) => {
+      if (event.type === "trackAdvanced") advances.push(event.data);
+      if (event.type === "position") positions.push(event.data);
+    });
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await vi.waitFor(() => expect(advances).toHaveLength(1));
+    expect(advances[0]).toEqual({
+      mediaId: "occ:nh-resync:2",
+      repeat: false,
+      queueIndex: 2,
+      trackId: "2001",
+    });
+    expect(queue.value.map((item) => item.id)).toEqual(["1000", "1001", "2001"]);
+    expect(queueEntries.value[2].context).toEqual(heartContext);
+    expect(queue.value[2]).toMatchObject({
+      title: "后台追加曲",
+      moreRcmd: true,
+      algorithm: "Alg_2001",
+    });
+    expect(
+      resolvePlaybackQueueIndex(queue.value, {
+        mediaId: "occ:nh-resync:2",
+        queueIndex: 2,
+        trackId: "2001",
+      }),
+    ).toBe(2);
+    expect(positions.at(-1)).toEqual({ position: 15_000, duration: 210_000 });
+    expect(playerPlugin.load).toHaveBeenCalledTimes(1);
+    expect(playerPlugin.ackNativeQueueDelta).toHaveBeenCalledWith({ revision: 3 });
   });
 });
 

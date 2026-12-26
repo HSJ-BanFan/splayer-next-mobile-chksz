@@ -184,6 +184,13 @@ internal object SplayerPlayerBridge {
     /** 进程级共享原生元数据队列，服务尚未启动时也可安全缓存渲染层推送的快照 */
     val nativeTrackQueue: NativeTrackQueue = NativeTrackQueue()
 
+    /** 进程级待确认原生追加曲目 delta 存储，供回前台或 WebView 重建后重放 */
+    val nativeQueueDeltaStore: NativeQueueDeltaStore = NativeQueueDeltaStore()
+
+    /** 渲染层同步的原生心动模式续推配置 */
+    @Volatile
+    var nativeHeartModeConfig: NativeHeartModeConfig = NativeHeartModeConfig()
+
     /** 渲染层同步的原生后台取址配置快照（含运行时总开关） */
     @Volatile
     var nativeResolveConfig: NativeResolveConfig = NativeResolveConfig()
@@ -553,6 +560,11 @@ class SplayerPlaybackService : MediaSessionService() {
         Thread(runnable, "splayer-native-jit").apply { isDaemon = true }
     }
 
+    /** 后台心动模式续推专用单线程 IO 执行器，避免与 JIT 补窗网络请求互相阻塞 */
+    private val nativeHeartReplenishExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "splayer-native-heart").apply { isDaemon = true }
+    }
+
     /** 进程级共享网易云原生 eapi 客户端，复用 SplayerHttpClients 的持久化 CookieJar */
     private val neteaseEapiClient by lazy { NeteaseEapiClient.forContext(applicationContext) }
 
@@ -587,51 +599,94 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
+    /** 原生后台补窗共用的播放器桥接，统一回传当前曲目与追加增量事件 */
+    private val nativeReplenishBridge = object : NativeReplenishPlayerBridge {
+        override fun isAppInForeground(): Boolean = appInForeground
+        override fun wantsPlay(): Boolean = wantsPlay
+        override fun isRepeatOne(): Boolean = repeatOne
+        override fun isLoopWindowArmed(): Boolean = loopWindow
+        override fun breakLoopWindowForHeartAppend(): Boolean {
+            if (!loopWindow) return false
+            loopWindow = false
+            applyPlaybackMode()
+            return true
+        }
+        override fun currentMediaId(): String = player?.currentMediaItem?.mediaId.orEmpty()
+        override fun currentTrackId(): String = this@SplayerPlaybackService.currentTrackId
+        override fun tailMediaIds(): List<String> = player?.let { tailIds(it) }.orEmpty()
+
+        override fun appendResolvedItems(items: List<NativeResolvedWindowItem>) {
+            appendNativeReplenishedItems(items)
+        }
+
+        override fun onNativeAppendedTracks(deltas: List<NativeAppendedTrackDelta>) {
+            if (deltas.isEmpty()) return
+            val payload = JSObject()
+            payload.put("revision", SplayerPlayerBridge.nativeQueueDeltaStore.revision())
+            payload.put("count", deltas.size)
+            SplayerPlayerBridge.emit("nativeQueueDelta", payload)
+        }
+
+        override fun logNote(message: String) {
+            ProcessGuard.note(this@SplayerPlaybackService, message)
+        }
+    }
+
+    /** 原生后台补窗共用的主线程调度器 */
+    private val nativeReplenishScheduler = object : NativeMainScheduler {
+        override fun postDelayed(delayMs: Long, task: Runnable): NativeCancellable {
+            mainHandler.postDelayed(task, delayMs)
+            return NativeCancellable { mainHandler.removeCallbacks(task) }
+        }
+
+        override fun post(task: Runnable) {
+            mainHandler.post(task)
+        }
+    }
+
+    /** 原生后台补窗共用的插件沙箱兜底解析器 */
+    private val nativeReplenishPluginFallback = object : NativePluginFallbackResolver {
+        override fun resolve(
+            stub: NativeTrackStub,
+            config: NativeResolveConfig,
+            fallbackReason: String,
+        ): NeteaseResolveResult =
+            obtainNativePluginUrlResolver().resolve(stub, config, fallbackReason)
+
+        override fun cancelAll() {
+            nativePluginUrlResolverInstance?.cancelAll()
+        }
+    }
+
     /** 后台按需窗口补齐器，WebView 冻结后按 JS 优先策略在后台接管补窗 */
     private val nativeWindowReplenisher by lazy {
         NativeWindowReplenisher(
             queue = SplayerPlayerBridge.nativeTrackQueue,
-            bridge = object : NativeReplenishPlayerBridge {
-                override fun isAppInForeground(): Boolean = appInForeground
-                override fun wantsPlay(): Boolean = wantsPlay
-                override fun isRepeatOne(): Boolean = repeatOne
-                override fun isLoopWindowArmed(): Boolean = loopWindow
-                override fun currentMediaId(): String = player?.currentMediaItem?.mediaId.orEmpty()
-                override fun tailMediaIds(): List<String> = player?.let { tailIds(it) }.orEmpty()
-                override fun appendResolvedItems(items: List<NativeResolvedWindowItem>) {
-                    appendNativeReplenishedItems(items)
-                }
-
-                override fun logNote(message: String) {
-                    ProcessGuard.note(this@SplayerPlaybackService, message)
-                }
-            },
-            scheduler = object : NativeMainScheduler {
-                override fun postDelayed(delayMs: Long, task: Runnable): NativeCancellable {
-                    mainHandler.postDelayed(task, delayMs)
-                    return NativeCancellable { mainHandler.removeCallbacks(task) }
-                }
-
-                override fun post(task: Runnable) {
-                    mainHandler.post(task)
-                }
-            },
+            bridge = nativeReplenishBridge,
+            scheduler = nativeReplenishScheduler,
             ioExecutor = nativeReplenishExecutor,
             resolver = NativeStubResolver { stub, cfg ->
                 neteaseEapiClient.resolveSongUrl(stub.trackId, cfg, stub.durationMs)
             },
-            pluginFallbackResolver = object : NativePluginFallbackResolver {
-                override fun resolve(
-                    stub: NativeTrackStub,
-                    config: NativeResolveConfig,
-                    fallbackReason: String,
-                ): NeteaseResolveResult =
-                    obtainNativePluginUrlResolver().resolve(stub, config, fallbackReason)
+            pluginFallbackResolver = nativeReplenishPluginFallback,
+        )
+    }
 
-                override fun cancelAll() {
-                    nativePluginUrlResolverInstance?.cancelAll()
-                }
+    /** 后台心动模式续推器，WebView 冻结后按需拉取并追加推荐曲目 */
+    private val nativeHeartModeReplenisher by lazy {
+        NativeHeartModeReplenisher(
+            queue = SplayerPlayerBridge.nativeTrackQueue,
+            bridge = nativeReplenishBridge,
+            scheduler = nativeReplenishScheduler,
+            ioExecutor = nativeHeartReplenishExecutor,
+            resolver = NativeStubResolver { stub, cfg ->
+                neteaseEapiClient.resolveSongUrl(stub.trackId, cfg, stub.durationMs)
             },
+            recommendationSource = NeteaseHeartRecommendationSource.forContext(applicationContext),
+            deltaStore = SplayerPlayerBridge.nativeQueueDeltaStore,
+            pluginFallbackResolver = nativeReplenishPluginFallback,
+            initialConfig = SplayerPlayerBridge.nativeHeartModeConfig,
+            initialResolveConfig = SplayerPlayerBridge.nativeResolveConfig,
         )
     }
 
@@ -1332,6 +1387,7 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     private fun pauseForFocusInterruption(permanent: Boolean) {
         val exo = player ?: return
+        nativeHeartModeReplenisher.onPlaybackPaused()
         clearFocusObservationState()
         fadeInPending = false
         cancelFade()
@@ -1355,6 +1411,7 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun pauseForSideChannel(reason: String) {
         val exo = player ?: return
         if (sideChannelPaused) return
+        nativeHeartModeReplenisher.onPlaybackPaused()
         ProcessGuard.note(this, "旁路中断暂停 reason=$reason")
         Log.i(TAG_SERVICE, "共存空窗检测到$reason，先暂停等待结束")
         focusDucked = false
@@ -1476,6 +1533,7 @@ class SplayerPlaybackService : MediaSessionService() {
         appInForeground = true
         SplayerPlayerBridge.appInForeground = true
         nativeWindowReplenisher.onAppForeground()
+        nativeHeartModeReplenisher.onAppForeground()
         cancelBackgroundErrorSkip()
         consecutiveBackgroundErrorSkips = 0
         val kind = focusWatchKind()
@@ -1527,6 +1585,7 @@ class SplayerPlaybackService : MediaSessionService() {
         appInForeground = false
         SplayerPlayerBridge.appInForeground = false
         nativeWindowReplenisher.maybeSchedule("app_background")
+        nativeHeartModeReplenisher.maybeSchedule("app_background")
     }
 
     /**
@@ -1605,6 +1664,7 @@ class SplayerPlaybackService : MediaSessionService() {
             mainHandler.postDelayed(networkRecoverTask, NATIVE_NETWORK_RECOVER_DELAY_MS)
         }
         nativeWindowReplenisher.maybeSchedule("network_available")
+        nativeHeartModeReplenisher.maybeSchedule("network_available")
     }
 
     /** WebView 冻结导致渲染层未在宽限期内接管时，由原生从断流位置重连当前媒体项 */
@@ -1706,6 +1766,7 @@ class SplayerPlaybackService : MediaSessionService() {
             if (!pausingForFocus) {
                 wantsPlay = playWhenReady
                 if (playWhenReady) {
+                    nativeHeartModeReplenisher.maybeSchedule("play_when_ready")
                     // 外部控制器（通知栏/耳机键）直接触发 play 时才补拿焦点；
                     // 若刚由 play()/load() 拿过焦点或已进入共存观察，不重复申请也避免把 coexistFocusLost 清掉
                     if (!hasAudioFocus && !coexistFocusLost) {
@@ -1713,6 +1774,7 @@ class SplayerPlaybackService : MediaSessionService() {
                         acquireFocusForPlayback()
                     }
                 } else {
+                    nativeHeartModeReplenisher.onPlaybackPaused()
                     cancelTransitionWatchdog()
                     cancelBackgroundErrorSkip()
                     mainHandler.removeCallbacks(networkRecoverTask)
@@ -2129,9 +2191,11 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.removeCallbacks(networkRecoverTask)
         cancelBackgroundErrorSkip()
         nativeWindowReplenisher.release()
+        nativeHeartModeReplenisher.release()
         nativePluginUrlResolverInstance?.release()
         nativePluginUrlResolverInstance = null
         nativeReplenishExecutor.shutdownNow()
+        nativeHeartReplenishExecutor.shutdownNow()
         lyricTimelines.clear()
         cancelTransitionWatchdog()
         if (networkCallbackRegistered) {
@@ -2202,6 +2266,7 @@ class SplayerPlaybackService : MediaSessionService() {
         cancelTransitionWatchdog()
         cancelBackgroundErrorSkip()
         nativeWindowReplenisher.onQueueReset()
+        nativeHeartModeReplenisher.onPlaybackReplaced()
         consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         clearFocusObservationState()
@@ -2249,7 +2314,10 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         exo.playWhenReady = autoPlay
         exo.prepare()
-        if (autoPlay) nativeWindowReplenisher.maybeSchedule("prepare")
+        if (autoPlay) {
+            nativeWindowReplenisher.maybeSchedule("prepare")
+            nativeHeartModeReplenisher.maybeSchedule("prepare")
+        }
 
         val timeout = Runnable { failPrepared("载入超时") }
         prepareTimeoutTask = timeout
@@ -2267,6 +2335,7 @@ class SplayerPlaybackService : MediaSessionService() {
         acquireFocusForPlayback()
         startPlayback()
         nativeWindowReplenisher.maybeSchedule("play")
+        nativeHeartModeReplenisher.maybeSchedule("play")
     }
 
     /** 在当前已拿到焦点的前提下起播，负责淡入与瞬时音量处理 */
@@ -2313,6 +2382,7 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 暂停播放，按设置淡出后再真正暂停，用户主动暂停要放弃焦点并清掉焦点中断标记 */
     fun pause() {
         val exo = player ?: return
+        nativeHeartModeReplenisher.onPlaybackPaused()
         cancelBackgroundErrorSkip()
         consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
@@ -2349,6 +2419,7 @@ class SplayerPlaybackService : MediaSessionService() {
         cancelTransitionWatchdog()
         cancelBackgroundErrorSkip()
         nativeWindowReplenisher.onQueueReset()
+        nativeHeartModeReplenisher.onPlaybackReplaced()
         consecutiveBackgroundErrorSkips = 0
         mainHandler.removeCallbacks(networkRecoverTask)
         failPrepared("播放已停止")
@@ -2404,6 +2475,7 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     fun applyNextWindow(items: List<NextWindowItem>, loop: Boolean) {
         nativeWindowReplenisher.onJsWindowRefilled()
+        nativeHeartModeReplenisher.onJsWindowRefilled()
         val exo = player ?: return
         val current = exo.currentMediaItem?.mediaId ?: return
         // 重复预置当前曲会白占一个队列项，也会让通知栏下一首原地打转
@@ -2454,6 +2526,7 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 撤销预置的整个窗口，队列变更、单曲循环或随机模式切换时调用 */
     fun clearNextItem() {
         nativeWindowReplenisher.onQueueReset()
+        nativeHeartModeReplenisher.onJsWindowRefilled()
         val exo = player ?: return
         loopWindow = false
         applyPlaybackMode()
@@ -2466,6 +2539,8 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.post {
             nativeWindowReplenisher.onQueueReset()
             nativeWindowReplenisher.maybeSchedule("snapshot_updated")
+            nativeHeartModeReplenisher.onQueueSnapshotUpdated(SplayerPlayerBridge.nativeTrackQueue.snapshot())
+            nativeHeartModeReplenisher.maybeSchedule("snapshot_updated")
         }
     }
 
@@ -2475,6 +2550,23 @@ class SplayerPlaybackService : MediaSessionService() {
             nativeWindowReplenisher.updateConfig(config)
             if (config.enabled) {
                 nativeWindowReplenisher.maybeSchedule("config_updated")
+            }
+            nativeHeartModeReplenisher.updateResolveConfig(config)
+            if (config.enabled) {
+                nativeHeartModeReplenisher.maybeSchedule("config_updated")
+            }
+        }
+    }
+
+    /**
+     * 渲染层更新心动模式续推配置时同步给原生续推器
+     * @param config - 心动模式、自动续推开关、歌单参数与已移除曲目
+     */
+    internal fun onNativeHeartModeConfigUpdated(config: NativeHeartModeConfig) {
+        mainHandler.post {
+            nativeHeartModeReplenisher.updateConfig(config)
+            if (config.active) {
+                nativeHeartModeReplenisher.maybeSchedule("heart_config_updated")
             }
         }
     }
@@ -3482,6 +3574,7 @@ class SplayerPlaybackService : MediaSessionService() {
             mainHandler.postDelayed(positionTask, POSITION_INTERVAL_MS)
         }
         nativeWindowReplenisher.maybeSchedule("transition")
+        nativeHeartModeReplenisher.maybeSchedule("transition")
     }
 
     /**
@@ -4503,6 +4596,65 @@ class SplayerPlayerPlugin : Plugin() {
         SplayerPlayerBridge.nativeResolveConfig = config
         SplayerPlayerBridge.service?.onNativeResolveConfigUpdated(config)
         call.resolve()
+    }
+
+    /**
+     * 同步原生心动模式后台续推配置
+     *
+     * 只写入桥接单例并在服务存活时通知，不主动绑定前台服务
+     * @param call - heartMode / wantMore / playlistId / type / count / startMusicId / excludedTrackIds
+     */
+    @PluginMethod
+    fun setNativeHeartModeConfig(call: PluginCall) {
+        val config = NativeHeartModeConfig.fromJson(call.data)
+        SplayerPlayerBridge.nativeHeartModeConfig = config
+        SplayerPlayerBridge.service?.onNativeHeartModeConfigUpdated(config)
+        call.resolve()
+    }
+
+    /**
+     * 读取原生后台追加且尚未确认的曲目增量
+     *
+     * 不绑定播放服务，回前台或 WebView 重建后可直接重放待同步 delta
+     * @param call - 无参数
+     */
+    @PluginMethod
+    fun nativeAppendedTracks(call: PluginCall) {
+        val snapshot = SplayerPlayerBridge.nativeQueueDeltaStore.snapshot()
+        val tracks = JSArray()
+        for (delta in snapshot.tracks) {
+            tracks.put(delta.toBridgeJson())
+        }
+        val payload = JSObject()
+        payload.put("revision", snapshot.revision)
+        payload.put("pendingCount", snapshot.tracks.size)
+        payload.put("tracks", tracks)
+        call.resolve(payload)
+    }
+
+    /**
+     * 确认渲染层已完成队列落地的原生追加增量，重复确认幂等
+     * @param call - revision 为已落地的最高版本，可选 mediaIds 精确确认
+     */
+    @PluginMethod
+    fun ackNativeQueueDelta(call: PluginCall) {
+        val revision = call.getDouble("revision")?.toLong() ?: 0L
+        val array = call.getArray("mediaIds")
+        val mediaIds = ArrayList<String>()
+        if (array != null) {
+            val limit = minOf(array.length(), MAX_NATIVE_HEART_TRACK_IDS)
+            for (index in 0 until limit) {
+                val mediaId = array.optString(index, "").trim()
+                if (mediaId.isNotEmpty()) mediaIds.add(mediaId)
+            }
+        }
+        val store = SplayerPlayerBridge.nativeQueueDeltaStore
+        val acked = store.ack(revision = revision, mediaIds = mediaIds)
+        val payload = JSObject()
+        payload.put("acked", acked)
+        payload.put("revision", store.revision())
+        payload.put("pendingCount", store.pendingCount())
+        call.resolve(payload)
     }
 
     /**

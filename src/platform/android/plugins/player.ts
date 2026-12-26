@@ -299,6 +299,68 @@ export interface NativeQueueSnapshotOptions {
   loopWindow: boolean;
   /** 单调递增快照代次 */
   generation: number;
+  /** 渲染层完整队列长度，供原生后台追加曲目分配队列下标 */
+  queueLength?: number;
+}
+
+/** 渲染层同步到原生的心动模式后台续推配置 */
+export interface NativeHeartModeConfigOptions {
+  /** 当前是否处于心动模式 */
+  heartMode: boolean;
+  /** 是否开启自动追加「更多推荐」 */
+  wantMore: boolean;
+  /** 喜欢歌单 ID，缺失时原生跳过智能播放列表回退 */
+  playlistId: string;
+  /** 智能播放列表类型 */
+  type: "fromPlayAll" | "fromPlayOne";
+  /** 智能播放列表推荐批次数 */
+  count: number;
+  /** 智能播放列表起始曲目 ID */
+  startMusicId: string;
+  /** 本轮已手动移除的曲目 ID */
+  excludedTrackIds: string[];
+}
+
+/** 原生后台追加且待渲染层落地的单条曲目增量 */
+export interface NativeAppendedTrackDelta {
+  /** 单调递增的确认版本 */
+  revision: number;
+  /** 与原生 ExoPlayer 媒体项一致的播放身份 */
+  mediaId: string;
+  /** 规范曲目身份键（trackIdentity） */
+  itemKey: string;
+  /** 网易云曲目业务 ID */
+  trackId: string;
+  /** 追加后的队列下标 */
+  queueIndex: number;
+  /** 是否为「更多推荐」续推曲目 */
+  moreRcmd?: boolean;
+  /** 推荐算法标记 */
+  algorithm?: string;
+  /** 是否为 AI 推荐曲目 */
+  recommended?: boolean;
+  /** 可直接落入 Pinia 队列的轻量 Track 字段 */
+  track: Record<string, unknown>;
+}
+
+/** 原生待同步追加曲目快照 */
+export interface NativeAppendedTracksResponse {
+  /** 最新单调版本 */
+  revision: number;
+  /** 当前待确认数量 */
+  pendingCount?: number;
+  /** 按 revision 升序排列的未确认增量 */
+  tracks: NativeAppendedTrackDelta[];
+}
+
+/** 原生确认追加曲目增量的结果 */
+export interface NativeAckQueueDeltaResult {
+  /** 本次移除的增量数量 */
+  acked: number;
+  /** 当前最新单调版本 */
+  revision: number;
+  /** 剩余待确认数量 */
+  pendingCount: number;
 }
 
 /** 渲染层同步到原生的后台取址配置快照 */
@@ -395,6 +457,15 @@ export interface SplayerPlayerPlugin {
   setNativeQueueSnapshot: (options: NativeQueueSnapshotOptions) => Promise<void>;
   /** 下发原生后台取址所需的设备、音质与总开关配置 */
   setNativeResolveConfig: (options: NativeResolveConfigOptions) => Promise<void>;
+  /** 下发心动模式后台续推配置与已移除曲目 */
+  setNativeHeartModeConfig: (options: NativeHeartModeConfigOptions) => Promise<void>;
+  /** 读取原生后台追加且尚未确认的曲目增量 */
+  nativeAppendedTracks: () => Promise<NativeAppendedTracksResponse>;
+  /** 确认已落入渲染层队列的原生追加增量 */
+  ackNativeQueueDelta: (options: {
+    revision: number;
+    mediaIds?: string[];
+  }) => Promise<NativeAckQueueDeltaResult>;
   /** 同步内存内置插件脚本与偏好变化通知，驱动原生后台 QuickJS 沙箱刷新缓存 */
   setNativePluginScripts: (options: { plugins: NativePluginScriptPayload[] }) => Promise<void>;
 }

@@ -30,6 +30,12 @@ export const resetSession = (): void => {
 };
 
 /**
+ * 读取本轮手动移除的曲目 ID，供原生后台续推去重
+ * @returns 已移除曲目 ID 列表
+ */
+export const getRemovedTrackIds = (): string[] => [...removedTrackIds];
+
+/**
  * 记录本轮被手动移除的曲目，防止续推立即推回
  * @param trackId - 被移除的网易云曲目 ID
  */

@@ -2,6 +2,7 @@ import type { Track } from "@shared/types/player";
 import { resolveTrackCover } from "@shared/utils/track";
 import { watch } from "vue";
 import { getNextTrackCandidate } from "@/core/player/candidate";
+import { getRemovedTrackIds } from "@/core/player/heartMode";
 import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
 import { queue, queueEntries } from "@/stores/queue";
 import { useSettingsStore } from "@/stores/settings";
@@ -14,6 +15,7 @@ import { getDeviceId, getNuid } from "../online/netease/session";
 import {
   playerPlugin,
   type NativeNextItemOptions,
+  type NativeHeartModeConfigOptions,
   type NativeQueueSnapshotOptions,
   type NativeResolveConfigOptions,
   type NativeTrackPluginInfo,
@@ -192,6 +194,9 @@ let lastSnapshotSignature = "";
 /** 上一次推送给原生的取址配置签名，未变化时跳过重复桥接 */
 let lastResolveConfigSignature = "";
 
+/** 上一次推送给原生的心动模式续推配置签名，未变化时跳过重复桥接 */
+let lastHeartModeConfigSignature = "";
+
 /** 已确认落盘的曲目本机 URI 缓存，键为规范曲目身份，只保存通过 isLocalMediaUrl 校验的地址 */
 const knownLocalUrls = new Map<string, string>();
 
@@ -314,6 +319,7 @@ const collectNativeQueueStubs = (): {
   currentMediaId: string;
   currentIndex: number;
   loopWindow: boolean;
+  queueLength: number;
 } => {
   const status = useStatusStore();
   const settings = useSettingsStore();
@@ -327,7 +333,7 @@ const collectNativeQueueStubs = (): {
     status.state === "stopped" ||
     status.state === "idle"
   ) {
-    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false };
+    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false, queueLength: 0 };
   }
   syncPlaybackOccurrenceQueue(
     list.map((track) => trackIdentity(track)),
@@ -335,7 +341,7 @@ const collectNativeQueueStubs = (): {
   );
   const currentMediaId = getPlaybackOccurrenceKey(status.playIndex);
   if (!currentMediaId) {
-    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false };
+    return { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false, queueLength: 0 };
   }
 
   const context = {
@@ -391,7 +397,13 @@ const collectNativeQueueStubs = (): {
     });
   }
   const loopWindow = covered && status.repeatMode === "list" && stubs.length > 1;
-  return { stubs, currentMediaId, currentIndex: status.playIndex, loopWindow };
+  return {
+    stubs,
+    currentMediaId,
+    currentIndex: status.playIndex,
+    loopWindow,
+    queueLength: list.length,
+  };
 };
 
 /**
@@ -401,13 +413,14 @@ const collectNativeQueueStubs = (): {
 export const syncNativeQueueSnapshot = async (forceEmpty = false): Promise<void> => {
   const playMode = resolveNativePlayMode();
   const collected = forceEmpty
-    ? { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false }
+    ? { stubs: [], currentMediaId: "", currentIndex: -1, loopWindow: false, queueLength: 0 }
     : collectNativeQueueStubs();
   const signature = JSON.stringify({
     currentMediaId: collected.currentMediaId,
     currentIndex: collected.currentIndex,
     playMode,
     loopWindow: collected.loopWindow,
+    queueLength: collected.queueLength,
     stubs: collected.stubs,
   });
   if (signature === lastSnapshotSignature) return;
@@ -418,6 +431,7 @@ export const syncNativeQueueSnapshot = async (forceEmpty = false): Promise<void>
     playMode,
     loopWindow: collected.loopWindow,
     generation: ++snapshotGeneration,
+    queueLength: collected.queueLength,
   };
   try {
     await playerPlugin.setNativeQueueSnapshot?.(payload);
@@ -470,6 +484,34 @@ export const syncNativeResolveConfig = async (): Promise<void> => {
     lastResolveConfigSignature = signature;
   } catch (error) {
     console.warn("[android:player] 同步原生后台取址配置失败", error);
+  }
+};
+
+/**
+ * 同步心动模式后台续推配置（模式开关、歌单参数与已手动移除曲目）
+ */
+const syncNativeHeartModeConfig = async (): Promise<void> => {
+  const status = useStatusStore();
+  const user = useUserStore();
+  const liked = user.likedPlaylistTracks ?? [];
+  const firstPlayableId = liked.find((track) => track.fee !== 4)?.id;
+  const payload: NativeHeartModeConfigOptions = {
+    heartMode: status.heartMode,
+    wantMore: status.heartModeWantMore,
+    playlistId: user.likedPlaylistId ?? "",
+    type: "fromPlayAll",
+    count: Math.max(liked.length, user.likedSongIds?.size ?? 0, 1),
+    startMusicId: firstPlayableId ?? status.currentTrack?.id ?? "",
+    excludedTrackIds: getRemovedTrackIds(),
+  };
+  const signature = JSON.stringify(payload);
+  if (signature === lastHeartModeConfigSignature) return;
+  if (typeof playerPlugin.setNativeHeartModeConfig !== "function") return;
+  try {
+    await playerPlugin.setNativeHeartModeConfig(payload);
+    lastHeartModeConfigSignature = signature;
+  } catch (error) {
+    console.warn("[android:player] 同步原生心动模式配置失败", error);
   }
 };
 
@@ -622,6 +664,7 @@ export const clearNativeNextItem = async (): Promise<void> => {
  */
 export const armNativeNextItem = async (): Promise<void> => {
   const status = useStatusStore();
+  void syncNativeHeartModeConfig();
   // 循环模式始终同步给播放器，单曲循环只有这一侧能表达
   try {
     await playerPlugin.setRepeatMode({ mode: status.repeatMode });
@@ -738,10 +781,27 @@ export const installNativeNextItemWatchers = (): void => {
   const settings = useSettingsStore();
   const user = useUserStore();
   void syncNativeResolveConfig();
+  void syncNativeHeartModeConfig();
   watch(
     () => [settings.player.songLevel, user.isLoggedIn, user.profile?.userId] as const,
     () => {
       void syncNativeResolveConfig();
+    },
+    { flush: "post" },
+  );
+  watch(
+    () =>
+      [
+        status.heartMode,
+        status.heartModeWantMore,
+        status.currentTrack?.id,
+        user.likedPlaylistId,
+        user.likedPlaylistTracks,
+        user.likedSongIds,
+        queue.value,
+      ] as const,
+    () => {
+      void syncNativeHeartModeConfig();
     },
     { flush: "post" },
   );

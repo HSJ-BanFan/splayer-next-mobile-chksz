@@ -280,7 +280,7 @@ class SplayerHttpClientsTest {
 }
 
 /** 仅用于 JVM 单元测试的内存版 SharedPreferences 实现 */
-private class InMemorySharedPreferences : SharedPreferences {
+internal class InMemorySharedPreferences : SharedPreferences {
     private val data = LinkedHashMap<String, Any?>()
 
     override fun getAll(): MutableMap<String, *> = LinkedHashMap(data)
