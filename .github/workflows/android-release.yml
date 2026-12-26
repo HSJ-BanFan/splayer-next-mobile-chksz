@@ -128,6 +128,7 @@ jobs:
           for apk in dist-delivery/SPlayer-Next-*.apk; do
             "$BUILD_TOOLS/apksigner" verify --print-certs "$apk"
             "$BUILD_TOOLS/zipalign" -c -p 4 "$apk"
+            "$BUILD_TOOLS/zipalign" -P 16 -c -v 4 "$apk"
           done
 
       - name: Upload build artifact
