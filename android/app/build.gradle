@@ -7,6 +7,9 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// 允许 QA 通过 -PqaApplicationId 构建隔离测试包，默认保持正式包名
+def qaApplicationId = project.findProperty("qaApplicationId")?.toString()?.trim()
+
 // 发行签名信息放在 android/keystore.properties，不进版本库
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 def keystoreProperties = new Properties()
@@ -19,7 +22,7 @@ android {
     namespace = "com.splayer.next"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.splayer.next"
+        applicationId qaApplicationId ?: "com.splayer.next"
         minSdkVersion rootProject.ext.minSdkVersion
         // 无 CI 注入，发版时手动递增：覆盖安装要求版本号不降低
         versionCode 14

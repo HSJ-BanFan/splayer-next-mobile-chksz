@@ -1,0 +1,111 @@
+name: Agent QA 缺陷
+description: Agent 通过离线测试或实机验证发现的可复现问题
+title: "[Agent QA] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ---
+        本模板用于 QA Prober / Jarvis / Worker 提交实机或自动化验证发现的问题。
+
+        提交前请先查重、复现、核验受保护包，并移除锁屏密码、Cookie、API Key、Token、设备序列号与本机绝对路径。
+
+  - type: textarea
+    id: baseline
+    validations:
+      required: true
+    attributes:
+      label: "基线与构建"
+      description: "填写基线 commit、APK SHA256、测试包名与构建方式"
+      placeholder: |
+        Commit: <sha>
+        APK SHA256: <sha256>
+        测试包: com.splayer.next.agenttest
+        构建: pnpm android:build && ./gradlew :app:assembleDebug -PqaApplicationId=com.splayer.next.agenttest
+
+  - type: input
+    id: device
+    validations:
+      required: true
+    attributes:
+      label: "设备环境"
+      description: "只填设备型号、Android 版本、SDK 与屏幕尺寸，不要填设备序列号"
+      placeholder: "例如：Xiaomi 23046RP50C / Android 15 / SDK 35 / 1800x2880"
+
+  - type: textarea
+    id: reproduction
+    validations:
+      required: true
+    attributes:
+      label: "复现步骤"
+      description: "按真实用户操作顺序填写，包含播放、熄屏、断网、切歌、回前台等关键动作"
+      placeholder: |
+        1. 安装并启动隔离测试包
+        2. ...
+        3. ...
+
+  - type: textarea
+    id: expected
+    validations:
+      required: true
+    attributes:
+      label: "预期行为"
+      placeholder: "正常应该发生什么"
+
+  - type: textarea
+    id: actual
+    validations:
+      required: true
+    attributes:
+      label: "实际行为"
+      placeholder: "实际发生了什么，是否稳定复现"
+
+  - type: textarea
+    id: evidence
+    validations:
+      required: true
+    attributes:
+      label: "证据摘要"
+      description: "粘贴脱敏后的关键日志、media_session 状态、截图说明或快照摘要；不要粘贴原始凭据与本机路径"
+      placeholder: |
+        - media_session: ...
+        - logcat 关键行: ...
+        - 截图: ...
+        - 受保护包核验: 通过
+
+  - type: dropdown
+    id: severity
+    validations:
+      required: true
+    attributes:
+      label: "严重程度"
+      options:
+        - "P1：核心播放/后台链路阻断"
+        - "P2：功能异常但有绕行"
+        - "P3：体验/视觉/日志噪音"
+        - "待评估"
+
+  - type: dropdown
+    id: official-impact
+    validations:
+      required: true
+    attributes:
+      label: "是否影响正式包"
+      options:
+        - "否：仅隔离测试包复现"
+        - "是：正式包也可复现"
+        - "未知：需要 Owner 确认"
+
+  - type: checkboxes
+    id: checklist
+    validations:
+      required: true
+    attributes:
+      label: "提交前检查"
+      options:
+        - label: "我已检索现有 Issues，确认没有重复提交"
+        - label: "我已按仓库文档复现，并保留脱敏证据"
+        - label: "我已核验受保护包未被触碰"
+        - label: "我已移除锁屏密码、Cookie、API Key、Token、设备序列号与本机绝对路径"
+        - label: "我已恢复设备网络、电池模拟与常亮状态，并停止测试包"

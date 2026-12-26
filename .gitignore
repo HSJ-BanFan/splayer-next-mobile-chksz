@@ -8,7 +8,9 @@ build
 .DS_Store
 .eslintcache
 .claude
-.agents
+.agents/*
+!.agents/skills/
+!.agents/skills/**
 docs/superpowers
 docs/.vitepress/cache
 docs/.vitepress/dist

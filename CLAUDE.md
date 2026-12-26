@@ -38,6 +38,14 @@ bash gradlew :app:testDebugUnitTest --no-daemon --console=plain # CI JVM unit te
 .\gradlew.bat :app:assembleDebug                                # Windows debug APK (POSIX: ./gradlew :app:assembleDebug)
 ```
 
+## Agent QA & Maintenance
+
+- Android real-device QA, evidence capture, protected-package checks, and Orca bot handoff: `docs/android/agent-qa-maintenance.md`
+- Project skill for QA Prober / Jarvis / workers: `.agents/skills/splayer-android-qa/SKILL.md`
+- Unified entrypoint: `pnpm qa:android <preflight|snapshot|verify-protected|restore|report>`
+- Build isolated QA packages with `-PqaApplicationId=com.splayer.next.agenttest`; never touch `com.splayer.next`, `.m1test`, `.m2test`, or `.m3test`
+- Do not merge `main`, bump versions, tag, or release without owner approval
+
 ## Architecture
 
 ### Process Model
