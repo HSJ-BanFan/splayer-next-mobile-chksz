@@ -104,10 +104,7 @@ const parseDeltaTrack = (delta: NativeAppendedTrackDelta): Track | null => {
 };
 
 /**
- * 把未确认的原生追加曲目按顺序落入 Pinia 队列，并在落地后确认 delta
- *
- * 确认前校验队列代次与心动模式状态，中途清空队列/退出心动模式会放弃且不 ack，
- * 以便下次回前台或重建后重放；重复调用幂等，不触发 `playerPlugin.load`
+ * 幂等落地原生追加曲目，仅确认已插入或已存在的条目，队列变化时放弃处理
  * @returns 本次插入数量与 mediaId 绑定关系
  */
 const runApplyNativeAppendedTracks = async (): Promise<NativeDeltaApplyResult> => {
@@ -138,18 +135,34 @@ const runApplyNativeAppendedTracks = async (): Promise<NativeDeltaApplyResult> =
   const inserted: Track[] = [];
   const bindings: PlaybackOccurrenceBinding[] = [];
   const pending = response.tracks.slice(-MAX_DELTA_TRACKS);
+  const outcomes: Array<
+    { disposition: "inserted" | "alreadyPresent"; mediaId: string } | { disposition: "unhandled" }
+  > = [];
   for (const delta of pending) {
-    if (!delta || typeof delta.mediaId !== "string" || !delta.mediaId.trim()) continue;
+    if (!delta || typeof delta.mediaId !== "string" || !delta.mediaId.trim()) {
+      outcomes.push({ disposition: "unhandled" });
+      continue;
+    }
     const mediaId = delta.mediaId.trim();
     // 已绑定过该 mediaId 说明增量已在队列落地，跳过插入等待幂等确认
-    if (mappedMediaIds.has(mediaId)) continue;
+    if (mappedMediaIds.has(mediaId)) {
+      outcomes.push({ disposition: "alreadyPresent", mediaId });
+      continue;
+    }
     const track = parseDeltaTrack(delta);
-    if (!track) continue;
-    if (existingTrackIds.has(track.id)) continue;
+    if (!track) {
+      outcomes.push({ disposition: "unhandled" });
+      continue;
+    }
+    if (existingTrackIds.has(track.id)) {
+      outcomes.push({ disposition: "alreadyPresent", mediaId });
+      continue;
+    }
     existingTrackIds.add(track.id);
     mappedMediaIds.add(mediaId);
     inserted.push(track);
     bindings.push({ index: lengthBefore + inserted.length - 1, mediaId });
+    outcomes.push({ disposition: "inserted", mediaId });
   }
 
   if (inserted.length > 0) {
@@ -168,9 +181,25 @@ const runApplyNativeAppendedTracks = async (): Promise<NativeDeltaApplyResult> =
     typeof response.revision === "number" && Number.isFinite(response.revision)
       ? Math.trunc(response.revision)
       : 0;
-  if (revision > 0 && typeof playerPlugin.ackNativeQueueDelta === "function") {
+  const handledMediaIds = [
+    ...new Set(
+      outcomes.flatMap((outcome) => (outcome.disposition === "unhandled" ? [] : [outcome.mediaId])),
+    ),
+  ];
+  // 超出单次上限的前缀也未落地，整批确认会将其永久清除
+  const hasUnhandled =
+    response.tracks.length > pending.length ||
+    outcomes.some((outcome) => outcome.disposition === "unhandled");
+  const acknowledgement = hasUnhandled
+    ? handledMediaIds.length > 0
+      ? { revision: 0, mediaIds: handledMediaIds }
+      : null
+    : revision > 0
+      ? { revision }
+      : null;
+  if (acknowledgement && typeof playerPlugin.ackNativeQueueDelta === "function") {
     try {
-      await playerPlugin.ackNativeQueueDelta({ revision });
+      await playerPlugin.ackNativeQueueDelta(acknowledgement);
     } catch (error) {
       console.warn("[android:player] 确认原生追加曲目增量失败", error);
     }

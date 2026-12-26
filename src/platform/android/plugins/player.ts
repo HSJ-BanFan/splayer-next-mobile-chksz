@@ -327,6 +327,8 @@ export interface NativeHeartModeConfigOptions {
   startMusicId: string;
   /** 本轮已手动移除的曲目 ID */
   excludedTrackIds: string[];
+  /** 完整队列的网易云曲目 ID，按队列顺序去重且最多 200 首，与播放窗口存根分开同步 */
+  queueTrackIds: string[];
 }
 
 /** 原生后台追加且待渲染层落地的单条曲目增量 */

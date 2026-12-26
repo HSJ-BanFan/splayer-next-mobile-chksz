@@ -4,6 +4,7 @@ import type { Track } from "@shared/types/player";
 import type { ResolvedTrackSource } from "@/services/audioSource";
 import { trackIdentity } from "@/utils/track/identity";
 import type {
+  NativeHeartModeConfigOptions,
   NativeNextWindowOptions,
   NativeQueueSnapshotOptions,
   NativeResolveConfigOptions,
@@ -29,6 +30,9 @@ const setNativeQueueSnapshot = vi.fn<(options: NativeQueueSnapshotOptions) => Pr
 const setNativeResolveConfig = vi.fn<(options: NativeResolveConfigOptions) => Promise<void>>(
   async () => undefined,
 );
+const setNativeHeartModeConfig = vi.fn<(options: NativeHeartModeConfigOptions) => Promise<void>>(
+  async () => undefined,
+);
 const mockSettings = {
   preset: { skipKeywordsSongs: false, skipTrackKeywords: [] as string[] },
   player: { songLevel: "hq" as "lq" | "sq" | "hq" | "lossless" | "hi-res" },
@@ -51,6 +55,8 @@ vi.mock("../plugins/player", () => ({
       setNativeQueueSnapshot(options),
     setNativeResolveConfig: (options: NativeResolveConfigOptions) =>
       setNativeResolveConfig(options),
+    setNativeHeartModeConfig: (options: NativeHeartModeConfigOptions) =>
+      setNativeHeartModeConfig(options),
   },
   onPlayerEvent: vi.fn(),
 }));
@@ -323,6 +329,90 @@ describe("Android 原生预置窗口（nativeNextItem）", () => {
     expect(lastSnapshotOf()?.currentIndex).toBe(18);
     expect(lastSnapshotOf()?.stubs.map((stub) => stub.trackId)).toEqual(["track-18", "track-19"]);
     expect(lastSnapshotOf()?.loopWindow).toBe(false);
+  });
+
+  it("心动续推保留队尾 3 条存根，同时同步完整 151 首身份并在队首变化后更新配置", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+    const tracks = Array.from({ length: 151 }, (_, index) => ({
+      ...makeOnlineTrack(index),
+      id: String(1000 + index),
+    }));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      148,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.playIndex = 148;
+
+    await armNativeNextItem();
+
+    expect(lastSnapshotOf()?.stubs.map((stub) => stub.trackId)).toEqual(["1148", "1149", "1150"]);
+    expect(lastSnapshotOf()?.loopWindow).toBe(false);
+    expect(setNativeHeartModeConfig).toHaveBeenCalledOnce();
+    expect(setNativeHeartModeConfig.mock.calls[0]?.[0]).toMatchObject({
+      heartMode: true,
+      wantMore: true,
+      queueTrackIds: tracks.map((track) => track.id),
+    });
+
+    await armNativeNextItem();
+    expect(setNativeHeartModeConfig).toHaveBeenCalledOnce();
+    const changed = [{ ...tracks[0], id: "9000" }, ...tracks.slice(1)];
+    setQueue(changed);
+    await armNativeNextItem();
+
+    expect(setNativeHeartModeConfig).toHaveBeenCalledTimes(2);
+    expect(setNativeHeartModeConfig.mock.calls[1]?.[0]).toMatchObject({
+      queueTrackIds: changed.map((track) => track.id),
+    });
+    expect(lastSnapshotOf()?.stubs.map((stub) => stub.trackId)).toEqual(["1148", "1149", "1150"]);
+  });
+
+  it("心动配置仅保留有效网易云 ID，按队列顺序去重并限制为 200 首", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+    const tracks: Track[] = [
+      { ...makeOnlineTrack(0), id: " 1000 " },
+      { ...makeOnlineTrack(1), id: "1000" },
+      { ...makeOnlineTrack(2), id: "invalid" },
+      { ...makeOnlineTrack(3), id: "" },
+      { ...makeOnlineTrack(4), id: "1001", source: "qqmusic" },
+      { ...makeOnlineTrack(5), id: "1.5" },
+      { ...makeOnlineTrack(6), id: "-1" },
+      ...Array.from({ length: 220 }, (_, index) => ({
+        ...makeOnlineTrack(index),
+        id: String(1001 + index),
+      })),
+    ];
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.heartMode = true;
+    status.heartModeWantMore = true;
+    status.repeatMode = "list";
+    status.playIndex = 0;
+
+    await armNativeNextItem();
+
+    expect(setNativeHeartModeConfig.mock.calls[0]?.[0]).toMatchObject({
+      queueTrackIds: Array.from({ length: 200 }, (_, index) => String(1000 + index)),
+    });
   });
 
   it("心动模式自动续推远离队尾时仍复用已预置窗口避免每步重建", async () => {
