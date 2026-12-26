@@ -572,4 +572,155 @@ describe("Android 原生预置窗口（nativeNextItem）", () => {
     });
     expect(JSON.stringify(stubs[2].pluginInfo)).not.toContain("hugePayload");
   });
+
+  it("后续曲目全部解析失败时仅撤销预置窗口并保留原生队列快照", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 12 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 0;
+    resolveTrackSource.mockResolvedValue(null);
+
+    await armNativeNextItem();
+
+    expect(setNextItems).not.toHaveBeenCalled();
+    expect(clearNextItem).toHaveBeenCalledTimes(1);
+    const emptySnapshots = setNativeQueueSnapshot.mock.calls.filter(
+      ([payload]) => payload.stubs.length === 0 && payload.queueLength === 0,
+    );
+    expect(emptySnapshots).toHaveLength(0);
+    const snapshotCalls = setNativeQueueSnapshot.mock.calls;
+    const retained = snapshotCalls[snapshotCalls.length - 1]?.[0];
+    expect(retained?.stubs).toHaveLength(12);
+    expect(retained?.queueLength).toBe(12);
+  });
+
+  it.each([
+    { name: "停止", patch: { state: "stopped" as const } },
+    { name: "空闲", patch: { state: "idle" as const } },
+    { name: "单曲循环", patch: { state: "playing" as const, repeatMode: "one" as const } },
+    { name: "私人 FM", patch: { state: "playing" as const, fmMode: true } },
+    { name: "切歌加载中", patch: { state: "playing" as const, trackLoading: true } },
+    { name: "空队列", patch: { state: "playing" as const }, emptyQueue: true },
+    { name: "单曲空窗口", patch: { state: "playing" as const }, singleTrack: true },
+  ])("$name 场景仍会清空原生队列快照", async ({ patch, emptyQueue, singleTrack }) => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { armNativeNextItem, syncNativeQueueSnapshot } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 4 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 0;
+
+    // 先同步非空快照，确认后续场景确实将其清空
+    await syncNativeQueueSnapshot();
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(1);
+    expect(setNativeQueueSnapshot.mock.calls[0]?.[0]?.stubs).toHaveLength(4);
+    setNativeQueueSnapshot.mockClear();
+
+    Object.assign(status, patch);
+    if (emptyQueue) setQueue([]);
+    if (singleTrack) setQueue([makeOnlineTrack(0)]);
+
+    await armNativeNextItem();
+
+    expect(setNextItems).not.toHaveBeenCalled();
+    expect(clearNextItem).toHaveBeenCalledTimes(1);
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(1);
+    const snapshot = setNativeQueueSnapshot.mock.calls[0]?.[0];
+    expect(snapshot?.stubs).toEqual([]);
+    expect(snapshot?.queueLength).toBe(0);
+    expect(snapshot?.currentIndex).toBe(-1);
+  });
+
+  it("并发清空只下发一次空快照，迟到的旧同步结果不会覆盖最新签名", async () => {
+    const { setQueue } = await import("@/stores/queue");
+    const { useStatusStore } = await import("@/stores/status");
+    const { beginPlaybackOccurrence } = await import("./playbackOccurrence");
+    const { clearNativeNextItem, syncNativeQueueSnapshot } = await import("./nativeNextItem");
+
+    const tracks = Array.from({ length: 3 }, (_, index) => makeOnlineTrack(index));
+    setQueue(tracks);
+    beginPlaybackOccurrence(
+      "root-token",
+      0,
+      tracks.map((track) => trackIdentity(track)),
+    );
+    const status = useStatusStore();
+    status.state = "playing";
+    status.repeatMode = "list";
+    status.shuffleMode = "off";
+    status.fmMode = false;
+    status.trackLoading = false;
+    status.playIndex = 0;
+
+    let resolveFirst: (() => void) | undefined;
+    let resolveSecond: (() => void) | undefined;
+    setNativeQueueSnapshot
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    const firstSync = syncNativeQueueSnapshot();
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(1);
+    expect(setNativeQueueSnapshot.mock.calls[0]?.[0]?.stubs).toHaveLength(3);
+
+    const clearing = clearNativeNextItem();
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(2);
+    const clearPayload = setNativeQueueSnapshot.mock.calls[1]?.[0];
+    expect(clearPayload?.stubs).toEqual([]);
+    expect(clearPayload?.queueLength).toBe(0);
+
+    // 清空先返回、旧同步后返回，仍要能识别原生侧当前已是空快照
+    resolveSecond?.();
+    await clearing;
+    resolveFirst?.();
+    await firstSync;
+
+    await syncNativeQueueSnapshot();
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(3);
+    expect(setNativeQueueSnapshot.mock.calls[2]?.[0]?.stubs).toHaveLength(3);
+
+    await Promise.all([clearNativeNextItem(), clearNativeNextItem()]);
+    const emptySnapshots = setNativeQueueSnapshot.mock.calls.filter(
+      ([payload]) => payload.stubs.length === 0 && payload.queueLength === 0,
+    );
+    expect(emptySnapshots).toHaveLength(2);
+    expect(setNativeQueueSnapshot).toHaveBeenCalledTimes(4);
+  });
 });
