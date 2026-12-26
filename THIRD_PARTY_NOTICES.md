@@ -29,6 +29,20 @@ The plugin is a third-party audio source and can be disabled in Settings → Plu
 affiliated with SPlayer-Next, ChKSz, NetEase Cloud Music, QQ Music, Kugou Music, Kuwo or Migu.
 Its network behavior and the optional ChKSz API Key are described in the in-app privacy policy.
 
+## Bundled QuickJS runtime
+
+The Android app bundles the **quickjs-kt** Kotlin/JNI bindings (`v1.1.4`,
+`io.github.dokar3:quickjs-kt-android`) and the upstream **QuickJS** JavaScript engine (`2026-06-04`)
+compiled into `libquickjs.so`.
+
+- **quickjs-kt**: [dokar3/quickjs-kt](https://github.com/dokar3/quickjs-kt)
+  - Copyright: Copyright 2024 dokar3
+  - License: Apache-2.0 (full text in
+    [licenses/quickjs-kt.LICENSE](licenses/quickjs-kt.LICENSE))
+- **QuickJS**: [bellard/quickjs](https://github.com/bellard/quickjs)
+  - Copyright: Copyright (c) 2017-2021 Fabrice Bellard; Copyright (c) 2017-2021 Charlie Gordon
+  - License: MIT (full text in [licenses/quickjs.LICENSE](licenses/quickjs.LICENSE))
+
 ## Third-party services
 
 The bundled plugin and the app's online features send requests directly from the user's device

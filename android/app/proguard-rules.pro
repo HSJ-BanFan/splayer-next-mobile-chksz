@@ -19,3 +19,17 @@
 # 保留行号信息便于定位线上崩溃
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# QuickJS JNI 原生桥接、异常与绑定类型需保留，避免 R8 混淆或裁剪反射/JNI 回调成员
+-keepclasseswithmembers class com.dokar.quickjs.** {
+    native <methods>;
+}
+-keep class com.dokar.quickjs.QuickJs { *; }
+-keep class com.dokar.quickjs.QuickJsException { *; }
+-keep class com.dokar.quickjs.QuickJsInterruptedException { *; }
+-keep class com.dokar.quickjs.MemoryUsage { *; }
+-keep class com.dokar.quickjs.StackLocation { *; }
+-keep class com.dokar.quickjs.binding.** { *; }
+-keep class com.dokar.quickjs.internal.** { *; }
+-keep class com.splayer.next.plugins.quickjs.** { *; }
+-dontwarn kotlin.UByteArray
