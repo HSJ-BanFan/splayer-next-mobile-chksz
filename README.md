@@ -1,280 +1,104 @@
 <div align="center">
 
-<img alt="SPlayer-Next" width="120" height="120" src="public/icons/favicon.png" />
+<img src="public/icons/favicon.png" alt="SPlayer-Next" width="88" height="88" />
 
-<h2>SPlayer-Next for Android</h2>
+<h1>SPlayer-Next for Android</h1>
 
-<p>A music player for Android built around lyrics.</p>
+<p>Local and online music with word-synced lyrics</p>
 
-[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest)
-[![License](https://img.shields.io/github/license/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/blob/main/LICENSE)
-[![Stars](https://img.shields.io/github/stars/HSJ-BanFan/splayer-next-mobile-chksz)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/stargazers)
+[![Release](https://img.shields.io/github/v/release/HSJ-BanFan/splayer-next-mobile-chksz?color=fe7971)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-586069)](#install)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-586069)](LICENSE)
 
-**English** | [简体中文](./README.zh-CN.md)
+[Download APK](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) · **English** · [简体中文](README.zh-CN.md)
 
 </div>
 
----
+A community build based on [SPlayer-Next-Mobile](https://github.com/LiuyeStudio/SPlayer-Next-Mobile), with bundled ChKSz and NetEase Heart Mode. Maintained independently, this is not an official upstream release.
 
-> **Community distribution notice.** This repository is a community build based on
-> SPlayer-Next-Mobile. It bundles the open-source **ChKSz audio source plugin**
-> (`chksz.splayer-source`, MIT, enabled by default and can be disabled in Settings → Plugins)
-> and NetEase **Heart Mode**. It is not an official SPlayer-Next / SPlayer-Mobile release and is
-> not affiliated with or endorsed by SPlayer-Dev or LiuyeStudio. See
-> [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and network-service
-> details.
+## Screenshots
 
-> The only official release channel for this project is GitHub. Packages found on any other
-> channel are third-party reposts and have nothing to do with this project.
+Tap the bottom player to open the playback page. Swipe between the cover and lyrics.
 
-## Why bundle the ChKSz audio source plugin?
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="docs/readme/assets/player.png"><img src="docs/readme/assets/player.png" alt="Lonely Warrior playback page" width="260" /></a><br />
+      <sub>Player</sub>
+    </td>
+    <td align="center">
+      <a href="docs/readme/assets/lyrics.png"><img src="docs/readme/assets/lyrics.png" alt="Lonely Warrior word-synced lyrics" width="260" /></a><br />
+      <sub>Lyrics</sub>
+    </td>
+  </tr>
+</table>
 
-**The player handles the interface, lyrics and audio playback; a source plugin queries third-party services for track URLs.**
-This community build includes the [ChKSz source plugin](https://github.com/HSJ-BanFan/splayer-chksz-plugin)
-so users can try the player and its source integration without finding, downloading and manually importing a script.
+<details>
+<summary>Search and plugins</summary>
 
-- **What it adds:** playback URL resolution for NetEase Cloud Music, QQ Music and Kugou tracks, plus plugin search and lyric/artwork fallback when the relevant channels are available
-- **When it runs:** playback of built-in platform tracks normally tries official URL resolution before plugin fallback. Plugin search is a separate entry; not every track is resolved by ChKSz, and an official full-track URL is not automatically upgraded to a higher quality
-- **API Key:** no ChKSz API Key is bundled. The plugin's Bodian/Kuwo fallback is enabled by default and can be tried without a Key. ChKSz API features, including its URL resolution and search, require your own Key and are subject to service quotas and availability
-- **Your choice:** the plugin is enabled by default; inspect its settings or disable it under Settings → Plugins. Local playback, your own streaming servers and other compatible plugins remain available without it
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="docs/readme/assets/search.png"><img src="docs/readme/assets/search.png" alt="NetEase Music search results" width="260" /></a><br />
+      <sub>Platform search</sub>
+    </td>
+    <td align="center">
+      <a href="docs/readme/assets/plugins.png"><img src="docs/readme/assets/plugins.png" alt="ChKSz plugin manager with Sunny Day in the mini player" width="260" /></a><br />
+      <sub>Plugin manager</sub>
+    </td>
+  </tr>
+</table>
 
-**Quick start:** [install the latest APK](#install) → confirm ChKSz is enabled under Settings → Plugins →
-search for a NetEase, QQ Music or Kugou track and try playback. If you need the ChKSz channel,
-configure your own Key as described in the [plugin setup guide](https://github.com/HSJ-BanFan/splayer-chksz-plugin#用安卓移动端快速体验) (Chinese).
+</details>
 
-> Bundling a plugin does not include music files, a platform subscription or copyright authorization, and does not guarantee every track or quality will play.
-> Requests go from your device to third-party services; the Bodian fallback sends track/artist search terms and matched track IDs.
-> Use only content you are authorized to access. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for network-service and license details.
+Actual v1.3.2 screenshots from an Android 15 emulator, tested with **孤勇者 (Lonely Warrior)** and **晴天 (Sunny Day)**. The interface is in Simplified Chinese. [Lyrics animation](docs/readme/assets/lyrics-motion.gif) · [Media notes](docs/readme/media.md)
 
 ## Features
 
-### Playback
+- LRC, enhanced LRC, QRC, YRC and TTML, with word highlighting, translations and lyric offset when the source provides them
+- Floating lyrics with drag, lock, horizontal/vertical layouts and style controls
+- Native background playback, queue continuation, notification and lock-screen controls
+- Local music by album, artist and folder, plus Subsonic-family, Jellyfin and Emby music servers
+- Built-in NetEase, QQ Music, Kugou, Kuwo and Migu searches, with compatible source plugins for additional sources
+- NetEase Heart Mode recommendations from a seed track, with previous-queue restoration on exit. Requires login and a usable liked playlist
+- Sleep timer, speed and pitch controls, playback history, light and dark themes
 
-- Media3 / ExoPlayer playback with a real `MediaSession`, so the system lock screen, notification, Bluetooth controls and Android Auto-style surfaces all work
-- Background playback with a foreground service; the renderer is kept alive while a session is active, and playback survives the app being backgrounded or its WebView being reclaimed
-- Notification media controls, playlist-aware next/previous, configurable skip behavior
-- Volume/speed/pitch, sleep timer, play-mode (list / single / shuffle), playback history
-
-### Lyrics
-
-- LRC, enhanced LRC, QRC, YRC and TTML; word-by-word highlighting with translations
-- Local sidecar `.lrc` / embedded lyrics / online lyrics, with per-track offset
-- **Desktop lyric overlay** — a floating, draggable, lockable lyric window that sits on top of other apps, supports horizontal and vertical layouts, font scaling, colors and stroke, auto-scroll for long lines, and smooth line transitions
-- Notification lyric (lyric-as-title mode)
-
-### Library
-
-- MediaStore scanning with incremental updates, folder browsing, album/artist views
-- Local playlists stored in SQLite, favorites, play counts
-- Cover art from tags, with a size-aware thumbnail cache
-
-### Streaming
-
-- Subsonic family (Navidrome / OpenSubsonic / Airsonic / Gonic / LMS), Jellyfin and Emby
-- Server-side search, playlists, favorites and scrobbling; credentials encrypted with Android Keystore-backed storage
-- Indexes synced into SQLite, atomic snapshot swap so a failed sync never wipes your library
-
-### Online music
-
-- NetEase Cloud Music, QQ Music, Kugou, Kuwo and Migu through the plugin platform layer
-- Login (QR / phone / cookie import), search, album/artist/playlist browsing, daily recommendations
-- Built-in open-source **ChKSz audio source plugin** (enabled by default, disable in Settings → Plugins): official endpoints are tried first and the plugin fills in playback URLs, search, lyrics and artwork when the official path is unavailable
-- **Heart Mode** (NetEase native): seed track pinned at the top, AI recommendations, automatic “more picks” appended below a separator, and previous-queue restoration on exit
-- Platform capabilities differ on Android — see [docs/android/platforms.md](docs/android/platforms.md)
-
-### Recognition
-
-- "Listen and identify" the current track or the microphone, then match against an online fingerprint service
-- Desktop audio capture (Android 10+) or built-in microphone
-
-### Other
-
-- Declarative settings schema, light/dark themes with Material 3 color roles
-- Plugin system for online sources and scripts, including the bundled ChKSz source plugin
-- Search keeps the built-in platform tabs and adds an independent plugin entry with a source picker, matching the desktop flow; order and visibility can be changed in Settings
-- Toast/update-check, external links, downloads with quality selection
-
-### Languages
-
-The interface ships in four languages, listed in the in-app language picker (Settings → General):
-
-| Language               | Locale code |
-| ---------------------- | ----------- |
-| English                | `en-US`     |
-| 简体中文 (Simplified)  | `zh-CN`     |
-| 繁體中文 (Traditional) | `zh-TW`     |
-| 日本語 (Japanese)      | `ja-JP`     |
-
-On first launch the language follows the system locale (`zh-Hant`, `zh-TW/HK/MO` → 繁體中文, other
-`zh-*` → 简体中文, `ja-*` → 日本語, everything else → English). An explicit choice in the picker
-wins and is kept across updates.
-
-The list is not closed: a plugin can ship its own interface language through
-`splayer.register({ locales })`, and it then appears in the same picker next to the built-in
-entries. A plugin language lives and dies with its plugin — disabling or removing the plugin drops
-it from the picker and falls back to 简体中文 if it was selected. See
-[docs/android/plugins.md](docs/android/plugins.md) for the declaration format.
-
-## Plugins
-
-Online sources and control extensions are user-installable JavaScript plugins. The script format
-is the same as on the desktop build, including **LX Music source scripts** — existing LX scripts
-run here without modification.
-
-- **Source plugins** declare one or more music sources (via `splayer.register({ sources })` or the
-  LX API) and answer search, stream URL, lyric and cover requests
-- **Control plugins** register events, controls, settings and menus, and get a page in Settings
-
-Four ways to install: import a local `.js` file, paste a URL, browse the built-in plugin market
-under Settings → Plugins, or open a `.js` file with this app from your file manager or browser
-(audio-source scripts are imported automatically).
-
-Market entries come from the public index repositories
-[LiuyeStudio/SPlayer-Plugins](https://github.com/LiuyeStudio/SPlayer-Plugins) and the upstream
-[SPlayer-Dev/plugins](https://github.com/SPlayer-Dev/plugins). Settings → Plugins → Plugin sources
-lets you add, remove and disable indexes: all enabled indexes are fetched concurrently, merged by
-plugin ID with earlier indexes winning, and one failing index never hides the others.
-
-Scripts run in a Web Worker sandbox — never in the page and never in native code. The sandbox
-exposes `splayer`, `lx`, `Buffer` and `console`, and nothing else:
-
-- Network access only through `splayer.request` / `lx.request`, which reuses the app's HTTP stack
-  and cookies and is subject to permission checks and timeouts
-- `crypto` / `zlib` / `buffer` are pure-JS implementations, so plugins that need md5 / sha / AES /
-  RSA / inflate work without Node
-- Permissions `network` / `control` / `ui` / `library` / `api` are granted per plugin and can be
-  revoked on the plugin detail page
-
-Android differs from the desktop build where the desktop main process was doing the work:
-
-| Capability                                       | Android                                |
-| ------------------------------------------------ | -------------------------------------- |
-| `require()` / Node built-ins (`fs`, `process`)   | Not available                          |
-| `splayer.music.searchOnline`, `splayer.api.call` | Unsupported — request the API yourself |
-| `arraybuffer` responses                          | Real bytes (base64 from native)        |
-| AES modes                                        | CBC / ECB only (128 / 192 / 256)       |
-| RSA                                              | PKCS#1 v1.5 public-key encryption only |
-| `splayer.notify`                                 | Falls back to an in-app toast          |
-
-Playback events (`trackChange` / `lineChange` / `positionSync`) are registered but not dispatched
-yet. The full compatibility matrix lives in [docs/android/plugins.md](docs/android/plugins.md).
-
-## Requirements
-
-- Android 8.0 (API 26) or newer
-- Android 10 (API 29) or newer for desktop-audio capture in recognition
-- Notification permission (Android 13+) for media controls
-- Battery optimization exemption recommended on Chinese OEM ROMs, otherwise aggressive process killers may stop background playback
+The interface supports 简体中文, 繁體中文, English and 日本語.
 
 ## Install
 
-Download the APK matching your device architecture from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest) and install it. Sideloading requires allowing installs from unknown sources.
+Requires **Android 8.0 or newer**. Download from [GitHub Releases](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest):
 
-> **Signing note:** This repository uses its own release signing key, which differs from the upstream SPlayer-Next-Mobile official package. The application ID remains `com.splayer.next`, but an upstream official build already installed on the device cannot be updated in place because of the signature mismatch — uninstall it first (this clears app data).
+- [arm64-v8a](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-arm64-v8a.apk): most phones
+- [universal](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-universal.apk): use if unsure of your architecture
 
-The links below always download the **latest stable release**. Choose **arm64-v8a** for most phones, or **universal** if you are unsure of the architecture. Release builds automatically publish APKs with fixed filenames, so these links need no per-version changes.
+Other architectures are on the release page. Verify files with [SHA256SUMS.txt](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SHA256SUMS.txt). Android 13 and newer need notification permission. System battery restrictions can affect background playback.
 
-| Package                                                                                                                                 | Architecture                         |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| [arm64-v8a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-arm64-v8a.apk)     | 64-bit ARM, most phones since 2017   |
-| [armeabi-v7a (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-armeabi-v7a.apk) | 32-bit ARM, older devices            |
-| [x86_64 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86_64.apk)           | x86_64 emulators and tablets         |
-| [x86 (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-x86.apk)                 | x86 emulators and tablets            |
-| [universal (download)](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SPlayer-Next-universal.apk)     | Every architecture, largest download |
+> This build uses the same `com.splayer.next` package ID as upstream, with a different signing key. It cannot update an upstream installation in place. Preserve any data you need before switching; uninstalling the old package clears its app data.
 
-[Download SHA-256 checksums](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest/download/SHA256SUMS.txt) to verify the downloaded packages.
+## ChKSz plugin
 
-### Mainland China mirror (GitHub accelerators)
+The bundled [ChKSz source plugin](https://github.com/HSJ-BanFan/splayer-chksz-plugin) is enabled by default. Configure or disable it in **Settings → Plugins**, or import another compatible script.
 
-Prefer direct downloads from the [latest release](https://github.com/HSJ-BanFan/splayer-next-mobile-chksz/releases/latest). If GitHub is unreachable, prepend a third-party accelerator prefix (for example [ghfast.top](https://ghfast.top/)) to the full release asset URL, or use the in-app accelerator mirror option under Settings → Other → accelerator mirrors — it is **off by default** and shows a risk confirmation before enabling. Third-party proxies cannot verify that a package was not replaced or modified; verify checksums after downloading.
+No API Key is included. The default-enabled Bodian fallback through the Kuwo API can be tried without a Key. ChKSz API search and resolution require your own Key; see the [setup guide](https://github.com/HSJ-BanFan/splayer-chksz-plugin#用安卓移动端快速体验). Playback usually tries official URLs before plugin fallback. Track and quality availability depend on the channel.
 
-## Build from source
+The plugin includes no music files, subscriptions or copyright authorization. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for network-service details and licenses.
 
-Prerequisites: Node.js 20+, pnpm, JDK 21, Android SDK with platform 37 and build-tools, Gradle 9.
+## Development
+
+Use Node.js 24+, pnpm 12+, JDK 21 and Android SDK 37 with its build tools. Gradle uses the repository wrapper.
 
 ```bash
-pnpm install
-
-# web assets + Capacitor sync
-pnpm android:build        # vite build --config vite.config.android.ts
-pnpm android:sync         # build + cap sync android
-
-# debug
-cd android && ./gradlew :app:assembleDebug
-
-# release (needs android/keystore.properties)
-cd android && ./gradlew :app:assembleRelease
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm android:sync
+cd android
+./gradlew :app:assembleDebug
 ```
 
-`android/keystore.properties` (not committed) must define `storeFile`, `storePassword`, `keyAlias`, `keyPassword`; see `android/keystore.properties.example`.
+`--ignore-scripts` skips the desktop Electron native-module rebuild. See [AGENTS.md](AGENTS.md) for development conventions and the [Android docs](docs/android) for architecture, plugin compatibility and device testing.
 
-Useful checks:
+## Credits and license
 
-```bash
-pnpm typecheck            # tsc + vue-tsc
-pnpm lint                 # eslint
-pnpm test                 # node tests + vitest
-```
+Thanks to [SPlayer](https://github.com/SPlayer-Dev/SPlayer), [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) and [SPlayer-Next-Mobile](https://github.com/LiuyeStudio/SPlayer-Next-Mobile). This repository is not affiliated with or endorsed by upstream. Upstream updates are not imported automatically.
 
-## Project structure
-
-```
-src/                     Vue 3 renderer (pages, components, stores, services)
-  platform/android/      Android adapters implementing the shared interfaces
-android/app/src/main/    Kotlin side: Capacitor plugins, ExoPlayer session,
-                         lyric overlay window, MediaStore library, streaming
-shared/                  Cross-process types, defaults, contracts
-docs/android/            Architecture, playback, library, streaming, player UI notes
-tools/probe/             Local device inspection helpers (not part of the app)
-```
-
-The renderer is plain Vue 3; everything platform-specific (playback, library, streaming
-transport, lyric overlay, recognition capture) is injected through `src/platform/android/`
-adapters and Capacitor plugins, so shared services stay platform-agnostic.
-
-## Documentation
-
-Android-specific design notes live in [docs/android](docs/android) — start with
-[architecture.md](docs/android/architecture.md), then [playback.md](docs/android/playback.md),
-[library.md](docs/android/library.md), [streaming.md](docs/android/streaming.md) and
-[player-ui.md](docs/android/player-ui.md), then the plugin runtime in
-[plugins.md](docs/android/plugins.md).
-
-## Contributing
-
-Pull requests are welcome. To make one easy to merge:
-
-- New feature: open an issue before writing code, so we can confirm the feature is actually
-  wanted
-- Bug fix: describe how the bug shows up and how to reproduce it, plus the behaviour before and
-  after the fix
-- Anything else: include a short explanation of what the change does
-
-Workflow:
-
-1. Set up the development environment as described in [Build from source](#build-from-source)
-2. Fork and clone the repository, then switch to the `dev` branch
-3. Open the pull request against the `dev` branch
-
-Conventions:
-
-- Comments and commit messages follow the repository conventions (Chinese summary in
-  Conventional Commits, e.g. `fix: 修复后台切歌后歌词不刷新`)
-- Run `pnpm typecheck`, `pnpm lint`, `pnpm test` and Prettier before committing
-- New native capability: add a Capacitor plugin under `android/app/src/main/java/com/splayer/next/plugins/`
-  and a matching adapter in `src/platform/android/`
-
-## Acknowledgements
-
-Thanks to the original [SPlayer](https://github.com/SPlayer-Dev/SPlayer) and
-[SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) projects for the design,
-interface work and lyric engine ideas this app started from.
-
-This app is maintained as its own line of development: it adds Android-specific features and
-may behave differently from upstream. Upstream releases are **not** merged automatically — new
-features and fixes land here on their own schedule, so what ships upstream will not necessarily
-appear in this app.
-
-## License
-
-See [LICENSE](LICENSE).
+The project uses [AGPL-3.0](LICENSE); the bundled ChKSz plugin uses MIT.
