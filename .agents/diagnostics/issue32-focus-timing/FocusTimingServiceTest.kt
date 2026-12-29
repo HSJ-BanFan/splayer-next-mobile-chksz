@@ -145,7 +145,7 @@ class TimingFocusAudioManager : ShadowAudioManager() {
 
 /**
  * 保留真实服务、Exo、会话与计时器，单独建模系统焦点裁决和延迟投递
- * 公开音频输入不包含模型拥有者；该类保留未修复的缓冲期安全契约失败
+ * 公开音频输入不包含模型拥有者；仅显式诊断入口保留未修复的缓冲安全失败
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], shadows = [TimingFocusAudioManager::class])
