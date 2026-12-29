@@ -16,11 +16,13 @@ import androidx.media3.common.Player
  * @param shownMetadata - 会话读到的元数据，构造后不再变化，替换替身时据此比对差异
  * @param skipDispatcher - 系统“上一首/下一首”的转发出口，传会话指令名
  * @param playbackDispatcher - 播放意愿的转发出口，服务负责播放、暂停与焦点状态
+ * @param stopDispatcher - 停止指令的转发出口，服务撤销恢复并清空媒体项
  */
 internal class LyricTitlePlayer(
     private val source: Player,
     private val shownMetadata: MediaMetadata,
     private val skipDispatcher: (String) -> Unit = {},
+    private val stopDispatcher: () -> Unit,
     private val playbackDispatcher: (Boolean) -> Unit,
 ) : ForwardingPlayer(source) {
     /** 系统播放指令交给服务，统一记录用户播放意愿 */
@@ -31,6 +33,11 @@ internal class LyricTitlePlayer(
     /** 系统暂停指令交给服务，播放器已暂停时也取消自动续播 */
     override fun pause() {
         playbackDispatcher(false)
+    }
+
+    /** 系统停止指令交给服务，撤销当前媒体项与全部自动恢复 */
+    override fun stop() {
+        stopDispatcher()
     }
 
     /**

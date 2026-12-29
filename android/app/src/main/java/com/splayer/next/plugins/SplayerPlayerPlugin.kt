@@ -907,9 +907,22 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 当前生效的音频模式，切换设置后立即更新 */
     private var activeAudioMode = AudioFocusMode.RESUME
 
-    /** 用户是否希望播放：只有用户操作或走带状态变化才改它，焦点暂停不改 */
+    /** 用户意图与媒体项的单一快照，焦点暂停和实际播放变化不能重建它 */
     @Volatile
-    private var wantsPlay = false
+    private var playbackIntent = PlaybackIntent(desiredPlay = false, generation = 0L)
+
+    /** 供队列、焦点与状态观察读取的播放意愿 */
+    private val wantsPlay: Boolean get() = playbackIntent.desiredPlay
+
+    /**
+     * 每次错误的独立恢复归属，同一媒体项连续出错时也不共用旧确认或任务
+     * @param intent - 错误发生时的用户意图与媒体项快照
+     */
+    private class ErrorRecoveryOwner(val intent: PlaybackIntent)
+
+    /** 当前错误允许原生恢复的归属，渲染层接管后仍保留错误记录 */
+    @Volatile
+    private var nativeErrorRecoveryOwner: ErrorRecoveryOwner? = null
 
     /** 是否因焦点丢失暂停，恢复时据此决定能不能自动续播 */
     @Volatile
@@ -968,7 +981,7 @@ class SplayerPlaybackService : MediaSessionService() {
     private var networkCallbackRegistered = false
 
     /** 联网恢复后的原生兜底续播任务，仅在渲染层冻结未接管时重连当前断点 */
-    private val networkRecoverTask = Runnable { tryNativeNetworkRecovery() }
+    private var networkRecoverTask: Runnable? = null
 
     /** 系统默认网络监听：切网或走出盲区恢复联网时第一时间通知渲染层，并在后台冻结时由原生兜底续播 */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -979,7 +992,10 @@ class SplayerPlaybackService : MediaSessionService() {
             networkValidated = false
             lastNetworkHandle = handle
             if (changed) {
-                mainHandler.post { onNetworkRestored("onAvailable") }
+                val owner = playbackIntent
+                mainHandler.post {
+                    onNetworkRestored("onAvailable", owner)
+                }
             }
         }
 
@@ -989,7 +1005,13 @@ class SplayerPlaybackService : MediaSessionService() {
             networkConnected = false
             networkValidated = false
             lastNetworkHandle = 0L
-            mainHandler.removeCallbacks(networkRecoverTask)
+            val owner = playbackIntent
+            mainHandler.post {
+                if (playbackIntent == owner && !networkConnected) {
+                    networkRecoverTask?.let { mainHandler.removeCallbacks(it) }
+                    networkRecoverTask = null
+                }
+            }
             ProcessGuard.note(this@SplayerPlaybackService, "系统默认网络断开")
         }
 
@@ -1001,7 +1023,10 @@ class SplayerPlaybackService : MediaSessionService() {
                 networkConnected = true
                 networkValidated = true
                 lastNetworkHandle = handle
-                mainHandler.post { onNetworkRestored("validated") }
+                val owner = playbackIntent
+                mainHandler.post {
+                    onNetworkRestored("validated", owner)
+                }
             } else if (!validated) {
                 networkValidated = false
             }
@@ -1018,14 +1043,10 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /** 静默等待结束后的收尾任务 */
-    private val focusReclaimTask = Runnable { handleFocusQuietReached() }
+    private var focusReclaimTask: Runnable? = null
 
     /** 中断期间的巡检任务，兜底不触发播放活动回调的播放器 */
-    private val focusWatchTask = object : Runnable {
-        override fun run() {
-            evaluateFocusRecovery(SystemClock.elapsedRealtime())
-        }
-    }
+    private var focusWatchTask: Runnable? = null
 
     /**
      * 其他应用播放活动变化
@@ -1176,8 +1197,10 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun clearFocusWatch() {
         resumeArmed = false
         otherAudioQuietSince = 0L
-        mainHandler.removeCallbacks(focusWatchTask)
-        mainHandler.removeCallbacks(focusReclaimTask)
+        focusWatchTask?.let { mainHandler.removeCallbacks(it) }
+        focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
+        focusWatchTask = null
+        focusReclaimTask = null
     }
 
     /**
@@ -1185,8 +1208,13 @@ class SplayerPlaybackService : MediaSessionService() {
      * @param delayMs - 延时毫秒
      */
     private fun rescheduleFocusWatch(delayMs: Long) {
-        mainHandler.removeCallbacks(focusWatchTask)
-        mainHandler.postDelayed(focusWatchTask, max(0L, delayMs))
+        focusWatchTask?.let { mainHandler.removeCallbacks(it) }
+        val owner = playbackIntent
+        val task = Runnable {
+            if (playbackIntent == owner) evaluateFocusRecovery(SystemClock.elapsedRealtime())
+        }
+        focusWatchTask = task
+        mainHandler.postDelayed(task, max(0L, delayMs))
     }
 
     /** 标记可以重新申请焦点，只在首次置位时记日志 */
@@ -1206,13 +1234,37 @@ class SplayerPlaybackService : MediaSessionService() {
         clearFocusWatch()
     }
 
+    /** 撤销当前错误的原生恢复资格，同时取消网络重连和后台跳曲 */
+    private fun cancelNativeErrorRecovery() {
+        nativeErrorRecoveryOwner = null
+        networkRecoverTask?.let { mainHandler.removeCallbacks(it) }
+        networkRecoverTask = null
+        cancelBackgroundErrorSkip()
+    }
+
+    /**
+     * 撤销旧恢复任务并替换播放意图，焦点压制由调用方按命令处理
+     * @param desiredPlay - 新的播放意愿
+     */
+    private fun replacePlaybackIntent(desiredPlay: Boolean) {
+        clearFocusWatch()
+        cancelNativeErrorRecovery()
+        cancelTransitionWatchdog()
+        playbackIntent = PlaybackIntent(desiredPlay, playbackIntent.generation + 1L)
+    }
+
     /**
      * 安排一次静默检查
      * @param delayMs - 延时毫秒
      */
     private fun scheduleFocusReclaim(delayMs: Long) {
-        mainHandler.removeCallbacks(focusReclaimTask)
-        mainHandler.postDelayed(focusReclaimTask, max(0L, delayMs))
+        focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
+        val owner = playbackIntent
+        val task = Runnable {
+            if (playbackIntent == owner) handleFocusQuietReached()
+        }
+        focusReclaimTask = task
+        mainHandler.postDelayed(task, max(0L, delayMs))
     }
 
     /**
@@ -1271,13 +1323,13 @@ class SplayerPlaybackService : MediaSessionService() {
         if (kind == FocusWatchKind.SIDE_PAUSED) {
             if (hasHardSideInterruption()) {
                 otherAudioQuietSince = 0L
-                mainHandler.removeCallbacks(focusReclaimTask)
+                focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
                 rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
                 return
             }
             if (otherAudioQuietSince == 0L) otherAudioQuietSince = now
             val quietFor = now - otherAudioQuietSince
-            mainHandler.removeCallbacks(focusWatchTask)
+            focusWatchTask?.let { mainHandler.removeCallbacks(it) }
             if (quietFor < SIDE_INTERRUPTION_RESUME_DELAY_MS) {
                 scheduleFocusReclaim(SIDE_INTERRUPTION_RESUME_DELAY_MS - quietFor)
                 return
@@ -1287,14 +1339,14 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         if (kind == FocusWatchKind.PAUSED && hasHardSideInterruption()) {
             otherAudioQuietSince = 0L
-            mainHandler.removeCallbacks(focusReclaimTask)
+            focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
         if (otherAudioActiveFor(kind)) {
             armResume()
             otherAudioQuietSince = 0L
-            mainHandler.removeCallbacks(focusReclaimTask)
+            focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
@@ -1316,7 +1368,7 @@ class SplayerPlaybackService : MediaSessionService() {
             Log.i(TAG_SERVICE, "其他应用持续静默 ${quietFor}ms，触发兜底恢复焦点 kind=$kind")
         }
         val requiredDelay = quietDelayFor(kind)
-        mainHandler.removeCallbacks(focusWatchTask)
+        focusWatchTask?.let { mainHandler.removeCallbacks(it) }
         if (quietFor < requiredDelay) {
             scheduleFocusReclaim(requiredDelay - quietFor)
             return
@@ -1595,8 +1647,8 @@ class SplayerPlaybackService : MediaSessionService() {
             // 只结束被其他媒体永久抢占后的等待，切换设置本身不自动开播
             val exo = player ?: return
             if (focusInterrupted && focusLostPermanently && !exo.playWhenReady) {
+                replacePlaybackIntent(false)
                 clearFocusObservationState()
-                wantsPlay = false
                 Log.i(TAG_SERVICE, "切到共存模式，保持暂停并结束本次等待续播")
             }
             return
@@ -1657,7 +1709,7 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         if (hasHardSideInterruption()) {
             otherAudioQuietSince = 0L
-            mainHandler.removeCallbacks(focusReclaimTask)
+            focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
@@ -1674,7 +1726,7 @@ class SplayerPlaybackService : MediaSessionService() {
         if (hasOtherAudioPlaying()) {
             armResume()
             otherAudioQuietSince = 0L
-            mainHandler.removeCallbacks(focusReclaimTask)
+            focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
@@ -1688,7 +1740,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val settleRemaining = max(0L, FOCUS_SETTLE_MS - (now - focusWatchSince))
         val requiredDelay = audioFocusResumeDelayMs(focusLostPermanently, appInForeground)
         val quietRemaining = max(0L, requiredDelay - (now - otherAudioQuietSince))
-        mainHandler.removeCallbacks(focusWatchTask)
+        focusWatchTask?.let { mainHandler.removeCallbacks(it) }
         scheduleFocusReclaim(max(settleRemaining, quietRemaining))
     }
 
@@ -1747,7 +1799,11 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
-    /** 把 ExoPlayer 的 playWhenReady 变更原因转成可读标签，便于真机排查意外停播 */
+    /**
+     * 把播放变化原因转成可读标签，便于真机排查意外停播
+     * @param reason - ExoPlayer 的播放变化原因
+     * @returns 可读原因名称
+     */
     private fun playWhenReadyReasonName(reason: Int): String = when (reason) {
         Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
         Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
@@ -1758,33 +1814,49 @@ class SplayerPlaybackService : MediaSessionService() {
         else -> "UNKNOWN($reason)"
     }
 
-    /** 系统默认网络恢复后桥接通知渲染层，并在 WebView 后台冻结未能接管时安排原生断点重连 */
-    private fun onNetworkRestored(source: String) {
+    /**
+     * 系统联网恢复后通知渲染层，并为本轮错误安排原生重连
+     * @param source - 系统网络通知来源
+     * @param owner - 网络通知到达时的播放意图，不影响后来新建的恢复
+     */
+    private fun onNetworkRestored(source: String, owner: PlaybackIntent) {
         val exo = player
         ProcessGuard.note(
             this,
             "系统默认网络恢复 source=$source wantsPlay=$wantsPlay state=${exo?.playbackState} hasErr=${lastErrorMessage != null} http=${lastErrorHttpStatus ?: "-"}",
         )
         SplayerPlayerBridge.emit("networkAvailable", JSObject().apply { put("source", source) })
-        if (exo != null &&
-            wantsPlay &&
-            exo.playbackState == Player.STATE_IDLE &&
-            exo.mediaItemCount > 0 &&
-            lastErrorMessage != null &&
-            lastErrorHttpStatus == null
-        ) {
-            mainHandler.removeCallbacks(networkRecoverTask)
-            mainHandler.postDelayed(networkRecoverTask, NATIVE_NETWORK_RECOVER_DELAY_MS)
-        }
+        if (playbackIntent == owner) scheduleNativeNetworkRecovery()
         nativeWindowReplenisher.maybeSchedule("network_available")
         nativeHeartModeReplenisher.maybeSchedule("network_available")
         nativeLyricPrefetcher.maybeSchedule("network_available")
+    }
+
+    /** 为尚未被渲染层接管的本轮断流错误安排重连，焦点解除后也可重新安排 */
+    private fun scheduleNativeNetworkRecovery() {
+        val exo = player ?: return
+        val errorOwner = nativeErrorRecoveryOwner ?: return
+        if (!wantsPlay || errorOwner.intent != playbackIntent ||
+            exo.playbackState != Player.STATE_IDLE || exo.mediaItemCount == 0 ||
+            lastErrorMessage == null || lastErrorHttpStatus != null
+        ) return
+        networkRecoverTask?.let { mainHandler.removeCallbacks(it) }
+        val owner = playbackIntent
+        val task = Runnable {
+            if (playbackIntent == owner && nativeErrorRecoveryOwner === errorOwner) {
+                tryNativeNetworkRecovery()
+            }
+        }
+        networkRecoverTask = task
+        mainHandler.postDelayed(task, NATIVE_NETWORK_RECOVER_DELAY_MS)
     }
 
     /** WebView 冻结导致渲染层未在宽限期内接管时，由原生从断流位置重连当前媒体项 */
     private fun tryNativeNetworkRecovery() {
         val exo = player ?: return
         if (!wantsPlay ||
+            nativeErrorRecoveryOwner?.intent != playbackIntent ||
+            focusInterrupted || sideChannelPaused || hasHardSideInterruption() ||
             exo.playbackState != Player.STATE_IDLE ||
             exo.mediaItemCount == 0 ||
             lastErrorMessage == null ||
@@ -1794,8 +1866,8 @@ class SplayerPlaybackService : MediaSessionService() {
         }
         val pos = max(0L, lastErrorPositionMs)
         ProcessGuard.note(this, "原生断网恢复兜底重试 token=$currentToken pos=${pos}ms")
+        if (!acquireFocusForPlayback() && activeAudioMode != AudioFocusMode.COEXIST) return
         clearLastError()
-        acquireFocusForPlayback()
         if (pos > 0L) exo.seekTo(pos)
         exo.prepare()
         startPlayback()
@@ -1876,23 +1948,17 @@ class SplayerPlaybackService : MediaSessionService() {
                     "播放暂停 playWhenReady=false reason=${playWhenReadyReasonName(reason)} pausingForFocus=$pausingForFocus state=${player?.playbackState} token=$currentToken",
                 )
             }
-            // pausingForFocus 期间的变化是焦点或旁路处理自己造成的，不能当成用户操作
+            // 实际播放变化只观察状态，明确的外部暂停仍撤销用户意愿
             if (!pausingForFocus) {
-                wantsPlay = playWhenReady
                 if (playWhenReady) {
                     nativeHeartModeReplenisher.maybeSchedule("play_when_ready")
                     nativeLyricPrefetcher.maybeSchedule("play_when_ready")
-                    // 外部控制器（通知栏/耳机键）直接触发 play 时才补拿焦点；
-                    // 若刚由 play()/load() 拿过焦点或已进入共存观察，不重复申请也避免把 coexistFocusLost 清掉
-                    if (!hasAudioFocus && !coexistFocusLost) {
-                        clearFocusObservationState()
-                        acquireFocusForPlayback()
-                    }
-                } else {
+                } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                ) {
+                    replacePlaybackIntent(false)
                     nativeHeartModeReplenisher.onPlaybackPaused()
-                    cancelTransitionWatchdog()
-                    cancelBackgroundErrorSkip()
-                    mainHandler.removeCallbacks(networkRecoverTask)
                     clearFocusObservationState()
                     player?.volume = targetVolume()
                     abandonAudioFocus()
@@ -1920,6 +1986,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             cancelTransitionWatchdog()
+            cancelNativeErrorRecovery()
             val failed = onPrepareFailed
             clearPrepared()
             val message = describeError(error)
@@ -1929,6 +1996,7 @@ class SplayerPlaybackService : MediaSessionService() {
             lastErrorHttpStatus = status
             lastErrorPositionMs = position
             lastErrorToken = currentToken
+            nativeErrorRecoveryOwner = ErrorRecoveryOwner(playbackIntent)
             Log.w(TAG_SERVICE, "播放出错 token=$currentToken pos=${position}ms msg=$message")
             ProcessGuard.note(
                 this@SplayerPlaybackService,
@@ -2096,7 +2164,7 @@ class SplayerPlaybackService : MediaSessionService() {
         // 会话替身把播放意愿交给服务，换替身仍只重发元数据，不重建音频
         val sessionBuilder = MediaSession.Builder(
             this,
-            LyricTitlePlayer(exo, sessionMetadata, ::dispatchSkip) { ready ->
+            LyricTitlePlayer(exo, sessionMetadata, ::dispatchSkip, ::stop) { ready ->
                 if (ready) play() else pause()
             },
         )
@@ -2302,7 +2370,9 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
+    /** 销毁服务时先撤销用户意图与恢复任务，再释放播放器和系统监听 */
     override fun onDestroy() {
+        replacePlaybackIntent(false)
         // 服务没了就没有会话，界面回到可牺牲状态
         RendererKeepAlive.update(false, "IDLE")
         // 动画回调晚于播放器释放会往已释放的实例写音量，先作废
@@ -2310,8 +2380,6 @@ class SplayerPlaybackService : MediaSessionService() {
         cancelFade(restoreVolume = false)
         mainHandler.removeCallbacks(positionTask)
         mainHandler.removeCallbacks(notificationKeepAliveTask)
-        mainHandler.removeCallbacks(networkRecoverTask)
-        cancelBackgroundErrorSkip()
         nativeWindowReplenisher.release()
         nativeHeartModeReplenisher.release()
         nativeLyricPrefetcher.release()
@@ -2321,7 +2389,6 @@ class SplayerPlaybackService : MediaSessionService() {
         nativeHeartReplenishExecutor.shutdownNow()
         nativeLyricPrefetchExecutor.shutdownNow()
         lyricTimelineStore.clear()
-        cancelTransitionWatchdog()
         if (networkCallbackRegistered) {
             networkCallbackRegistered = false
             runCatching {
@@ -2371,6 +2438,7 @@ class SplayerPlaybackService : MediaSessionService() {
             onFailed("播放器尚未初始化")
             return
         }
+        replacePlaybackIntent(autoPlay)
         // 新的载入请求取代尚未结束的旧请求，同时作废旧的超时任务，避免 15 秒后误杀本次加载
         failPrepared("载入已取消")
         clearLastError()
@@ -2387,13 +2455,10 @@ class SplayerPlaybackService : MediaSessionService() {
         onPrepared = onReady
         onPrepareFailed = onFailed
         // 换曲前还在跑的淡入淡出与旧中断观察必须作废，否则收尾回调会把新曲的音量改掉
-        cancelTransitionWatchdog()
-        cancelBackgroundErrorSkip()
         nativeWindowReplenisher.onQueueReset()
         nativeHeartModeReplenisher.onPlaybackReplaced()
         nativeLyricPrefetcher.onQueueReset("prepare")
         consecutiveBackgroundErrorSkips = 0
-        mainHandler.removeCallbacks(networkRecoverTask)
         clearFocusObservationState()
         fadeInPending = false
         cancelFade()
@@ -2429,12 +2494,9 @@ class SplayerPlaybackService : MediaSessionService() {
             exo.volume = targetVolume()
             fadeInPending = false
         }
-        // stop() 会释放焦点但不会把 playWhenReady 改回 false，这里按新的播放意图显式接管焦点
         if (autoPlay) {
-            wantsPlay = true
             acquireFocusForPlayback()
         } else {
-            wantsPlay = false
             abandonAudioFocus()
         }
         exo.playWhenReady = autoPlay
@@ -2454,9 +2516,8 @@ class SplayerPlaybackService : MediaSessionService() {
     fun play() {
         if (player == null) return
         ensureEqualizerApplied()
-        mainHandler.removeCallbacks(networkRecoverTask)
+        replacePlaybackIntent(true)
         clearLastError()
-        wantsPlay = true
         clearFocusObservationState()
         acquireFocusForPlayback()
         startPlayback()
@@ -2465,9 +2526,10 @@ class SplayerPlaybackService : MediaSessionService() {
         nativeLyricPrefetcher.maybeSchedule("play")
     }
 
-    /** 在当前已拿到焦点的前提下起播，负责淡入与瞬时音量处理 */
+    /** 在允许播放时起播，负责淡入与瞬时音量处理 */
     private fun startPlayback() {
         val exo = player ?: return
+        scheduleNativeNetworkRecovery()
         val target = targetVolume()
         if (target <= 0f) {
             // 音量为 0 时淡入没有意义，直接按静音播放
@@ -2509,11 +2571,9 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 暂停播放，按设置淡出后再真正暂停，用户主动暂停要放弃焦点并清掉焦点中断标记 */
     fun pause() {
         val exo = player ?: return
+        replacePlaybackIntent(false)
         nativeHeartModeReplenisher.onPlaybackPaused()
-        cancelBackgroundErrorSkip()
         consecutiveBackgroundErrorSkips = 0
-        mainHandler.removeCallbacks(networkRecoverTask)
-        wantsPlay = false
         clearFocusObservationState()
         abandonAudioFocus()
         fadeInPending = false
@@ -2543,22 +2603,20 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 停止播放并清空媒体项，事件里的 token 随之失效 */
     fun stop() {
         val exo = player ?: return
-        cancelTransitionWatchdog()
-        cancelBackgroundErrorSkip()
+        replacePlaybackIntent(false)
         nativeWindowReplenisher.onQueueReset()
         nativeHeartModeReplenisher.onPlaybackReplaced()
         nativeLyricPrefetcher.onQueueReset("stop", clearCache = true)
         consecutiveBackgroundErrorSkips = 0
-        mainHandler.removeCallbacks(networkRecoverTask)
         failPrepared("播放已停止")
         clearLastError()
-        wantsPlay = false
         clearFocusObservationState()
         abandonAudioFocus()
         // 停止是硬切，动画的收尾回调必须先作废
         fadeInPending = false
         cancelFade()
         exo.volume = targetVolume()
+        exo.pause()
         exo.stop()
         exo.clearMediaItems()
         mainHandler.removeCallbacks(positionTask)
@@ -3590,7 +3648,7 @@ class SplayerPlaybackService : MediaSessionService() {
         if (!force && desired == sessionMetadata) return
         sessionMetadata = desired
         session?.setPlayer(
-            LyricTitlePlayer(exo, desired, ::dispatchSkip) { ready ->
+            LyricTitlePlayer(exo, desired, ::dispatchSkip, ::stop) { ready ->
                 if (ready) play() else pause()
             },
         )
@@ -3668,14 +3726,13 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     private fun handleMediaItemTransition(mediaItem: MediaItem, reason: Int) {
         val exo = player ?: return
+        replacePlaybackIntent(wantsPlay)
         Log.i(
             "SplayerPlayback",
             "advance reason=$reason mediaId=${mediaItem.mediaId} index=${exo.currentMediaItemIndex}/${exo.mediaItemCount} armed=$armedMediaIds",
         )
         Log.i("SplayerSkip", "skip via transition mediaId=${mediaItem.mediaId}")
         // 曲目已经换了，上一首还在跑的淡入淡出、看门狗与旧错误记录必须作废
-        cancelTransitionWatchdog()
-        cancelBackgroundErrorSkip()
         clearLastError()
         fadeInPending = false
         cancelFade()
@@ -3760,19 +3817,19 @@ class SplayerPlaybackService : MediaSessionService() {
         nativeWindowReplenisher.maybeSchedule("transition")
         nativeHeartModeReplenisher.maybeSchedule("transition")
         nativeLyricPrefetcher.maybeSchedule("transition")
+        if (focusWatchKind() != FocusWatchKind.NONE) startFocusWatch()
     }
 
     /**
-     * 为原生预置切歌挂起起播缓冲看门狗
-     *
-     * 预置源不走 `prepare()`，若直链提前解析数分钟后过期或 CDN 卡死，Media3 会在 0:00 长时间
-     * 停在 BUFFERING 且不报错；超时后主动停流并上报 timeout，交由渲染层重新解析直链起播
+     * 预置曲目缓冲超时时停流并上报错误，交由渲染层重新解析音源
      * @param expectedToken - 本次切歌进入的新曲目令牌
      */
     private fun armTransitionWatchdog(expectedToken: String) {
         cancelTransitionWatchdog()
         if (expectedToken.isEmpty()) return
+        val owner = playbackIntent
         val task = Runnable {
+            if (playbackIntent != owner) return@Runnable
             transitionWatchdogTask = null
             val exo = player ?: return@Runnable
             if (!shouldTriggerTransitionWatchdog(
@@ -3790,6 +3847,7 @@ class SplayerPlaybackService : MediaSessionService() {
             lastErrorHttpStatus = null
             lastErrorPositionMs = position
             lastErrorToken = currentToken
+            nativeErrorRecoveryOwner = ErrorRecoveryOwner(owner)
             Log.w(TAG_SERVICE, "预置切歌缓冲超时 token=$currentToken pos=${position}ms state=${exo.playbackState}")
             ProcessGuard.note(
                 this@SplayerPlaybackService,
@@ -3822,21 +3880,22 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 渲染层已接管播放错误时取消原生兜底跳下一首
-     *
-     * 唤醒后的 WebView 收到错误后要先刷新地址再重新装载，耗时可能超过宽限期；
-     * 收到确认后立即撤掉倒计时，避免原生抢在渲染层重新装载前把当前曲目跳走
+     * 确认渲染层接管当前错误，撤销原生网络与跳曲恢复，保留错误观察记录
      * @param token - 渲染层确认已接管的曲目令牌，空串表示不区分曲目一律取消
      */
     fun acknowledgeError(token: String) {
+        val owner = playbackIntent
+        val errorOwner = nativeErrorRecoveryOwner
         mainHandler.post {
-            if (token.isEmpty() || token == currentToken) {
-                val hadPending = backgroundErrorSkipTask != null
-                cancelBackgroundErrorSkip()
+            if (playbackIntent == owner && nativeErrorRecoveryOwner === errorOwner &&
+                (token.isEmpty() || token == currentToken)
+            ) {
+                val hadPending = backgroundErrorSkipTask != null || nativeErrorRecoveryOwner != null
+                cancelNativeErrorRecovery()
                 if (hadPending) {
                     ProcessGuard.note(
                         this,
-                        "渲染层已接管播放错误，取消原生兜底跳下一首 token=$token",
+                        "渲染层已接管播放错误，取消原生恢复 token=$token",
                     )
                 }
             }
@@ -3897,7 +3956,13 @@ class SplayerPlaybackService : MediaSessionService() {
             }
             return
         }
-        val task = Runnable { tryNativeBackgroundErrorSkip(expectedToken) }
+        val owner = playbackIntent
+        val errorOwner = nativeErrorRecoveryOwner
+        val task = Runnable {
+            if (playbackIntent == owner && nativeErrorRecoveryOwner === errorOwner) {
+                tryNativeBackgroundErrorSkip(expectedToken)
+            }
+        }
         backgroundErrorSkipTask = task
         mainHandler.postDelayed(task, BACKGROUND_ERROR_SKIP_DELAY_MS)
         ProcessGuard.note(
@@ -3955,7 +4020,6 @@ class SplayerPlaybackService : MediaSessionService() {
             this,
             "后台冻结兜底跳下一首 fromToken=$expectedToken toIndex=$nextIndex skips=$consecutiveBackgroundErrorSkips/$MAX_CONSECUTIVE_BACKGROUND_ERROR_SKIPS",
         )
-        mainHandler.removeCallbacks(networkRecoverTask)
         clearLastError()
         acquireFocusForPlayback()
         exo.seekTo(nextIndex, 0L)
@@ -4004,6 +4068,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 清空最近一次未恢复的播放错误记录 */
     private fun clearLastError() {
+        cancelNativeErrorRecovery()
         lastErrorMessage = null
         lastErrorHttpStatus = null
         lastErrorPositionMs = 0L

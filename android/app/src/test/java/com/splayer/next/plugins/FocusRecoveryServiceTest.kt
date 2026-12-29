@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaMetadata
@@ -42,6 +43,7 @@ class FocusRecoveryServiceTest {
     private lateinit var audio: ShadowAudioManager
     private var playTransitions = 0
     private var bufferingTransitions = 0
+    private var serviceDestroyed = false
 
     /** 创建完整播放服务，保留生产的焦点所有权、Exo 回调与会话控制路径 */
     @Before
@@ -68,7 +70,7 @@ class FocusRecoveryServiceTest {
     /** 销毁宿主服务及其实际播放器，取消观察任务，不访问任何设备 */
     @After
     fun tearDown() {
-        if (::controller.isInitialized) controller.destroy()
+        if (::controller.isInitialized && !serviceDestroyed) controller.destroy()
         shadowOf(Looper.getMainLooper()).idle()
         SplayerPlayerBridge.fadeDurationMs = 0L
         SplayerPlayerBridge.appInForeground = false
@@ -200,6 +202,240 @@ class FocusRecoveryServiceTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertEquals(0, bufferingTransitions)
         assertEquals(1, playTransitions)
+    }
+
+    /** 断流后先等待焦点，GAIN 解除压制后仍能准备当前媒体项 */
+    @Test
+    fun networkRecoveryAfterFocusReturnsPreparesCurrentMedia() {
+        markNetworkError()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        audio.setIsMusicActive(true)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(0, bufferingTransitions)
+        audio.setIsMusicActive(false)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** RESUME 模式网络重连拿不到焦点时不能准备错误音源 */
+    @Test
+    fun deniedNetworkRecoveryDoesNotPrepareMedia() {
+        markNetworkError()
+        ReflectionHelpers.callInstanceMethod<Unit>(service, "abandonAudioFocus")
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(0, bufferingTransitions)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+    }
+
+    /** 共存模式允许在其他媒体占用焦点时重连，保持原有不抢焦点策略 */
+    @Test
+    fun coexistNetworkRecoveryCanPrepareWithoutGrantedFocus() {
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        audio.setIsMusicActive(true)
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        markNetworkError()
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+        assertTrue(exo.playWhenReady)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+    }
+
+    /** 共存模式的旁路硬中断仍压制网络恢复 */
+    @Test
+    fun networkRecoveryDoesNotBypassSideChannelPause() {
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        markNetworkError()
+        service.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            service, "pauseForSideChannel", ClassParameter.from(String::class.java, "test call"),
+        )
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        assertEquals(0, bufferingTransitions)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 暂停再播放建立新归属，同媒体项的旧网络任务也不能准备新一轮错误 */
+    @Test
+    fun oldNetworkTaskCannotRecoverNewPlayIntent() {
+        markNetworkError()
+        networkRestored()
+        val oldTask = field("networkRecoverTask") as Runnable
+        service.pause()
+        service.play()
+        markNetworkError(startPlayback = false)
+        oldTask.run()
+        assertEquals(0, bufferingTransitions)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 静默收尾已排队后暂停再播，旧任务不能提前恢复新一轮中断 */
+    @Test
+    fun oldReclaimTaskCannotResumeNewInterruption() {
+        service.play()
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val oldTask = field("focusReclaimTask") as Runnable
+        service.pause()
+        service.play()
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        oldTask.run()
+        assertFalse(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertTrue(exo.playWhenReady)
+        assertEquals(3, playTransitions)
+    }
+
+    /** 相同媒体令牌的非自动播放替换不会被旧网络任务或 GAIN 开播 */
+    @Test
+    fun sameIdAutoplayFalseReplacementCancelsRecovery() {
+        markNetworkError()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        networkRestored()
+        val oldTask = field("networkRecoverTask") as Runnable
+        service.prepare("file:///replacement.wav", emptyMap(), "network", false, onReady = {}, onFailed = {})
+        oldTask.run()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+        assertEquals("file:///replacement.wav", exo.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(1, playTransitions)
+    }
+
+    /** 同令牌旧确认已入主线程队列时，不能撤销新媒体发生的错误恢复 */
+    @Test
+    fun queuedOldAcknowledgementDoesNotCancelNewOccurrence() {
+        markNetworkError()
+        service.acknowledgeError("")
+        service.play()
+        markNetworkError(startPlayback = false)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+        assertEquals("network", exo.currentMediaItem?.mediaId)
+    }
+
+    /** 同一播放意图中的新错误不能被上一错误已排队的确认撤销 */
+    @Test
+    fun queuedAcknowledgementDoesNotCancelLaterError() {
+        markNetworkError()
+        service.acknowledgeError("")
+        markNetworkError(startPlayback = false)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals("旧错误确认不得撤销新错误恢复", 1, bufferingTransitions)
+    }
+
+    /** 同一播放意图中的旧网络任务不能取得后来错误的恢复资格 */
+    @Test
+    fun oldNetworkTaskCannotClaimLaterError() {
+        markNetworkError()
+        networkRestored()
+        val oldTask = field("networkRecoverTask") as Runnable
+        markNetworkError(startPlayback = false)
+        oldTask.run()
+        assertEquals("旧网络任务不得准备后来错误的媒体", 0, bufferingTransitions)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+    }
+
+    /** 原生切到下一项时保留焦点压制，GAIN 之后才恢复新曲目和用户音量 */
+    @Test
+    fun nativeTransitionPreservesSuppressionUntilGain() {
+        exo.setMediaItems(listOf(
+            MediaItem.Builder().setUri("file:///first.wav").setMediaId("first").build(),
+            MediaItem.Builder().setUri("file:///next.wav").setMediaId("next").build(),
+        ))
+        service.setVolume(0.7f)
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val oldTask = field("focusWatchTask") as Runnable
+        audio.setIsMusicActive(true)
+        exo.seekToNextMediaItem()
+        oldTask.run()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals("next", exo.currentMediaItem?.mediaId)
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+        assertEquals(0.7f, exo.volume, 0.0001f)
+    }
+
+    /** 同媒体令牌的下一项也有独立恢复归属，旧任务不能准备新的错误 */
+    @Test
+    fun nativeSameIdTransitionCancelsOldNetworkTask() {
+        markNetworkError()
+        exo.addMediaItem(MediaItem.Builder().setUri("file:///same-id-next.wav").setMediaId("network").build())
+        networkRestored()
+        val oldTask = field("networkRecoverTask") as Runnable
+        exo.seekToNextMediaItem()
+        markNetworkError(startPlayback = false)
+        oldTask.run()
+        assertEquals(0, bufferingTransitions)
+        assertEquals("file:///same-id-next.wav", exo.currentMediaItem?.localConfiguration?.uri.toString())
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+    }
+
+    /** 销毁时撤销恢复，即使已取得任务引用再执行也不能产生新播放 */
+    @Test
+    fun destroyedServiceRejectsCapturedRecoveryTasks() {
+        markNetworkError()
+        networkRestored()
+        val networkTask = field("networkRecoverTask") as Runnable
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val watchTask = field("focusWatchTask") as Runnable
+        controller.destroy()
+        serviceDestroyed = true
+        networkTask.run()
+        watchTask.run()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertEquals(1, playTransitions)
+        assertEquals(0, bufferingTransitions)
+    }
+
+    /** 耳机断开广播是真实取消事件，旧 GAIN 与网络恢复都不能重播 */
+    @Test
+    fun becomingNoisyCancelsNetworkAndFocusRecovery() {
+        markNetworkError()
+        val request = audio.lastAudioFocusRequest
+        networkRestored()
+        service.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+        assertEquals(0, bufferingTransitions)
     }
 
     /** 更新会话元数据后的新替身也必须保留系统暂停对播放意愿的控制 */
@@ -506,6 +742,7 @@ class FocusRecoveryServiceTest {
             service,
             "onNetworkRestored",
             ClassParameter.from(String::class.java, "test"),
+            ClassParameter.from(PlaybackIntent::class.java, field("playbackIntent") as PlaybackIntent),
         )
     }
 }
