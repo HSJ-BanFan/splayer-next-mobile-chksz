@@ -8,6 +8,8 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -39,6 +41,7 @@ class FocusRecoveryServiceTest {
     private lateinit var exo: ExoPlayer
     private lateinit var audio: ShadowAudioManager
     private var playTransitions = 0
+    private var bufferingTransitions = 0
 
     /** 创建完整播放服务，保留生产的焦点所有权、Exo 回调与会话控制路径 */
     @Before
@@ -52,6 +55,10 @@ class FocusRecoveryServiceTest {
         exo = field("player") as ExoPlayer
         audio = shadowOf(service.getSystemService(AudioManager::class.java))
         exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_BUFFERING) bufferingTransitions += 1
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady) playTransitions += 1
             }
@@ -150,6 +157,48 @@ class FocusRecoveryServiceTest {
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
         assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 系统停止必须取消中断恢复并清空媒体，不能让旧焦点任务重新播放 */
+    @Test
+    fun sessionStopDuringInterruptionCancelsRecovery() {
+        exo.setMediaItem(MediaItem.Builder().setUri("file:///stopped.wav").setMediaId("stopped").build())
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val session = field("session") as MediaSession
+        session.player.stop()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse("系统停止后旧 GAIN 不得重新播放", exo.playWhenReady)
+        assertEquals(0, exo.mediaItemCount)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 网络恢复不能越过仍在生效的焦点压制 */
+    @Test
+    fun networkRecoveryDoesNotBypassFocusInterruption() {
+        markNetworkError()
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        audio.setIsMusicActive(true)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse("网络恢复不得在焦点中断期间开播", exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 渲染层确认接管错误后，当前与后续网络通知都不能抢先恢复原音源 */
+    @Test
+    fun acknowledgedErrorCancelsNetworkRecoveryOwnership() {
+        markNetworkError()
+        networkRestored()
+        service.acknowledgeError("")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals("渲染层接管后原生不得重新准备错误音源", 0, bufferingTransitions)
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(0, bufferingTransitions)
         assertEquals(1, playTransitions)
     }
 
@@ -434,4 +483,29 @@ class FocusRecoveryServiceTest {
         SplayerPlaybackService::class.java.getDeclaredField(name)
             .apply { isAccessible = true }
             .get(service)
+
+    /**
+     * 合成断流错误，错误记录仍由真实服务监听器处理，播放器保持实际 IDLE 状态
+     * @param startPlayback - 是否建立首次播放意愿
+     */
+    private fun markNetworkError(startPlayback: Boolean = true) {
+        if (startPlayback) {
+            exo.setMediaItem(MediaItem.Builder().setUri("file:///network.wav").setMediaId("network").build())
+            service.play()
+        }
+        exo.stop()
+        (field("playerListener") as Player.Listener).onPlayerError(
+            PlaybackException("network offline", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED),
+        )
+        assertEquals(Player.STATE_IDLE, exo.playbackState)
+    }
+
+    /** 触发系统联网入口，延迟重连由服务真实主线程任务执行 */
+    private fun networkRestored() {
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            service,
+            "onNetworkRestored",
+            ClassParameter.from(String::class.java, "test"),
+        )
+    }
 }
