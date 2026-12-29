@@ -12,7 +12,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.BaseMediaSource
+import androidx.media3.exoplayer.source.MediaPeriod
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.session.MediaSession
 import java.time.Duration
 import org.junit.After
@@ -404,6 +409,60 @@ class FocusRecoveryServiceTest {
         assertEquals(1, bufferingTransitions)
     }
 
+    /** 重复系统播放不产生 Exo 状态变化，当前原生切歌仍须在十二秒后停止并报告超时 */
+    @Test
+    fun repeatedSessionPlayStillTimesOutBufferingTransition() {
+        exo.setMediaSources(listOf(BufferingMediaSource("first"), BufferingMediaSource("next")))
+        exo.prepare()
+        service.play()
+        exo.seekToNextMediaItem()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("next", exo.currentMediaItem?.mediaId)
+        assertEquals(Player.STATE_BUFFERING, exo.playbackState)
+        assertTrue(exo.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        val transitions = bufferingTransitions
+        (field("session") as MediaSession).player.play()
+        assertEquals("重复播放不能依赖新的缓冲回调", transitions, bufferingTransitions)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
+        assertEquals("新播放意图不能沿用旧超时期限", Player.STATE_BUFFERING, exo.playbackState)
+        assertFalse(service.statusSnapshot().has("lastError"))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals("当前切歌超时必须停流", Player.STATE_IDLE, exo.playbackState)
+        assertEquals(
+            "预置切歌缓冲超时 (timeout)",
+            service.statusSnapshot().getJSONObject("lastError").getString("message"),
+        )
+        assertEquals("next", exo.currentMediaItem?.mediaId)
+    }
+
+    /** 相同令牌的后一媒体项不能被已取消的切歌任务提前停止，但仍保留自身超时 */
+    @Test
+    fun canceledTransitionWatchdogCannotStopLaterSameIdMedia() {
+        exo.setMediaSources(listOf(
+            BufferingMediaSource("first"), BufferingMediaSource("next"), BufferingMediaSource("next"),
+        ))
+        exo.prepare()
+        service.play()
+        exo.seekToNextMediaItem()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(Player.STATE_BUFFERING, exo.playbackState)
+        val oldTask = field("transitionWatchdogTask") as Runnable
+        exo.seekToNextMediaItem()
+        shadowOf(Looper.getMainLooper()).idle()
+        oldTask.run()
+        assertEquals(2, exo.currentMediaItemIndex)
+        assertEquals("next", exo.currentMediaItem?.mediaId)
+        assertEquals("旧切歌超时不得停止后来的同令牌媒体", Player.STATE_BUFFERING, exo.playbackState)
+        assertFalse(service.statusSnapshot().has("lastError"))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(12))
+        assertEquals(Player.STATE_IDLE, exo.playbackState)
+        assertEquals(
+            "预置切歌缓冲超时 (timeout)",
+            service.statusSnapshot().getJSONObject("lastError").getString("message"),
+        )
+    }
+
     /** 销毁时撤销恢复，即使已取得任务引用再执行也不能产生新播放 */
     @Test
     fun destroyedServiceRejectsCapturedRecoveryTasks() {
@@ -744,5 +803,42 @@ class FocusRecoveryServiceTest {
             ClassParameter.from(String::class.java, "test"),
             ClassParameter.from(PlaybackIntent::class.java, field("playbackIntent") as PlaybackIntent),
         )
+    }
+
+    /**
+     * 不发布媒体时间轴，让真实 Exo 保持等待音源的缓冲状态，无网络或音频输出
+     * @param mediaId - 媒体项令牌
+     */
+    private class BufferingMediaSource(private val mediaId: String) : BaseMediaSource() {
+        /** 返回带独立令牌的占位媒体项 */
+        override fun getMediaItem(): MediaItem =
+            MediaItem.Builder().setUri("file:///$mediaId.wav").setMediaId(mediaId).build()
+
+        /**
+         * 保持时间轴未就绪以模拟音源等待
+         * @param mediaTransferListener - Exo 传输观察器
+         */
+        override fun prepareSourceInternal(mediaTransferListener: TransferListener?) = Unit
+
+        /** 时间轴等待期间没有音源异常 */
+        override fun maybeThrowSourceInfoRefreshError() = Unit
+
+        /**
+         * 未发布时间轴的音源不应进入媒体周期创建
+         * @param id - 媒体周期标识
+         * @param allocator - Exo 缓冲分配器
+         * @param startPositionUs - 起始位置微秒
+         */
+        override fun createPeriod(id: MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
+            error("等待时间轴的音源不应创建媒体周期")
+
+        /**
+         * 未创建媒体周期，无需释放
+         * @param mediaPeriod - 待释放媒体周期
+         */
+        override fun releasePeriod(mediaPeriod: MediaPeriod) = Unit
+
+        /** 占位音源没有需要释放的资源 */
+        override fun releaseSourceInternal() = Unit
     }
 }
