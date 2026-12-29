@@ -1,0 +1,437 @@
+package com.splayer.next.plugins
+
+import android.media.AudioAttributes as PlatformAudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowAudioManager
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/** 通过服务实际创建的 ExoPlayer、MediaSession 与主线程任务验证播放意愿，不模拟音频输出 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@LooperMode(LooperMode.Mode.PAUSED)
+class FocusRecoveryServiceTest {
+    private lateinit var controller: ServiceController<SplayerPlaybackService>
+    private lateinit var service: SplayerPlaybackService
+    private lateinit var exo: ExoPlayer
+    private lateinit var audio: ShadowAudioManager
+    private var playTransitions = 0
+
+    /** 创建完整播放服务，保留生产的焦点所有权、Exo 回调与会话控制路径 */
+    @Before
+    fun setUp() {
+        SplayerPlayerBridge.fadeDurationMs = 0L
+        SplayerPlayerBridge.appInForeground = false
+        SplayerPlayerBridge.sink = null
+        SplayerPlayerBridge.ownRecordingSessionIds.clear()
+        controller = Robolectric.buildService(SplayerPlaybackService::class.java).create()
+        service = controller.get()
+        exo = field("player") as ExoPlayer
+        audio = shadowOf(service.getSystemService(AudioManager::class.java))
+        exo.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) playTransitions += 1
+            }
+        })
+    }
+
+    /** 销毁宿主服务及其实际播放器，取消观察任务，不访问任何设备 */
+    @After
+    fun tearDown() {
+        if (::controller.isInitialized) controller.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+        SplayerPlayerBridge.fadeDurationMs = 0L
+        SplayerPlayerBridge.appInForeground = false
+        SplayerPlayerBridge.sink = null
+        SplayerPlayerBridge.ownRecordingSessionIds.clear()
+    }
+
+    /** 临时中断保留播放意愿，当前请求的 GAIN 只恢复一次且补回用户音量 */
+    @Test
+    fun transientLossThenGainRestoresPlayback() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+        assertEquals(1f, exo.volume, 0f)
+    }
+
+    /** 永久失焦后旧请求已不再拥有恢复资格，迟到 GAIN 不能打断仍在播的视频 */
+    @Test
+    fun permanentLossRejectsLateGainFromRemovedRequest() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse("永久失焦的旧 GAIN 不应重新调用播放", exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 永久失焦后对端发声再停声可自动续播，旧 LOSS 不能暂停新一轮播放 */
+    @Test
+    fun permanentLossRecoveryRejectsOldLoss() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertFalse(exo.playWhenReady)
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue("永久失焦后对端停声仍应自动续播", exo.playWhenReady)
+        assertEquals(2, playTransitions)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertTrue("旧 LOSS 不应暂停新请求的播放", exo.playWhenReady)
+    }
+
+    /** 打断中用户主动暂停取消续播，旧 GAIN 与剩余观察任务都不能开播 */
+    @Test
+    fun userPauseDuringInterruptionCancelsRecovery() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        service.pause()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 实际媒体会话对已暂停的 Exo 再发暂停指令，也必须取消本次续播意愿 */
+    @Test
+    fun sessionPauseDuringInterruptionCancelsRecovery() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val session = field("session") as MediaSession
+        session.player.pause()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse("系统媒体暂停不能因 Exo 已暂停而丢失用户意愿", exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 控制器设置播放意愿为 false，即使 Exo 已暂停也取消恢复 */
+    @Test
+    fun sessionSetPlayWhenReadyFalseCancelsRecovery() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val session = field("session") as MediaSession
+        session.player.playWhenReady = false
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 更新会话元数据后的新替身也必须保留系统暂停对播放意愿的控制 */
+    @Test
+    fun metadataReplacementKeepsSessionPauseOwnership() {
+        service.play()
+        service.applyNowPlaying(MediaMetadata.Builder().setTitle("Focus recovery").build(), false)
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val session = field("session") as MediaSession
+        session.player.pause()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 系统会话的播放与暂停通过服务生效，已主动暂停时旧 GAIN 不得起播 */
+    @Test
+    fun sessionPlayPauseAndAlreadyPausedGainRespectIntent() {
+        val session = field("session") as MediaSession
+        session.player.play()
+        val request = audio.lastAudioFocusRequest
+        assertTrue(exo.playWhenReady)
+        session.player.pause()
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+        session.player.playWhenReady = true
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** duck 只压低实际 Exo 音量，GAIN 恢复用户音量且不重启播放 */
+    @Test
+    fun duckThenGainRestoresVolumeWithoutRestart() {
+        service.setVolume(0.7f)
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(exo.playWhenReady)
+        assertEquals(0.14f, exo.volume, 0.0001f)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(0.7f, exo.volume, 0.0001f)
+        assertEquals(1, playTransitions)
+    }
+
+    /** duck 动画中主动暂停会取消恢复任务，迟到 GAIN 不得使旧淡入再次起播 */
+    @Test
+    fun userPauseDuringDuckFadeCancelsRecovery() {
+        service.setVolume(0.7f)
+        SplayerPlayerBridge.fadeDurationMs = 120L
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(30))
+        service.pause()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        assertEquals(0.7f, exo.volume, 0.0001f)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 永久失焦后即使未观察到对端发声，现有静默兜底仍能自动恢复 */
+    @Test
+    fun unobservedPermanentLossStillRecovers() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 活跃媒体配置在前后台都阻止抢占，配置消失后仍能自动恢复 */
+    @Test
+    fun activeMediaConfigBlocksRecoveryInForegroundAndBackground() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(false)
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(
+                PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build(),
+            ),
+            true,
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        service.onAppForeground()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 静默任务已安排后竞争媒体再次开始，收尾必须复查并继续等待 */
+    @Test
+    fun reclaimRechecksAudioThatReturnsDuringDebounce() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 用户暂停取消已经安排的静默收尾，旧请求不能绕过取消结果 */
+    @Test
+    fun pauseCancelsScheduledReclaim() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        service.pause()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
+    /** 通话模式持续存在时不得自动恢复 */
+    @Test
+    fun callModeBlocksRecovery() {
+        assertHardModeBlocksRecovery(AudioManager.MODE_IN_CALL)
+    }
+
+    /** 通信音频模式持续存在时不得自动恢复 */
+    @Test
+    fun communicationModeBlocksRecovery() {
+        assertHardModeBlocksRecovery(AudioManager.MODE_IN_COMMUNICATION)
+    }
+
+    /** 来电铃声模式持续存在时不得自动恢复 */
+    @Test
+    fun ringtoneModeBlocksRecovery() {
+        assertHardModeBlocksRecovery(AudioManager.MODE_RINGTONE)
+    }
+
+    /** 外部录音阻止恢复，录音结束后按现有策略继续播放 */
+    @Test
+    fun recordingBlocksRecoveryUntilItStops() {
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(44_100).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+        val recording = ReflectionHelpers.callConstructor(
+            AudioRecordingConfiguration::class.java,
+            ClassParameter.from(Integer.TYPE, 10_042),
+            ClassParameter.from(Integer.TYPE, 901),
+            ClassParameter.from(Integer.TYPE, MediaRecorder.AudioSource.MIC),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(Integer.TYPE, 0),
+            ClassParameter.from(String::class.java, "other.test.recorder"),
+        )
+        audio.setActiveRecordingConfigurations(listOf(recording), false)
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        audio.setActiveRecordingConfigurations(emptyList(), false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 闹钟用途的音频活动阻止恢复，结束后恢复音乐 */
+    @Test
+    fun alarmBlocksRecoveryUntilItStops() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(
+                PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_ALARM).build(),
+            ),
+            true,
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 焦点重申被拒时继续等待，后续成功后仍可恢复 */
+    @Test
+    fun deniedReclaimPreservesRecoveryIntent() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse(exo.playWhenReady)
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 同一临时请求重复丢失与恢复不会吞掉意愿或重启已经恢复的播放 */
+    @Test
+    fun duplicateTransientLossAndGainResumeOnce() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /** 重复永久打断时，排队晚到的旧 GAIN 与 LOSS 不得影响当前打断或恢复 */
+    @Test
+    fun queuedOldCallbacksDoNotAffectRepeatedInterruption() {
+        service.play()
+        val oldRequest = audio.lastAudioFocusRequest
+        oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        val currentRequest = audio.lastAudioFocusRequest
+        currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        audio.setIsMusicActive(true)
+        Handler(Looper.getMainLooper()).postDelayed({
+            oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        }, 200L)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(exo.playWhenReady)
+        assertEquals(3, playTransitions)
+        currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertTrue(exo.playWhenReady)
+    }
+
+    /**
+     * 验证硬音频模式阻止静默恢复，并在模式解除后保留自动续播
+     * @param mode - 通话、通信或铃声音频模式
+     */
+    private fun assertHardModeBlocksRecovery(mode: Int) {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = mode
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertTrue(exo.playWhenReady)
+        assertEquals(2, playTransitions)
+    }
+
+    /**
+     * 读取服务实际创建的播放器或会话，不重写生产状态判定
+     * @param name - 字段名
+     * @returns 当前字段值
+     */
+    private fun field(name: String): Any? =
+        SplayerPlaybackService::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }
+            .get(service)
+}

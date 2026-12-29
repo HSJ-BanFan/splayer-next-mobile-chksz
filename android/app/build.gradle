@@ -162,6 +162,7 @@ android {
         abortOnError false
     }
     testOptions {
+        unitTests.includeAndroidResources = true
         unitTests.all {
             dependsOn prepareQuickJsTestNative
             def host = resolveQuickJsHostNative()
@@ -207,6 +208,7 @@ dependencies {
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20250517"
+    testImplementation "org.robolectric:robolectric:4.16.1"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
