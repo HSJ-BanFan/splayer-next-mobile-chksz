@@ -898,7 +898,7 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
-    /** 自管的焦点请求，用户操作或走带变化时申请，退出前释放 */
+    /** 自管的焦点请求，永久失焦后作废，续播时重新创建 */
     private var focusRequest: AudioFocusRequest? = null
 
     /** 焦点请求代次追踪器，过滤放弃焦点后系统迟到的旧回调 */
@@ -1462,12 +1462,13 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 处理不允许 duck 的短暂丢失与永久丢失
+     * 处理不允许 duck 的短暂丢失，永久丢失时作废旧请求并保留续播意愿
      * @param exo - 当前播放器
      * @param permanent - 是否永久丢失
      */
     private fun handleFocusLoss(exo: ExoPlayer, permanent: Boolean) {
         hasAudioFocus = false
+        if (permanent) abandonAudioFocus()
         ProcessGuard.note(
             this,
             "焦点丢失 type=${if (permanent) "LOSS" else "LOSS_TRANSIENT"} mode=$activeAudioMode wantsPlay=$wantsPlay",
@@ -1735,7 +1736,7 @@ class SplayerPlaybackService : MediaSessionService() {
         return granted
     }
 
-    /** 放弃音频焦点并作废其回调，用户主动暂停、停止或服务销毁时调用 */
+    /** 放弃音频焦点并作废其回调，永久失焦、用户主动暂停、停止或服务销毁时调用 */
     private fun abandonAudioFocus() {
         hasAudioFocus = false
         val request = focusRequest
@@ -2048,6 +2049,7 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
+    /** 创建播放服务与媒体会话，让会话控制和焦点恢复共享用户播放意愿 */
     override fun onCreate() {
         super.onCreate()
         SplayerPlayerBridge.service = this
@@ -2091,8 +2093,13 @@ class SplayerPlaybackService : MediaSessionService() {
             Log.w(TAG_SERVICE, "注册默认网络回调失败：${it.message}")
         }
 
-        // 会话绑定只读替身，真播放器不受影响；换替身只会重发元数据，不会重建音频
-        val sessionBuilder = MediaSession.Builder(this, LyricTitlePlayer(exo, sessionMetadata, ::dispatchSkip))
+        // 会话替身把播放意愿交给服务，换替身仍只重发元数据，不重建音频
+        val sessionBuilder = MediaSession.Builder(
+            this,
+            LyricTitlePlayer(exo, sessionMetadata, ::dispatchSkip) { ready ->
+                if (ready) play() else pause()
+            },
+        )
             .setCallback(sessionCallback)
         val loader = NotificationBitmapLoader(this, httpClient())
         sessionBuilder.setBitmapLoader(loader)
@@ -3582,7 +3589,11 @@ class SplayerPlaybackService : MediaSessionService() {
         // 同一个替身实例会被 setPlayer 忽略，元数据没变时也不必制造多余回放
         if (!force && desired == sessionMetadata) return
         sessionMetadata = desired
-        session?.setPlayer(LyricTitlePlayer(exo, desired, ::dispatchSkip))
+        session?.setPlayer(
+            LyricTitlePlayer(exo, desired, ::dispatchSkip) { ready ->
+                if (ready) play() else pause()
+            },
+        )
         // 换替身只重发元数据、不等同于通知重建；强制重发由调用方紧接着统一重建
         if (!force) refreshNotification()
     }

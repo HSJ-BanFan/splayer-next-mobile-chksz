@@ -7,20 +7,40 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 
 /**
- * 只替换元数据的只读播放器替身
+ * 替换会话元数据并转发播放意愿的播放器替身
  *
  * SystemUI 的系统媒体卡片只读 MediaSession 绑定的播放器的元数据，直接改真播放器的媒体项
  * 会重建 MediaSource 并重新 prepare，每换一行歌词就中断一次音频。替身只在读取侧返回替换
- * 后的元数据，播放控制、事件与音频管线都透传给真播放器
- * @param source - 真正的播放器，播放控制与事件全部转发给它
+ * 后的元数据，播放控制交给服务保存用户意愿，事件与音频管线仍来自真播放器
+ * @param source - 真正的播放器，提供播放状态、事件与音频输出
  * @param shownMetadata - 会话读到的元数据，构造后不再变化，替换替身时据此比对差异
  * @param skipDispatcher - 系统“上一首/下一首”的转发出口，传会话指令名
+ * @param playbackDispatcher - 播放意愿的转发出口，服务负责播放、暂停与焦点状态
  */
 internal class LyricTitlePlayer(
     private val source: Player,
     private val shownMetadata: MediaMetadata,
     private val skipDispatcher: (String) -> Unit = {},
+    private val playbackDispatcher: (Boolean) -> Unit,
 ) : ForwardingPlayer(source) {
+    /** 系统播放指令交给服务，统一记录用户播放意愿 */
+    override fun play() {
+        playbackDispatcher(true)
+    }
+
+    /** 系统暂停指令交给服务，播放器已暂停时也取消自动续播 */
+    override fun pause() {
+        playbackDispatcher(false)
+    }
+
+    /**
+     * 媒体控制器设置播放意愿时交给服务，避免无状态变化的暂停漏记
+     * @param playWhenReady - 是否希望播放
+     */
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        playbackDispatcher(playWhenReady)
+    }
+
     /** 当前媒体项，只把元数据换成替身提供的那份，音源与请求参数保持原样 */
     override fun getCurrentMediaItem(): MediaItem? {
         val item = source.currentMediaItem ?: return null
