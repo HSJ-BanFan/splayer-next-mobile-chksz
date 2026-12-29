@@ -1948,7 +1948,6 @@ class SplayerPlaybackService : MediaSessionService() {
                     "播放暂停 playWhenReady=false reason=${playWhenReadyReasonName(reason)} pausingForFocus=$pausingForFocus state=${player?.playbackState} token=$currentToken",
                 )
             }
-            // 实际播放变化只观察状态，明确的外部暂停仍撤销用户意愿
             if (!pausingForFocus) {
                 if (playWhenReady) {
                     nativeHeartModeReplenisher.maybeSchedule("play_when_ready")
@@ -2512,15 +2511,20 @@ class SplayerPlaybackService : MediaSessionService() {
         mainHandler.postDelayed(timeout, PREPARE_TIMEOUT_MS)
     }
 
-    /** 开始播放，从暂停或停止态起步时按设置淡入，并补查后台原生 JIT 窗口 */
+    /** 开始播放，重建仍在缓冲的切歌超时，按设置淡入并补查后台原生 JIT 窗口 */
     fun play() {
-        if (player == null) return
+        val exo = player ?: return
+        val transitionPending = transitionWatchdogTask != null ||
+            (pendingTransitionToken.isNotEmpty() && pendingTransitionToken == currentToken)
         ensureEqualizerApplied()
         replacePlaybackIntent(true)
         clearLastError()
         clearFocusObservationState()
         acquireFocusForPlayback()
         startPlayback()
+        if (transitionPending && exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) {
+            armTransitionWatchdog(currentToken)
+        }
         nativeWindowReplenisher.maybeSchedule("play")
         nativeHeartModeReplenisher.maybeSchedule("play")
         nativeLyricPrefetcher.maybeSchedule("play")
