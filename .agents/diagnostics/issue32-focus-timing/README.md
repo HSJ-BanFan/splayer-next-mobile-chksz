@@ -18,4 +18,4 @@ ANDROID_HOME='D:/02_Dev/Tools/android-sdk' bash gradlew :app:testDebugUnitTest \
 
 预期为 10 项诊断、1 项缓冲安全断言失败、0 错误。该红灯明确代表当前未满足的行为要求，不是测试设置错误。其余通过项用于确认当前行为和歧义，不能称为产品修复成功。不要把此诊断入口接入普通 CI 的绿色门禁
 
-正常 `:app:testDebugUnitTest` 不加载此 init script，继续运行 c02 的 330 项套件。原始诊断与临时不 armed 永久后台兜底实验的 XML 和源码快照分别保存；临时实验已回滚，不能当作选定修复
+正常 `:app:testDebugUnitTest` 不加载此 init script，测试数量以当前分支的常规套件输出为准。原始 c02 诊断与临时不 armed 永久后台兜底实验的 XML 和源码快照分别保存；临时实验已回滚，不能当作选定修复
