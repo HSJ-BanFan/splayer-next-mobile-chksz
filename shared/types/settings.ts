@@ -52,7 +52,7 @@ export interface EqualizerSettings {
 /** 音频输出模式 */
 export type AudioOutputMode = "shared" | "exclusive";
 
-/** Android 音频共存模式：打断后续播，或尽量与其他应用同时播放 */
+/** Android 音频共存模式：打断后等待系统归还焦点或手动播放，或尽量与其他应用同时播放 */
 export type AndroidAudioMode = "resume" | "coexist";
 
 /** 播放器配置 */
@@ -73,7 +73,7 @@ export interface PlayerSettings {
   loudnessNormalization: boolean;
   /** 音频输出模式：共享（默认）/ WASAPI 独占（仅 Windows） */
   audioOutputMode: AudioOutputMode;
-  /** Android 音频共存模式：打断后续播（默认）或尽量与其他应用同时播放 */
+  /** Android 音频共存模式：打断后等待系统归还焦点或手动播放（默认）或尽量与其他应用同时播放 */
   androidAudioMode: AndroidAudioMode;
   /** 播放页展开且正在播放时保持屏幕常亮 */
   keepScreenAwake: boolean;

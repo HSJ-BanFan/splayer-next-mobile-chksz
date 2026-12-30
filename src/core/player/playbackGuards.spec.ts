@@ -3,6 +3,7 @@ import { nextTick } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
+  platform: "desktop" as "desktop" | "android",
   load: vi.fn(),
   play: vi.fn(),
   pause: vi.fn(),
@@ -53,6 +54,13 @@ const mocks = vi.hoisted(() => ({
     lyric: { cjkTransform: "none", autoGenerateWordByWord: false, detectBackgroundLyrics: false },
     locale: "zh-CN",
     syncSystem: vi.fn(async () => undefined),
+  },
+}));
+
+vi.mock("@/platform/capabilities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/capabilities")>()),
+  get platform() {
+    return mocks.platform;
   },
 }));
 
@@ -201,6 +209,7 @@ const installWindowApi = () => {
 };
 
 beforeEach(() => {
+  mocks.platform = "desktop";
   vi.useFakeTimers();
   vi.resetAllMocks();
   localStorage.clear();
@@ -275,6 +284,143 @@ const prepareCurrent = async (
 };
 
 describe("playFrom 与点播的同曲判定", () => {
+  it("Android 自动换曲不提前停止已持有焦点的服务", async () => {
+    const ctx = await boot();
+    mocks.platform = "android";
+    const first = makeTrack("owned-first", "已持有焦点");
+    const second = makeTrack("owned-next", "自动下一首");
+    await ctx.player.playFrom([first, second], { startIndex: 0 });
+    await ctx.player.nextTrack(true, false);
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      second.path,
+      expect.objectContaining({ userInitiated: false }),
+    );
+  });
+  it("自动载入等待中手动播放只授权本次完成，保持一次操作即可恢复", async () => {
+    const ctx = await boot();
+    const track = makeTrack("pending", "等待中的歌曲");
+    let finish!: (value: unknown) => void;
+    mocks.load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const loading = ctx.player.load(track.path!, true, track);
+    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+    await ctx.player.play();
+    expect(mocks.play).not.toHaveBeenCalled();
+    finish({
+      success: true,
+      data: {
+        generation: 1,
+        mediaInfo: { duration: 10000 },
+        detail: {},
+        playback: { state: "paused", position: 0, speed: 1, timestamp: Date.now() },
+      },
+    });
+    await loading;
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: true });
+  });
+
+  it("自动 Play 和自然重播返回暂停时不保留乐观播放状态", async () => {
+    const ctx = await boot();
+    const track = makeTrack("blocked", "等待焦点的歌曲");
+    await prepareCurrent(ctx, track, false);
+    mocks.play.mockResolvedValue({ success: true, data: { state: "paused" } });
+    await ctx.player.play(false);
+    expect(ctx.status.state).toBe("paused");
+    await ctx.player.restartCurrentTrack();
+    expect(ctx.status.state).toBe("paused");
+    expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: false });
+  });
+
+  it("加载期间的手动播放被暂停取消，完成后不再接管焦点", async () => {
+    const ctx = await boot();
+    const track = makeTrack("canceled-load", "取消的歌曲");
+    let finish!: (value: unknown) => void;
+    mocks.load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const loading = ctx.player.load(track.path!, true, track);
+    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+    await ctx.player.play();
+    await ctx.player.pause();
+    finish({
+      success: true,
+      data: {
+        generation: 1,
+        mediaInfo: { duration: 10000 },
+        detail: {},
+        playback: { state: "paused", position: 0, speed: 1, timestamp: Date.now() },
+      },
+    });
+    await loading;
+    expect(mocks.play).not.toHaveBeenCalled();
+    expect(ctx.status.state).toBe("paused");
+  });
+
+  it("加载失败后的自动重试不继承等待中的人工播放授权", async () => {
+    const ctx = await boot();
+    const track = makeTrack("failed-load", "失败的歌曲");
+    let finish!: (value: unknown) => void;
+    mocks.load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const loading = ctx.player.load(track.path!, true, track, { suppressErrorToast: true });
+    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+    await ctx.player.play();
+    finish({ success: false, error: "LOAD_FAILED" });
+    await loading;
+    mocks.load.mockResolvedValueOnce({
+      success: true,
+      data: {
+        generation: 2,
+        mediaInfo: { duration: 10000 },
+        detail: {},
+        playback: { state: "paused", position: 0, speed: 1, timestamp: Date.now() },
+      },
+    });
+    await ctx.player.load(track.path!, true, track);
+    expect(mocks.play).not.toHaveBeenCalled();
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      track.path,
+      expect.objectContaining({ userInitiated: false }),
+    );
+    expect(ctx.status.state).toBe("paused");
+  });
+  it("手动点播与播放有授权，自然重播和自动下一首没有授权", async () => {
+    const ctx = await boot();
+    const first = makeTrack("first", "第一首");
+    const second = makeTrack("second", "第二首");
+    await ctx.player.playFrom([first, second], { startIndex: 0 });
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      first.path,
+      expect.objectContaining({ userInitiated: true }),
+    );
+    await ctx.player.play();
+    expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: true });
+    await ctx.player.restartCurrentTrack();
+    expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: false });
+    await ctx.player.nextTrack(true, false);
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      second.path,
+      expect.objectContaining({ userInitiated: false }),
+    );
+    await ctx.player.prevTrack();
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      first.path,
+      expect.objectContaining({ userInitiated: true }),
+    );
+  });
   it("跨源同 id 不复用旧音频，按目标曲目重新加载", async () => {
     const ctx = await boot();
     const local = makeTrack("shared", "本地版本");

@@ -54,7 +54,8 @@ vi.mock("./streaming", () => ({
 }));
 
 const playerPlugin = {
-  load: vi.fn(async (options: { token: string }) => ({
+  load: vi.fn(async (options: { token: string; autoPlay?: boolean }) => ({
+    state: options.autoPlay === false ? "paused" : "playing",
     duration: 180_000,
     sampleRate: 44_100,
     token: options.token,
@@ -179,6 +180,33 @@ const resetNativeAudioStatus = () => {
 };
 
 describe("Android 播放适配器的流媒体接线", () => {
+  it("自动换源保留原生暂停状态，只有明确点播传递用户授权", async () => {
+    const api = await createApi();
+    playerPlugin.load.mockResolvedValueOnce({
+      state: "paused",
+      duration: 180_000,
+      sampleRate: 44_100,
+      token: "1",
+      format: "mp3",
+    });
+    const automatic = await api.load("streaming://server-a/track-1", { autoPlay: true });
+    expect(playerPlugin.load).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userInitiated: false }),
+    );
+    expect(automatic.data?.playback?.state).toBe("paused");
+    expect(reportStreamingPlayback).toHaveBeenCalledWith(
+      "streaming://server-a/track-1",
+      expect.objectContaining({ event: "start", paused: true }),
+    );
+    await api.load("streaming://server-a/track-1", { autoPlay: true, userInitiated: true });
+    expect(playerPlugin.load).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userInitiated: true }),
+    );
+    await api.play();
+    expect(playerPlugin.play).toHaveBeenLastCalledWith({ userInitiated: false });
+    await api.play({ userInitiated: true });
+    expect(playerPlugin.play).toHaveBeenLastCalledWith({ userInitiated: true });
+  });
   beforeEach(() => {
     // 适配器会读写队列与状态 store，每个用例都给一份干净的 Pinia
     setActivePinia(createPinia());
@@ -270,9 +298,16 @@ describe("Android 播放适配器的流媒体接线", () => {
 
   it("原生装载返回前被新装载取代时，旧结果不启用旧会话", async () => {
     let finishLoad:
-      | ((value: { duration: number; sampleRate: number; token: string; format: string }) => void)
+      | ((value: {
+          state: string;
+          duration: number;
+          sampleRate: number;
+          token: string;
+          format: string;
+        }) => void)
       | undefined;
     const olderLoad = new Promise<{
+      state: string;
       duration: number;
       sampleRate: number;
       token: string;
@@ -287,7 +322,13 @@ describe("Android 播放适配器的流媒体接线", () => {
     await vi.waitFor(() => expect(playerPlugin.load).toHaveBeenCalledTimes(1));
     const newer = await api.load("streaming://server-a/new", { autoPlay: false });
     expect(newer.success).toBe(true);
-    finishLoad?.({ duration: 180_000, sampleRate: 44_100, token: "old", format: "mp3" });
+    finishLoad?.({
+      state: "paused",
+      duration: 180_000,
+      sampleRate: 44_100,
+      token: "old",
+      format: "mp3",
+    });
 
     await expect(older).resolves.toMatchObject({
       success: false,

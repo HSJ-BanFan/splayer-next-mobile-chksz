@@ -71,6 +71,8 @@ export interface NativeLoadOptions {
   headers?: Record<string, string>;
   /** 载入后是否立即播放 */
   autoPlay?: boolean;
+  /** 是否由用户明确点播授权接管音频焦点 */
+  userInitiated?: boolean;
   /** 曲目令牌，事件回传用于竞态保护 */
   token: string;
   /** 根曲目在队列里的下标，用于给原生窗口内的重复曲目分配独立身份 */
@@ -79,6 +81,8 @@ export interface NativeLoadOptions {
 
 /** 载入结果 */
 export interface NativeLoadResult {
+  /** 原生装载就绪时的实际状态，焦点暂停不能由 autoPlay 推断为播放 */
+  state: NativePlaybackState;
   /** 解析出的时长毫秒 */
   duration: number;
   /** 音频编码信息，未知时为空串 */
@@ -399,8 +403,11 @@ export interface NativeResolveConfigOptions {
 export interface SplayerPlayerPlugin {
   /** 载入曲目 */
   load: (options: NativeLoadOptions) => Promise<NativeLoadResult>;
-  /** 开始或继续播放 */
-  play: () => Promise<void>;
+  /**
+   * 开始或继续播放，自动恢复不授权重新申请焦点
+   * @param options - 是否由用户明确要求播放
+   */
+  play: (options?: { userInitiated?: boolean }) => Promise<void>;
   /** 暂停 */
   pause: () => Promise<void>;
   /** 停止并释放当前曲目 */

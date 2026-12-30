@@ -256,6 +256,96 @@ class FocusRecoveryServiceTest {
     private fun focusRequests(): Int =
         Shadow.extract<CountingFocusAudioManager>(service.getSystemService(AudioManager::class.java)).requests
 
+    /** 共存断流在静默缓冲期间允许重连，但不能申请焦点 */
+    @Test
+    fun coexistNetworkRecoveryNeverReclaimsBufferFocus() {
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        markNetworkError()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val requests = focusRequests()
+        networkRestored()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, bufferingTransitions)
+        assertTrue(exo.playWhenReady)
+        assertEquals("共存静默重连不能夺回焦点", requests, focusRequests())
+    }
+
+    /** 通用停止后自动 Play 仍被阻止，明确点播新媒体可接管 */
+    @Test
+    fun stopAndAutomaticPlayCannotAuthorizeTakeover() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val requests = focusRequests()
+        service.stop()
+        service.play(userInitiated = false)
+        assertFalse(exo.playWhenReady)
+        assertEquals(requests, focusRequests())
+        service.prepare(
+            "file:///selected.wav", emptyMap(), "selected", true,
+            userInitiated = true, onReady = {}, onFailed = {},
+        )
+        assertTrue("明确点播保持一次操作即可播放", exo.playWhenReady)
+        assertEquals(requests + 1, focusRequests())
+    }
+
+    /** 冷启动自动加载没有当前焦点时也不能把缓冲静默当成夺焦点许可 */
+    @Test
+    fun coldAutomaticPrepareNeedsExplicitPlay() {
+        service.prepare("file:///startup.wav", emptyMap(), "startup", true, onReady = {}, onFailed = {})
+        assertEquals(0, focusRequests())
+        assertFalse(exo.playWhenReady)
+        service.onAppForeground()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(0, focusRequests())
+        assertFalse(exo.playWhenReady)
+        service.prepare(
+            "file:///selected-paused.wav", emptyMap(), "selected-paused", false,
+            userInitiated = true, onReady = {}, onFailed = {},
+        )
+        service.prepare("file:///automatic.wav", emptyMap(), "automatic", true, onReady = {}, onFailed = {})
+        assertEquals("暂停载入不授权后续自动接管", 0, focusRequests())
+        assertFalse(exo.playWhenReady)
+        service.prepare(
+            "file:///selected.wav", emptyMap(), "selected", true,
+            userInitiated = true, onReady = {}, onFailed = {},
+        )
+        assertEquals(1, focusRequests())
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** duck 中自动换源被焦点暂停时，当前 GAIN 仍恢复新媒体一次 */
+    @Test
+    fun duckAutomaticPrepareResumesOnCurrentGain() {
+        service.setVolume(0.7f)
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        service.prepare("file:///duck-reload.wav", emptyMap(), "duck-reload", true, onReady = {}, onFailed = {})
+        assertFalse(exo.playWhenReady)
+        val requests = focusRequests()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue("当前 GAIN 应恢复因自动换源被暂停的新媒体", exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(2, playTransitions)
+        assertEquals(requests, focusRequests())
+        assertEquals(0.7f, exo.volume, 0.0001f)
+    }
+
+    /** 已持有焦点的自动换曲继续播放且不重复向系统申请 */
+    @Test
+    fun ownedAutomaticPrepareKeepsCurrentFocus() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        val requests = focusRequests()
+        service.prepare("file:///owned-next.wav", emptyMap(), "owned-next", true, onReady = {}, onFailed = {})
+        assertTrue(exo.playWhenReady)
+        assertEquals(requests, focusRequests())
+        assertSame(request, audio.lastAudioFocusRequest)
+    }
+
     /** 当前 GAIN 不能越过通信模式，模式解除后只续播一次且不重申已持有焦点 */
     @Test
     fun validGainWaitsForCommunicationModeToClear() {
@@ -436,7 +526,7 @@ class FocusRecoveryServiceTest {
         assertEquals(1, playTransitions)
     }
 
-    /** 延迟 GAIN 之后的新 LOSS 仍须等待竞争媒体停声并重新取得焦点 */
+    /** 延迟 GAIN 之后的新 LOSS 仍须等待新的当前 GAIN */
     @Test
     fun latestLossStillSuppressesHardInterruptionDeferredGain() {
         service.play()
@@ -453,6 +543,8 @@ class FocusRecoveryServiceTest {
         assertEquals(1, playTransitions)
         audio.setIsMusicActive(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
@@ -493,7 +585,7 @@ class FocusRecoveryServiceTest {
         assertEquals(1, playTransitions)
     }
 
-    /** 永久失焦后对端发声再停声可自动续播，旧 LOSS 不能暂停新一轮播放 */
+    /** 永久失焦后明确播放才能接管，旧 LOSS 不能暂停新一轮播放 */
     @Test
     fun permanentLossRecoveryRejectsOldLoss() {
         service.play()
@@ -504,7 +596,9 @@ class FocusRecoveryServiceTest {
         assertFalse(exo.playWhenReady)
         audio.setIsMusicActive(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertTrue("永久失焦后对端停声仍应自动续播", exo.playWhenReady)
+        assertFalse("永久失焦静默后仍等待手动播放", exo.playWhenReady)
+        service.play()
+        assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         assertTrue("旧 LOSS 不应暂停新请求的播放", exo.playWhenReady)
@@ -678,19 +772,24 @@ class FocusRecoveryServiceTest {
     @Test
     fun oldReclaimTaskCannotResumeNewInterruption() {
         service.play()
-        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
-        audio.setIsMusicActive(true)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
-        audio.setIsMusicActive(false)
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        manager.mode = AudioManager.MODE_NORMAL
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         val oldTask = field("focusReclaimTask") as Runnable
         service.pause()
         service.play()
-        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val currentRequest = audio.lastAudioFocusRequest
+        currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         oldTask.run()
         assertFalse(exo.playWhenReady)
         assertEquals(2, playTransitions)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse(exo.playWhenReady)
+        currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
         assertEquals(3, playTransitions)
     }
@@ -762,10 +861,10 @@ class FocusRecoveryServiceTest {
         service.play()
         val request = audio.lastAudioFocusRequest
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-        val oldTask = field("focusWatchTask") as Runnable
+        assertEquals("普通焦点等待不轮询静默", null, field("focusWatchTask"))
         audio.setIsMusicActive(true)
         exo.seekToNextMediaItem()
-        oldTask.run()
+        ReflectionHelpers.callInstanceMethod<Unit>(service, "handleFocusQuietReached")
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertEquals("next", exo.currentMediaItem?.mediaId)
         assertFalse(exo.playWhenReady)
@@ -854,6 +953,8 @@ class FocusRecoveryServiceTest {
         networkRestored()
         val networkTask = field("networkRecoverTask") as Runnable
         audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        service.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_COMMUNICATION
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         val watchTask = field("focusWatchTask") as Runnable
         controller.destroy()
         serviceDestroyed = true
@@ -947,18 +1048,20 @@ class FocusRecoveryServiceTest {
         assertEquals(1, playTransitions)
     }
 
-    /** 永久失焦后即使未观察到对端发声，现有静默兜底仍能自动恢复 */
+    /** 永久失焦未观察到对端发声时同样等待明确播放 */
     @Test
     fun unobservedPermanentLossStillRecovers() {
         service.play()
         val request = audio.lastAudioFocusRequest
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse("永久失焦静默后仍等待手动播放", exo.playWhenReady)
+        service.play()
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
 
-    /** 活跃媒体配置在前后台都阻止抢占，配置消失后仍能自动恢复 */
+    /** 活跃媒体配置消失与前台都不能授权，明确播放才恢复 */
     @Test
     fun activeMediaConfigBlocksRecoveryInForegroundAndBackground() {
         service.play()
@@ -978,11 +1081,13 @@ class FocusRecoveryServiceTest {
         assertFalse(exo.playWhenReady)
         audio.setActivePlaybackConfigurationsFor(emptyList(), true)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse("永久失焦静默后仍等待手动播放", exo.playWhenReady)
+        service.play()
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
 
-    /** 静默任务已安排后竞争媒体再次开始，收尾必须复查并继续等待 */
+    /** 竞争媒体停声再发声都保持暂停，明确播放才接管 */
     @Test
     fun reclaimRechecksAudioThatReturnsDuringDebounce() {
         service.play()
@@ -997,6 +1102,8 @@ class FocusRecoveryServiceTest {
         assertFalse(exo.playWhenReady)
         audio.setIsMusicActive(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse("永久失焦静默后仍等待手动播放", exo.playWhenReady)
+        service.play()
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
@@ -1036,7 +1143,7 @@ class FocusRecoveryServiceTest {
         assertHardModeBlocksRecovery(AudioManager.MODE_RINGTONE)
     }
 
-    /** 外部录音阻止恢复，录音结束后按现有策略继续播放 */
+    /** 外部录音阻止恢复，结束后仍须当前 GAIN */
     @Test
     fun recordingBlocksRecoveryUntilItStops() {
         val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -1054,21 +1161,23 @@ class FocusRecoveryServiceTest {
         audio.setActiveRecordingConfigurations(listOf(recording), false)
         service.play()
         val request = audio.lastAudioFocusRequest
-        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
         assertFalse(exo.playWhenReady)
         audio.setActiveRecordingConfigurations(emptyList(), false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse("硬条件解除不能替代当前 GAIN", exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
 
-    /** 闹钟用途的音频活动阻止恢复，结束后恢复音乐 */
+    /** 闹钟用途的音频活动阻止恢复，结束后仍须当前 GAIN */
     @Test
     fun alarmBlocksRecoveryUntilItStops() {
         service.play()
         val request = audio.lastAudioFocusRequest
-        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         audio.setActivePlaybackConfigurationsFor(
             listOf(
                 PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_ALARM).build(),
@@ -1079,21 +1188,26 @@ class FocusRecoveryServiceTest {
         assertFalse(exo.playWhenReady)
         audio.setActivePlaybackConfigurationsFor(emptyList(), true)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse("硬条件解除不能替代当前 GAIN", exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
 
-    /** 焦点重申被拒时继续等待，后续成功后仍可恢复 */
+    /** 明确播放申请被拒后保留意愿，下一次明确播放可恢复 */
     @Test
     fun deniedReclaimPreservesRecoveryIntent() {
         service.play()
         val request = audio.lastAudioFocusRequest
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        service.play()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         assertFalse(exo.playWhenReady)
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertFalse("申请失败不能靠静默自动重试", exo.playWhenReady)
+        service.play()
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
@@ -1118,6 +1232,8 @@ class FocusRecoveryServiceTest {
         val oldRequest = audio.lastAudioFocusRequest
         oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse(exo.playWhenReady)
+        service.play()
         val currentRequest = audio.lastAudioFocusRequest
         currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         audio.setIsMusicActive(true)
@@ -1129,6 +1245,8 @@ class FocusRecoveryServiceTest {
         assertFalse(exo.playWhenReady)
         audio.setIsMusicActive(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse("永久失焦静默后仍等待手动播放", exo.playWhenReady)
+        service.play()
         assertTrue(exo.playWhenReady)
         assertEquals(3, playTransitions)
         currentRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
@@ -1160,19 +1278,21 @@ class FocusRecoveryServiceTest {
     }
 
     /**
-     * 验证硬音频模式阻止静默恢复，并在模式解除后保留自动续播
+     * 验证硬音频模式与焦点归还都满足后恢复
      * @param mode - 通话、通信或铃声音频模式
      */
     private fun assertHardModeBlocksRecovery(mode: Int) {
         service.play()
         val request = audio.lastAudioFocusRequest
-        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         val manager = service.getSystemService(AudioManager::class.java)
         manager.mode = mode
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
         assertFalse(exo.playWhenReady)
         manager.mode = AudioManager.MODE_NORMAL
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertFalse("硬条件解除不能替代当前 GAIN", exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
