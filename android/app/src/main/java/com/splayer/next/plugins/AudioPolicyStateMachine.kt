@@ -12,7 +12,7 @@ internal enum class HardInterruption { AUDIO_MODE, RECORDING, ALARM }
 /** 音频策略的输入，所有焦点与输出状态只能经此入口修改 */
 internal sealed interface AudioPolicyEvent {
     data class IntentChanged(val desiredPlay: Boolean) : AudioPolicyEvent
-    data class PolicyChanged(val mode: AudioFocusMode, val playing: Boolean = false, val competing: Boolean = false) : AudioPolicyEvent
+    data class PolicyChanged(val mode: AudioFocusMode) : AudioPolicyEvent
     data object ManualPlayback : AudioPolicyEvent
     data object PlaybackRequested : AudioPolicyEvent
     data object MediaConfigured : AudioPolicyEvent
@@ -30,7 +30,7 @@ internal sealed interface AudioPolicyEvent {
 }
 
 /** 状态转换要求服务执行的引擎与观察效果 */
-internal enum class AudioPolicyEffect { PAUSE, RESUME, APPLY_PLAY_INTENT, RESTORE_VOLUME, WATCH, CANCEL_COMPENSATION, CANCEL_WATCH }
+internal enum class AudioPolicyEffect { PAUSE, RESUME, APPLY_PLAY_INTENT, RESTORE_VOLUME, WATCH, ABANDON_FOCUS, CANCEL_COMPENSATION, CANCEL_WATCH }
 
 /** 起播前焦点申请的唯一决策，系统调用仍由服务执行 */
 internal enum class FocusAcquisition { HELD, REQUEST, COEXIST, WAIT }
@@ -39,7 +39,7 @@ internal enum class FocusAcquisition { HELD, REQUEST, COEXIST, WAIT }
  * 音频策略的唯一状态所有者，系统请求与 ExoPlayer 由服务执行
  * @param mode - 服务启动时读取的用户策略
  */
-internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.RESUME) {
+internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYSTEM) {
     @Volatile
     var intent = PlaybackIntent(false, 0L)
         private set
@@ -61,8 +61,7 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.RES
     val held: Boolean get() = authority == FocusAuthority.HELD
     val pausedForFocus: Boolean get() = suppression == OutputSuppression.FOCUS
     val pausedForHard: Boolean get() = suppression == OutputSuppression.HARD
-    val coexistWithoutFocus: Boolean get() = policy == AudioFocusMode.COEXIST &&
-        (authority == FocusAuthority.LOST || authority == FocusAuthority.DENIED)
+    val coexistWithoutFocus: Boolean get() = policy == AudioFocusMode.COEXIST && !held
     val mayResumeAfterHard: Boolean get() = intent.desiredPlay && (held || policy == AudioFocusMode.COEXIST)
     val mayStartPlayback: Boolean get() = intent.desiredPlay &&
         suppression == OutputSuppression.NONE && hardInterruptions.isEmpty() &&
@@ -71,33 +70,14 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.RES
         (intent.desiredPlay && ducked && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty())
 
     /**
-     * 模式切换是否需要现有竞争播放观察，避免无关切换额外查询系统
-     * @param mode - 新策略
-     * @param playing - 引擎当前是否有播放意图
-     * @returns 本次需要竞争观察时为 true
-     */
-    fun needsCompetingObservation(mode: AudioFocusMode, playing: Boolean): Boolean =
-        policy == AudioFocusMode.COEXIST && mode == AudioFocusMode.RESUME && intent.desiredPlay &&
-            playing && suppression == OutputSuppression.NONE && !ducked && held
-
-    /**
      * 判断本次起播是否可请求、复用焦点或保持无焦点共存
-     * @param userInitiated - 是否为明确播放授权
-     * @param otherActive - 当前是否观察到其他媒体输出
      * @returns 服务应执行的焦点申请方式
      */
-    fun acquisitionForPlayback(userInitiated: Boolean, otherActive: Boolean): FocusAcquisition = when {
-        waitingForFocus -> FocusAcquisition.WAIT
+    fun acquisitionForPlayback(): FocusAcquisition = when {
+        policy == AudioFocusMode.COEXIST -> FocusAcquisition.COEXIST
         held -> FocusAcquisition.HELD
-        !userInitiated && policy == AudioFocusMode.COEXIST && otherActive -> FocusAcquisition.COEXIST
+        waitingForFocus -> FocusAcquisition.WAIT
         else -> FocusAcquisition.REQUEST
-    }
-
-    /** 当前无需查询其他媒体的申请决策，未决定时由服务提供竞争观察 */
-    val acquisitionWithoutObservation: FocusAcquisition? get() = when {
-        held -> FocusAcquisition.HELD
-        waitingForFocus -> FocusAcquisition.WAIT
-        else -> null
     }
 
     /**
@@ -107,7 +87,9 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.RES
      * @returns 是否可执行真实系统申请
      */
     fun mayRequestFocus(userInitiated: Boolean, compensationOwned: Boolean): Boolean =
-        compensationOwned || (!waitingForFocus && (userInitiated || held))
+        policy != AudioFocusMode.COEXIST && hardInterruptions.isEmpty() &&
+            ((policy == AudioFocusMode.EXPERIMENTAL_RESUME && compensationOwned) ||
+                (!waitingForFocus && (userInitiated || held)))
 
     /**
      * 接收已通过归属校验的事件并返回服务应执行的效果
@@ -124,14 +106,20 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.RES
             }
             is AudioPolicyEvent.PolicyChanged -> if (event.mode != policy) {
                 val previous = policy
+                val restore = ducked
                 policy = event.mode
                 policyGeneration += 1L
                 effects += AudioPolicyEffect.CANCEL_COMPENSATION
                 effects += AudioPolicyEffect.CANCEL_WATCH
-                if (previous == AudioFocusMode.COEXIST && policy == AudioFocusMode.RESUME &&
-                    intent.desiredPlay && event.playing && suppression == OutputSuppression.NONE && !ducked &&
-                    (!held || event.competing)) {
-                    if (held) authority = FocusAuthority.TRANSIENT
+                if (policy == AudioFocusMode.COEXIST) {
+                    authority = FocusAuthority.UNREQUESTED
+                    effects += AudioPolicyEffect.ABANDON_FOCUS
+                    if (restore) effects += AudioPolicyEffect.RESTORE_VOLUME
+                    if (pausedForFocus) {
+                        suppression = if (hardInterruptions.isEmpty()) OutputSuppression.NONE else OutputSuppression.HARD
+                        if (mayStartPlayback) effects += AudioPolicyEffect.RESUME
+                    }
+                } else if (previous == AudioFocusMode.COEXIST && !held && intent.desiredPlay) {
                     suppression = OutputSuppression.FOCUS
                     effects += AudioPolicyEffect.PAUSE
                 }

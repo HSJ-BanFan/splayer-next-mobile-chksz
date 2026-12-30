@@ -12,11 +12,22 @@ import org.junit.Test
  */
 class AudioFocusPolicyTest {
     @Test
-    fun parsesKnownModesAndFallsBackToResume() {
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("resume"))
+    fun parsesExclusiveModesAndMigratesLegacyResume() {
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("resume"))
         assertEquals(AudioFocusMode.COEXIST, AudioFocusMode.fromWire("coexist"))
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire(null))
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("unknown"))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("system"))
+        assertEquals(AudioFocusMode.EXPERIMENTAL_RESUME, AudioFocusMode.fromWire("experimental"))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire(null))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("unknown"))
+    }
+
+    /** 共存底层门禁在手动授权与实验账户都存在时也不申请焦点 */
+    @Test
+    fun coexistRejectsEveryLowLevelFocusAuthorization() {
+        val policy = AudioPolicyStateMachine(AudioFocusMode.COEXIST)
+        policy.transition(AudioPolicyEvent.IntentChanged(true))
+        assertFalse(policy.mayRequestFocus(userInitiated = true, compensationOwned = true))
+        assertEquals(FocusAcquisition.COEXIST, policy.acquisitionForPlayback())
     }
 
     @Test
@@ -31,7 +42,7 @@ class AudioFocusPolicyTest {
         )
         assertFalse(
             shouldKeepPlayingOnFocusLoss(
-                mode = AudioFocusMode.RESUME,
+                mode = AudioFocusMode.SYSTEM,
                 permanentLoss = true,
                 playing = true,
                 wantsPlay = true,
@@ -78,14 +89,6 @@ class AudioFocusPolicyTest {
         assertEquals(0.1f, outputVolumeOf(0.5f, ducked = true), 0.0001f)
         assertEquals(1f, outputVolumeOf(1.4f, ducked = false), 0.0001f)
         assertEquals(0f, outputVolumeOf(-1f, ducked = true), 0.0001f)
-    }
-
-    @Test
-    fun treatsMoreThanOnePlaybackConfigAsAnotherPlayer() {
-        assertFalse(hasOtherPlaybackAmongConfigs(0))
-        assertFalse(hasOtherPlaybackAmongConfigs(1))
-        assertTrue(hasOtherPlaybackAmongConfigs(2))
-        assertTrue(hasOtherPlaybackAmongConfigs(3))
     }
 
     @Test

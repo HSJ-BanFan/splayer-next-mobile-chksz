@@ -2749,10 +2749,11 @@
       "description": "Reading local music requires the audio permission; allow it in system settings, then rescan the library"
     },
     "androidAudioMode": {
-      "label": "Audio coexistence",
-      "description": "Pause on interruption and resume when focus returns. Permanent focus loss during playback opens a 30-second recovery window. After 2 seconds of silence with no call, recording, or alarm, try up to 3 focus requests. This can interrupt a silently buffering video. After timeout or exhausted attempts, press Play. Transient interruptions and ducking wait for focus return; cold starts require Play. Experimental coexistence keeps playing where possible without recovery requests, subject to system policies",
-      "resume": "Try to resume after interruption (default)",
-      "coexist": "Play alongside others (experimental)"
+      "label": "Audio playback policy",
+      "description": "Follow system: play manually after another app takes over permanently. Allow simultaneous playback: audio may overlap. Automatic recovery: experimental silence detection may interrupt a buffering video. In simultaneous mode, music may not automatically lower for notification sounds.",
+      "system": "Follow system (default)",
+      "coexist": "Allow simultaneous playback",
+      "experimental": "Automatic recovery (experimental)"
     },
     "automixModels": {
       "beat": {

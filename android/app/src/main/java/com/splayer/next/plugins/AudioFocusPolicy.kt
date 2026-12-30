@@ -2,19 +2,20 @@ package com.splayer.next.plugins
 
 import android.content.Context
 
-/** Android 音频焦点策略：默认打断后续播，或尽量与其他应用同时播放 */
+/** 三种互斥音频策略，主动恢复仅在明确选择实验模式后启用 */
 internal enum class AudioFocusMode(val wireValue: String) {
-    RESUME("resume"),
-    COEXIST("coexist");
+    SYSTEM("system"),
+    COEXIST("coexist"),
+    EXPERIMENTAL_RESUME("experimental");
 
     companion object {
         /**
-         * 解析渲染层或持久化值，未知值回退默认的打断后续播
+         * 解析渲染层或持久化值，旧续播值与非法值迁移到跟随系统
          * @param raw - 存储或调用参数中的模式字符串
          * @returns 解析后的模式
          */
         fun fromWire(raw: String?): AudioFocusMode =
-            entries.firstOrNull { it.wireValue == raw } ?: RESUME
+            entries.firstOrNull { it.wireValue == raw } ?: SYSTEM
     }
 }
 
@@ -48,16 +49,6 @@ internal fun shouldKeepPlayingOnFocusLoss(
  */
 internal fun outputVolumeOf(userVolume: Float, ducked: Boolean): Float =
     (userVolume * if (ducked) FOCUS_DUCK_VOLUME_FACTOR else 1f).coerceIn(0f, 1f)
-
-/**
- * 根据公开 API 返回的活跃播放配置数量判断是否还有其他播放器
- *
- * 公开的播放配置不暴露归属与播放状态，自身播放器固定贡献一条配置；
- * 多于一条时按其他应用也在播放处理，属于尽力识别
- * @param configCount - 当前活跃播放配置数量
- * @returns 可能存在其他应用播放时为 true
- */
-internal fun hasOtherPlaybackAmongConfigs(configCount: Int): Boolean = configCount > 1
 
 /**
  * 判断活跃播放配置的音频用途是否会与音乐播放产生竞争
@@ -149,11 +140,15 @@ internal object AudioFocusModeStore {
     /**
      * 读取持久化的音频模式
      * @param context - 应用上下文
-     * @returns 已保存的模式，缺失或非法时为默认打断后续播
+     * @returns 已保存的模式，旧续播值、缺失或非法时为跟随系统
      */
-    fun read(context: Context): AudioFocusMode = AudioFocusMode.fromWire(
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_MODE, null),
-    )
+    fun read(context: Context): AudioFocusMode {
+        val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = preferences.getString(KEY_MODE, null)
+        val mode = AudioFocusMode.fromWire(raw)
+        if (raw != mode.wireValue) write(context, mode)
+        return mode
+    }
 
     /**
      * 写入音频模式

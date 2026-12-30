@@ -48,9 +48,11 @@ describe("Android 音频共存模式同步", () => {
 
   it("未知模式回退默认打断后续播", () => {
     expect(normalizeAndroidAudioMode("coexist")).toBe("coexist");
-    expect(normalizeAndroidAudioMode("resume")).toBe("resume");
-    expect(normalizeAndroidAudioMode("other")).toBe("resume");
-    expect(normalizeAndroidAudioMode(null)).toBe("resume");
+    expect(normalizeAndroidAudioMode("resume")).toBe("system");
+    expect(normalizeAndroidAudioMode("experimental")).toBe("experimental");
+    expect(normalizeAndroidAudioMode("system")).toBe("system");
+    expect(normalizeAndroidAudioMode("other")).toBe("system");
+    expect(normalizeAndroidAudioMode(null)).toBe("system");
   });
 
   it("配置加载完成后再下发，并跟随设置项变化", async () => {
@@ -61,7 +63,7 @@ describe("Android 音频共存模式同步", () => {
     store().systemLoaded = true;
     await nextTick();
     expect(mocks.setAudioMode).toHaveBeenCalledTimes(1);
-    expect(mocks.setAudioMode).toHaveBeenLastCalledWith({ mode: "resume" });
+    expect(mocks.setAudioMode).toHaveBeenLastCalledWith({ mode: "system" });
 
     store().system.player.androidAudioMode = "coexist";
     await nextTick();
@@ -70,6 +72,6 @@ describe("Android 音频共存模式同步", () => {
 
     store().system.player.androidAudioMode = "invalid" as never;
     await nextTick();
-    expect(mocks.setAudioMode).toHaveBeenLastCalledWith({ mode: "resume" });
+    expect(mocks.setAudioMode).toHaveBeenLastCalledWith({ mode: "system" });
   });
 });
