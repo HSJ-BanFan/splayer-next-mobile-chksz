@@ -132,8 +132,8 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
   播放开始时由 Media3 自动提升为前台服务，通知栏与锁屏控制由 Media3 生成
 - 音频焦点由 `SplayerPlaybackService` 自管：`setAudioAttributes(attributes, false)` 关闭 ExoPlayer 自管，
   `setHandleAudioBecomingNoisy(true)` 处理拔耳机；默认模式短暂丢失后留在焦点栈里等系统递回 `GAIN`，
-  永久丢失后请求会被移出焦点栈并作废，保留播放意愿，等待用户手动播放。
-  视频缓冲与静默不证明对方释放焦点，服务不会据此申请 `GAIN`；共存模式细节见下一节
+  永久丢失后请求会被移出焦点栈并作废，保留播放意愿，真实播放的打断进入有界补偿窗口。
+  静默不能证明对方释放焦点，补偿申请仍可能抢占缓冲中的视频；具体预算与共存边界见下一节
 - 位置事件由服务内的 `Runnable` 每 200ms 推一次（5Hz），只在 `isPlaying` 时运行
 - FFT：`Visualizer` 绑定播放会话 id，取波形做「抽样 DFT」，输出 64 段归一化到 0..1；
   单声道数据同时填 `ldata` / `rdata`，渲染层按索引读取，缺失索引按 0 处理

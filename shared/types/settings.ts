@@ -52,7 +52,7 @@ export interface EqualizerSettings {
 /** 音频输出模式 */
 export type AudioOutputMode = "shared" | "exclusive";
 
-/** Android 音频共存模式：打断后等待系统归还焦点或手动播放，或尽量与其他应用同时播放 */
+/** Android 音频共存模式：打断后等待焦点归还并有限补偿，或尽量与其他应用同时播放 */
 export type AndroidAudioMode = "resume" | "coexist";
 
 /** 播放器配置 */
