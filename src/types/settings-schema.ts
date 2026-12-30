@@ -71,7 +71,7 @@ export interface SettingItem {
   component?: Component;
   /** custom 类型组件的属性 */
   componentProps?: Record<string, unknown>;
-  /** custom：独占整行 */
+  /** custom：独占整行；select：标题说明在上，控件独占下行 */
   fullWidth?: boolean;
   /** custom：控件列按内容撑开，避免长按钮文案在窄屏固定列里换行 */
   controlAutoWidth?: boolean;

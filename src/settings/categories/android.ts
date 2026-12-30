@@ -47,6 +47,7 @@ const androidCategory: SettingCategory = {
         {
           key: "androidAudioMode",
           type: "select",
+          fullWidth: true,
           binding: { store: "settings", path: "system.player.androidAudioMode" },
           options: [
             { value: "system", labelKey: "settings.androidAudioMode.system" },
