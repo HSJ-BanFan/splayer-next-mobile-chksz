@@ -118,6 +118,190 @@ class FocusRecoveryServiceTest {
         assertEquals(1f, exo.volume, 0f)
     }
 
+    /** 真实播放的永久失焦在连续静默确认后申请一次并恢复 */
+    @Test
+    fun permanentPlayingLossCompensatesAfterTwoSecondsQuiet() {
+        val oldRequest = beginPlayingPermanentLoss()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1999))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals("两秒静默后应实际申请一次补偿焦点", requests + 1, focusRequests())
+        assertTrue(exo.playWhenReady)
+        assertFalse(oldRequest === audio.lastAudioFocusRequest)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests + 1, focusRequests())
+    }
+
+    /** 对端持续发声覆盖窗口后不再补偿，旧回调也不能恢复 */
+    @Test
+    fun permanentCompensationExpiresWhilePeerStaysActive() {
+        val oldRequest = beginPlayingPermanentLoss()
+        audio.setIsMusicActive(true)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        audio.setIsMusicActive(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 静默不足两秒时恢复发声，连续确认必须重新计时 */
+    @Test
+    fun briefQuietDoesNotTriggerPermanentCompensation() {
+        beginPlayingPermanentLoss()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500))
+        audio.setIsMusicActive(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 连续拒绝时严格只发起三次补偿，不接受已拒绝请求的迟到 GAIN */
+    @Test
+    fun deniedCompensationMakesExactlyThreeRequests() {
+        beginPlayingPermanentLoss()
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals("实际补偿申请必须恰好三次", requests + 3, focusRequests())
+        val denied = audio.lastAudioFocusRequest
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(120))
+        denied.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(requests + 3, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 用户暂停立即撤销静默等待 */
+    @Test
+    fun pauseCancelsPermanentCompensationBeforeFirstRequest() {
+        beginPlayingPermanentLoss()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        service.pause()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 系统媒体暂停撤销已拒绝申请后的补偿重试 */
+    @Test
+    fun mediaSessionPauseCancelsPermanentCompensationRetry() {
+        beginPlayingPermanentLoss()
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        val session = field("mediaSession") as MediaSession
+        session.player.pause()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 服务销毁撤销补偿重试 */
+    @Test
+    fun destroyCancelsPermanentCompensationRetry() {
+        beginPlayingPermanentLoss()
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        val requests = focusRequests()
+        controller.destroy()
+        serviceDestroyed = true
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+    }
+
+    /** 临时失焦的真实播放持续静默时仍只等待原请求 GAIN */
+    @Test
+    fun playingTransientLossNeverStartsCompensation() {
+        val request = beginReadyPlayback()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** 通信模式阻止补偿申请，解除后仍在窗口内可恢复 */
+    @Test
+    fun hardModeBlocksCompensationUntilItEnds() {
+        beginPlayingPermanentLoss()
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals(requests + 1, focusRequests())
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** 通信模式覆盖整个窗口后解除也不会补偿 */
+    @Test
+    fun hardModeDoesNotExtendCompensationDeadline() {
+        beginPlayingPermanentLoss()
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 明确选歌替换当前意图后旧补偿窗口不得继续申请 */
+    @Test
+    fun replacementCancelsPermanentCompensation() {
+        beginPlayingPermanentLoss()
+        service.prepare("file:///new.wav", emptyMap(), "new", false, true, onReady = {}, onFailed = {})
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 冷启动自动加载不拥有永久打断补偿资格 */
+    @Test
+    fun coldAutomaticPrepareDoesNotStartCompensation() {
+        service.prepare("file:///restore.wav", emptyMap(), "restore", true, onReady = {}, onFailed = {})
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(0, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /**
+     * 使用真实 Exo 的就绪状态建立播放，JVM 不测声学输出
+     * @returns 当前系统焦点请求
+     */
+    private fun beginReadyPlayback(): ShadowAudioManager.AudioFocusRequest {
+        service.play()
+        val playbackInfo = ReflectionHelpers.getField<Any>(exo, "playbackInfo")
+        val readyInfo = ReflectionHelpers.callInstanceMethod<Any>(playbackInfo, "copyWithPlaybackState",
+            ClassParameter.from(Integer.TYPE, Player.STATE_READY))
+        ReflectionHelpers.setField(exo, "playbackInfo", readyInfo)
+        assertTrue("测试前提为真实 Exo 就绪且播放", exo.isPlaying)
+        return audio.lastAudioFocusRequest
+    }
+
+    /**
+     * 从就绪播放进入真实永久 LOSS 回调
+     * @returns 已作废的旧焦点请求
+     */
+    private fun beginPlayingPermanentLoss(): ShadowAudioManager.AudioFocusRequest {
+        val request = beginReadyPlayback()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertFalse(exo.playWhenReady)
+        return request
+    }
+
     /** 已观察与未观察到输出的永久失焦都不能凭 30 或 120 秒静默重新申请焦点 */
     @Test
     fun permanentBufferSilenceNeverRequestsFocus() {
