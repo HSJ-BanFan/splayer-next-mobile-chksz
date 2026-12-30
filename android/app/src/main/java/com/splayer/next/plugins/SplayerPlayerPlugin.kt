@@ -1601,7 +1601,7 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
-    /** 焦点回到手里时取消压低或恢复被中断的播放 */
+    /** 焦点返回后解除焦点压制，硬中断仍在时转为旁路等待，否则恢复播放或音量 */
     private fun handleFocusGain() {
         traceRecovery("focus_gain")
         hasAudioFocus = true
@@ -1610,6 +1610,11 @@ class SplayerPlaybackService : MediaSessionService() {
         Log.i(TAG_SERVICE, "音频焦点恢复 resume=$resume duck=$restoreDuck")
         clearFocusObservationState("handleFocusGain")
         if (resume) {
+            val sideReason = describeSideInterruption()
+            if (sideReason != null) {
+                pauseForSideChannel(sideReason)
+                return
+            }
             startPlayback()
         } else if (restoreDuck) {
             fadeToTargetVolume()
