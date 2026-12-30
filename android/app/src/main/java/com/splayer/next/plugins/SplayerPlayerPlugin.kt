@@ -1205,7 +1205,7 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 按新的间隔重排观察任务
+     * 重排观察任务，执行前释放当前有效句柄，允许硬中断继续排巡检
      * @param delayMs - 延时毫秒
      */
     private fun rescheduleFocusWatch(delayMs: Long) {
@@ -1215,9 +1215,14 @@ class SplayerPlaybackService : MediaSessionService() {
         val policyGeneration = audioPolicy.policyGeneration
         val scheduledElapsed = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
         val scheduledUptime = if (BuildConfig.DEBUG) SystemClock.uptimeMillis() else 0L
-        val task = Runnable {
-            traceRecovery("watch_run") { "ownerIntentGen=${owner.generation} ownerMatches=${playbackIntent == owner} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
-            if (playbackIntent == owner && policyGeneration == audioPolicy.policyGeneration) evaluateFocusRecovery(SystemClock.elapsedRealtime())
+        val task = object : Runnable {
+            /** 校验任务身份与意图归属，释放句柄后处理观察 */
+            override fun run() {
+                if (focusWatchTask !== this || playbackIntent != owner || policyGeneration != audioPolicy.policyGeneration) return
+                focusWatchTask = null
+                traceRecovery("watch_run") { "ownerIntentGen=${owner.generation} ownerMatches=${playbackIntent == owner} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
+                evaluateFocusRecovery(SystemClock.elapsedRealtime())
+            }
         }
         focusWatchTask = task
         traceRecovery("watch_schedule") { "ownerIntentGen=${owner.generation} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
@@ -4669,11 +4674,11 @@ class SplayerPlayerPlugin : Plugin() {
     }
 
     /**
-     * 同步音频共存模式
+     * 同步三种互斥音频策略
      *
      * 只写桥接单例与原生偏好，不绑定播放服务，避免设置页切换时拉起前台通知；
      * 服务存活时由单例通知服务立即按新模式处理播放中切换
-     * @param call - mode 为 resume / coexist
+     * @param call - mode 为 system、coexist 或 experimental
      */
     @PluginMethod
     fun setAudioMode(call: PluginCall) {

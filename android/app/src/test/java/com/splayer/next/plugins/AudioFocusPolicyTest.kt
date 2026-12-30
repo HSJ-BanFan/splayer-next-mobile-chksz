@@ -6,9 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 音频共存策略的纯判定单测
- *
- * 默认打断后续播；共存模式只忽略其他媒体造成的永久焦点丢失，反复短暂提示仍压低输出而非暂停
+ * 三种互斥音频策略、迁移规则与系统申请门禁的纯判定单测
  */
 class AudioFocusPolicyTest {
     @Test

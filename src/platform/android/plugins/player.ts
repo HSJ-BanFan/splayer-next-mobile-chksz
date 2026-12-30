@@ -466,7 +466,7 @@ export interface SplayerPlayerPlugin {
   setRepeatMode: (options: { mode: string }) => Promise<void>;
   /** 同步淡入淡出时长，0 表示不做动画直接切换音量 */
   setFadeDuration: (options: { duration: number }) => Promise<void>;
-  /** 同步音频共存模式，服务存活时立即切换 */
+  /** 同步三种互斥音频策略，服务存活时立即切换 */
   setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
   /** 确认渲染层已接管播放错误，取消原生兜底跳下一首倒计时 */
   acknowledgeError: (options?: { token?: string }) => Promise<void>;

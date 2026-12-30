@@ -177,6 +177,56 @@ class FocusRecoveryServiceTest {
         assertEquals(requests, focusRequests())
     }
 
+    /** 共存只靠周期巡检发现录音，录音结束后不依赖播放配置回调也能恢复 */
+    @Test
+    fun coexistPollingDetectsAndReleasesRecordingWithoutPlaybackCallback() {
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        service.play()
+        assertTrue(exo.playWhenReady)
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(44_100).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+        val recording = ReflectionHelpers.callConstructor(
+            AudioRecordingConfiguration::class.java,
+            ClassParameter.from(Integer.TYPE, 10_042),
+            ClassParameter.from(Integer.TYPE, 901),
+            ClassParameter.from(Integer.TYPE, MediaRecorder.AudioSource.MIC),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(Integer.TYPE, 0),
+            ClassParameter.from(String::class.java, "other.test.recorder"),
+        )
+        audio.setActiveRecordingConfigurations(listOf(recording), false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        audio.setActiveRecordingConfigurations(emptyList(), false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue("无播放配置回调时也必须继续巡检并恢复", exo.playWhenReady)
+        assertEquals(0, focusRequests())
+        assertEquals(2, playTransitions)
+    }
+
+    /** 同一意图重排巡检后，手动执行旧任务不能取消当前任务 */
+    @Test
+    fun staleCoexistWatchCannotClearReplacementTask() {
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        service.play()
+        val stale = field("focusWatchTask") as Runnable
+        service.onAppForeground()
+        val current = field("focusWatchTask") as Runnable
+        assertFalse(stale === current)
+        stale.run()
+        assertSame(current, field("focusWatchTask"))
+        service.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_COMMUNICATION
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        service.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue(exo.playWhenReady)
+        assertEquals(0, focusRequests())
+    }
+
     /** 原生偏好中旧续播值被持久迁移，不隐式打开实验恢复 */
     @Test
     fun legacyNativePreferenceIsPersistedAsSystem() {
