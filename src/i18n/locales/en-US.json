@@ -2750,8 +2750,8 @@
     },
     "androidAudioMode": {
       "label": "Audio coexistence",
-      "description": "The default pauses on interruption and resumes when the system returns audio focus. Permanent takeover requires manual Play. Buffering, silence, and returning to SPlayer do not reclaim focus. Ducking stays reduced until focus returns or you press Play. Experimental coexistence keeps playing where possible without automatically reclaiming lost focus. Calls, recordings, and alarms pause playback with best-effort detection during coexistence; system and Android 12+ policies still apply",
-      "resume": "Wait for focus return (default)",
+      "description": "Pause on interruption and resume when focus returns. Permanent focus loss during playback opens a 30-second recovery window. After 2 seconds of silence with no call, recording, or alarm, try up to 3 focus requests. This can interrupt a silently buffering video. After timeout or exhausted attempts, press Play. Transient interruptions and ducking wait for focus return; cold starts require Play. Experimental coexistence keeps playing where possible without recovery requests, subject to system policies",
+      "resume": "Try to resume after interruption (default)",
       "coexist": "Play alongside others (experimental)"
     },
     "automixModels": {

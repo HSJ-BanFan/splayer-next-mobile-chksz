@@ -46,6 +46,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 class CountingFocusAudioManager : ShadowAudioManager() {
     var requests = 0
         private set
+    var onRequest: (() -> Unit)? = null
 
     /**
      * 记录普通 GAIN 申请次数并保留系统影子的请求与响应
@@ -55,6 +56,7 @@ class CountingFocusAudioManager : ShadowAudioManager() {
     @Implementation
     override fun requestAudioFocus(request: android.media.AudioFocusRequest): Int {
         requests += 1
+        onRequest?.invoke()
         return super.requestAudioFocus(request)
     }
 }
@@ -193,7 +195,7 @@ class FocusRecoveryServiceTest {
         beginPlayingPermanentLoss()
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        val session = field("mediaSession") as MediaSession
+        val session = field("session") as MediaSession
         session.player.pause()
         val requests = focusRequests()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
@@ -253,6 +255,81 @@ class FocusRecoveryServiceTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         manager.mode = AudioManager.MODE_NORMAL
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 补偿获准时新增的通信状态仍须等待，解除后不能再申请焦点 */
+    @Test
+    fun compensationGrantedDuringHardModeWaitsWithoutRequestingAgain() {
+        beginPlayingPermanentLoss()
+        val manager = service.getSystemService(AudioManager::class.java)
+        val counting = Shadow.extract<CountingFocusAudioManager>(manager)
+        counting.onRequest = { manager.mode = AudioManager.MODE_IN_COMMUNICATION }
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(requests + 1, focusRequests())
+        assertFalse(exo.playWhenReady)
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertFalse(exo.playWhenReady)
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue(exo.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests + 1, focusRequests())
+    }
+
+    /** 补偿获准后的硬中断等待仍由用户暂停彻底取消 */
+    @Test
+    fun pauseCancelsCompensationGrantedDuringHardMode() {
+        beginPlayingPermanentLoss()
+        val manager = service.getSystemService(AudioManager::class.java)
+        val counting = Shadow.extract<CountingFocusAudioManager>(manager)
+        counting.onRequest = { manager.mode = AudioManager.MODE_IN_COMMUNICATION }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        val granted = audio.lastAudioFocusRequest
+        service.pause()
+        val requests = focusRequests()
+        manager.mode = AudioManager.MODE_NORMAL
+        granted.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 补偿尚未申请时旧请求的 GAIN 无权提前播放 */
+    @Test
+    fun staleGainCannotBypassCompensationQuietConfirmation() {
+        val stale = beginPlayingPermanentLoss()
+        val requests = focusRequests()
+        stale.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1999))
+        assertFalse(exo.playWhenReady)
+        assertEquals(requests, focusRequests())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertTrue(exo.playWhenReady)
+        assertEquals(requests + 1, focusRequests())
+    }
+
+    /** 停止在第一次申请前撤销窗口 */
+    @Test
+    fun stopCancelsPermanentCompensation() {
+        beginPlayingPermanentLoss()
+        service.stop()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 切换模式不会保留原等待恢复模式的补偿资格 */
+    @Test
+    fun modeChangeCancelsPermanentCompensation() {
+        beginPlayingPermanentLoss()
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
         assertEquals(requests, focusRequests())
         assertFalse(exo.playWhenReady)
     }
