@@ -120,6 +120,81 @@ class FocusRecoveryServiceTest {
         assertEquals(1f, exo.volume, 0f)
     }
 
+    /** 正常播放时来回切换模式不重新申请或重复起播 */
+    @Test
+    fun playingModeSwitchPreservesCurrentRequest() {
+        val request = beginReadyPlayback()
+        val requests = focusRequests()
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        service.onAudioModeChanged(AudioFocusMode.RESUME)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue(exo.playWhenReady)
+        assertSame(request, audio.lastAudioFocusRequest)
+        assertEquals(requests, focusRequests())
+        assertEquals(1, playTransitions)
+    }
+
+    /** 临时失焦中切换策略保留有效请求，切换本身不能续播 */
+    @Test
+    fun transientModeSwitchStillAcceptsCurrentGain() {
+        val request = beginReadyPlayback()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val requests = focusRequests()
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertFalse(exo.playWhenReady)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(exo.playWhenReady)
+        assertEquals(requests, focusRequests())
+        assertEquals(2, playTransitions)
+    }
+
+    /** duck 中切换模式保留压低输出，当前 GAIN 才恢复用户音量 */
+    @Test
+    fun duckModeSwitchKeepsVolumeUntilCurrentGain() {
+        service.setVolume(0.7f)
+        val request = beginReadyPlayback()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        val requests = focusRequests()
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idle()
+        service.onAudioModeChanged(AudioFocusMode.RESUME)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertTrue(exo.playWhenReady)
+        assertEquals(0.14f, exo.volume, 0.0001f)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(0.7f, exo.volume, 0.0001f)
+        assertEquals(requests, focusRequests())
+        assertEquals(1, playTransitions)
+    }
+
+    /** 通信与闹钟并存时解除通信不能提前恢复，切换模式也不能绕过闹钟 */
+    @Test
+    fun multipleHardCausesAndModeSwitchWaitForAllCauses() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_ALARM).build()),
+            true,
+        )
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        val requests = focusRequests()
+        service.onAudioModeChanged(AudioFocusMode.COEXIST)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertFalse(exo.playWhenReady)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(exo.playWhenReady)
+        assertEquals(requests, focusRequests())
+        assertEquals(2, playTransitions)
+    }
+
     /** 真实播放的永久失焦在连续静默确认后申请一次并恢复 */
     @Test
     fun permanentPlayingLossCompensatesAfterTwoSecondsQuiet() {
