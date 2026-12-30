@@ -362,13 +362,13 @@ export const load = async (
       } else if (options.startPosition != null) {
         status.position = playback.setCurrentTime(options.startPosition, { force: true });
       }
-      if (revision !== intentRevision) {
+      const userInitiated =
+        pendingManualPlay?.revision === intentRevision &&
+        pendingManualPlay.trackToken === ownerTrackToken &&
+        pendingManualPlay.loadToken === token;
+      if (revision !== intentRevision || userInitiated) {
         status.trackLoading = false;
         if (playRequested && status.state === "paused") {
-          const userInitiated =
-            pendingManualPlay?.revision === intentRevision &&
-            pendingManualPlay.trackToken === ownerTrackToken &&
-            pendingManualPlay.loadToken === token;
           pendingManualPlay = undefined;
           await play(userInitiated);
         } else if (playRequested === false && status.state === "playing") await pause();

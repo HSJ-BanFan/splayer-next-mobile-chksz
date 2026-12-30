@@ -325,6 +325,45 @@ describe("playFrom 与点播的同曲判定", () => {
     expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: true });
   });
 
+  it("自动取址尚未完成时手动播放在暂停载入完成后接管一次", async () => {
+    const ctx = await boot();
+    const first = makeTrack("resolving-first", "原曲目");
+    const second = makeTrack("resolving-next", "等待取址的歌曲");
+    await prepareCurrent(ctx, first, false);
+    ctx.queue.setQueue([first, second]);
+    let finishResolve!: (value: unknown) => void;
+    mocks.resolve.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishResolve = resolve;
+        }),
+    );
+    mocks.load.mockResolvedValueOnce({
+      success: true,
+      data: {
+        generation: 1,
+        mediaInfo: { duration: 10000 },
+        detail: {},
+        playback: { state: "paused", position: 0, speed: 1, timestamp: Date.now() },
+      },
+    });
+    mocks.play.mockResolvedValue({ success: true, data: { state: "playing" } });
+    const loading = ctx.player.nextTrack(true, false);
+    await vi.waitFor(() => expect(mocks.resolve).toHaveBeenCalledOnce());
+    expect(mocks.load).not.toHaveBeenCalled();
+    await ctx.player.play();
+    expect(mocks.play).not.toHaveBeenCalled();
+    finishResolve({ source: second.path, provider: "local", fromCache: false });
+    await loading;
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      second.path,
+      expect.objectContaining({ userInitiated: false }),
+    );
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.play).toHaveBeenLastCalledWith({ userInitiated: true });
+    expect(ctx.status.state).toBe("playing");
+  });
+
   it("自动 Play 和自然重播返回暂停时不保留乐观播放状态", async () => {
     const ctx = await boot();
     const track = makeTrack("blocked", "等待焦点的歌曲");
