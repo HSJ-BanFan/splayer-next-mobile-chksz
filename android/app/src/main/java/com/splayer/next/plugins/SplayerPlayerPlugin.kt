@@ -838,9 +838,9 @@ class SplayerPlaybackService : MediaSessionService() {
                 "SplayerRecovery",
                 "event=$event elapsed=${SystemClock.elapsedRealtime()} uptime=${SystemClock.uptimeMillis()} " +
                     "intentGen=${playbackIntent.generation} desiredPlay=$wantsPlay requestGen=$traceRequestGeneration " +
-                    "foreground=$appInForeground mode=$activeAudioMode kind=${focusWatchKind()} awaitingFocusReturn=$awaitingFocusReturn " +
-                    "quietSince=$otherAudioQuietSince watchSince=$focusWatchSince interrupted=$focusInterrupted " +
-                    "permanent=$focusLostPermanently ducked=$focusDucked sidePaused=$sideChannelPaused focus=$hasAudioFocus " +
+                    "foreground=$appInForeground mode=$activeAudioMode policyGen=${audioPolicy.policyGeneration} kind=${focusWatchKind()} awaitingFocusReturn=${audioPolicy.waitingForFocus} " +
+                    "quietSince=$otherAudioQuietSince watchSince=$focusWatchSince suppression=${audioPolicy.suppression} " +
+                    "authority=${audioPolicy.authority} ducked=${audioPolicy.ducked} hard=${audioPolicy.hardInterruptions} " +
                     "watchTask=${focusWatchTask != null} reclaimTask=${focusReclaimTask != null} " +
                     "networkTask=${networkRecoverTask != null} errorOwner=${nativeErrorRecoveryOwner != null} " +
                     "errorIntentGen=${nativeErrorRecoveryOwner?.intent?.generation} " +
@@ -851,15 +851,50 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
-    /** 当前生效的音频模式，切换设置后立即更新 */
-    private var activeAudioMode = AudioFocusMode.RESUME
+    /** 焦点权限、输出压制、策略与意图的单一所有者 */
+    private val audioPolicy = AudioPolicyStateMachine()
 
-    /** 用户意图与媒体项的单一快照，焦点暂停和实际播放变化不能重建它 */
-    @Volatile
-    private var playbackIntent = PlaybackIntent(desiredPlay = false, generation = 0L)
+    private val activeAudioMode: AudioFocusMode get() = audioPolicy.policy
+    private val playbackIntent: PlaybackIntent get() = audioPolicy.intent
 
     /** 供队列、焦点与状态观察读取的播放意愿 */
     private val wantsPlay: Boolean get() = playbackIntent.desiredPlay
+
+    /**
+     * 将事件交给唯一 owner，并集中执行其输出与观察效果
+     * @param event - 已校验归属的策略输入
+     */
+    private fun dispatchAudioPolicy(event: AudioPolicyEvent) {
+        for (effect in audioPolicy.transition(event)) {
+            when (effect) {
+                AudioPolicyEffect.PAUSE -> pausePolicyPlayback()
+                AudioPolicyEffect.RESUME -> startPlayback()
+                AudioPolicyEffect.APPLY_PLAY_INTENT -> {
+                    pausingForFocus = wantsPlay && !audioPolicy.mayStartPlayback
+                    player?.playWhenReady = audioPolicy.mayStartPlayback
+                    pausingForFocus = false
+                }
+                AudioPolicyEffect.RESTORE_VOLUME -> fadeToTargetVolume()
+                AudioPolicyEffect.WATCH -> if (focusWatchTask == null && focusReclaimTask == null) startFocusWatch()
+                AudioPolicyEffect.CANCEL_COMPENSATION -> cancelFocusCompensation("policy_transition")
+                AudioPolicyEffect.CANCEL_WATCH -> clearFocusWatch("policy_transition")
+            }
+        }
+    }
+
+    /** 执行策略暂停，不改变用户意图、焦点权限或仍有效的补偿预算 */
+    private fun pausePolicyPlayback() {
+        val exo = player ?: return
+        nativeHeartModeReplenisher.onPlaybackPaused()
+        fadeInPending = false
+        cancelFade()
+        exo.volume = targetVolume()
+        if (exo.playWhenReady) {
+            pausingForFocus = true
+            exo.pause()
+            pausingForFocus = false
+        }
+    }
 
     /**
      * 每次错误的独立恢复归属，同一媒体项连续出错时也不共用旧确认或任务
@@ -871,38 +906,17 @@ class SplayerPlaybackService : MediaSessionService() {
     @Volatile
     private var nativeErrorRecoveryOwner: ErrorRecoveryOwner? = null
 
-    /** 是否因焦点丢失暂停，恢复时据此决定能不能自动续播 */
-    @Volatile
-    private var focusInterrupted = false
-
-    /** 是否收到过永久丢失，用于日志说明已作废的焦点请求 */
-    private var focusLostPermanently = false
-
-    /** 是否因对方允许 duck 而压低输出，仍在继续播放 */
-    @Volatile
-    private var focusDucked = false
-
-    /** 共存模式下是否已失去焦点但保持播放，仅观察硬中断 */
-    @Volatile
-    private var coexistFocusLost = false
-
-    /** 共存盲区里旁路识别到通话、录音或闹钟而暂停，等待条件解除后续播 */
-    @Volatile
-    private var sideChannelPaused = false
-
-    /** 系统中断后的申请门禁，当前 GAIN、明确播放与有界永久失焦补偿可解除 */
-    @Volatile
-    private var awaitingFocusReturn = false
-
     /**
      * 本次永久打断的补偿预算，由服务绑定播放意图统一撤销
      * @param owner - 失焦时仍有效的播放意图
+     * @param policyGeneration - 开启补偿时的策略代次
      * @param deadline - 补偿截止的单调时钟毫秒
      * @param quietSince - 连续静默起点，空值表示尚未确认静默
      * @param requests - 已实际发起的补偿申请次数
      */
     private data class FocusCompensation(
         val owner: PlaybackIntent,
+        val policyGeneration: Long,
         val deadline: Long,
         var quietSince: Long? = null,
         var requests: Int = 0,
@@ -922,10 +936,6 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 焦点处理内部发起的暂停标记，避免把焦点暂停误记成用户暂停 */
     private var pausingForFocus = false
-
-    /** 自身是否正持有系统音频焦点，避免 play()/load() 与 onPlayWhenReadyChanged 重复申请焦点 */
-    @Volatile
-    private var hasAudioFocus = false
 
     /** 最近一次自身音频出声的单调时钟，用于避开刚停播后 HAL standby 导致的 isMusicActive 假阳性 */
     private var lastOwnAudioActiveAt = 0L
@@ -1054,10 +1064,10 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun focusWatchKind(): FocusWatchKind {
         if (player == null || !wantsPlay) return FocusWatchKind.NONE
         return when {
-            focusInterrupted -> FocusWatchKind.PAUSED
-            sideChannelPaused -> FocusWatchKind.SIDE_PAUSED
-            focusDucked -> FocusWatchKind.DUCKED
-            coexistFocusLost -> FocusWatchKind.COEXIST
+            audioPolicy.pausedForFocus -> FocusWatchKind.PAUSED
+            audioPolicy.pausedForHard -> FocusWatchKind.SIDE_PAUSED
+            audioPolicy.ducked -> FocusWatchKind.DUCKED
+            audioPolicy.coexistWithoutFocus -> FocusWatchKind.COEXIST
             else -> FocusWatchKind.NONE
         }
     }
@@ -1151,32 +1161,31 @@ class SplayerPlaybackService : MediaSessionService() {
         } == true
 
     /**
-     * 旁路识别共存盲区里的硬中断
+     * 观察硬中断快照并提交策略事件，多个原因全部解除后才允许静默恢复
      *
      * 焦点被其他媒体永久拿走后就掉出焦点栈，之后的来电、录音、闹钟不再有焦点回调，
      * 只能借音频模式、活跃录音与闹钟用途播放配置尽力识别；公开 API 看不到来源归属，
      * 不同 ROM 对上报名单和可见性也不一致
      * @returns 识别到的中断说明，没有时为 null
      */
-    private fun describeSideInterruption(): String? = runCatching {
+    private fun observeHardInterruption(): String? = runCatching {
         val manager = getSystemService(AudioManager::class.java) ?: return@runCatching null
-        if (manager.mode == AudioManager.MODE_IN_CALL ||
-            manager.mode == AudioManager.MODE_IN_COMMUNICATION ||
-            manager.mode == AudioManager.MODE_RINGTONE
-        ) {
-            traceRecovery("side_interruption") { "hard=true source=audio_mode" }
-            return@runCatching "通话音频模式"
+        val mode = manager.mode
+        val causes = buildSet {
+            if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION ||
+                mode == AudioManager.MODE_RINGTONE) add(HardInterruption.AUDIO_MODE)
+            if (hasOtherRecording(manager)) add(HardInterruption.RECORDING)
+            if (hasAlarmPlaying(manager)) add(HardInterruption.ALARM)
         }
-        if (hasOtherRecording(manager)) {
-            traceRecovery("side_interruption") { "hard=true source=recording" }
-            return@runCatching "其他应用录音"
+        dispatchAudioPolicy(AudioPolicyEvent.HardObserved(causes))
+        traceRecovery("side_interruption") { "hard=${causes.isNotEmpty()} causes=$causes" }
+        causes.takeIf { it.isNotEmpty() }?.joinToString { cause ->
+            when (cause) {
+                HardInterruption.AUDIO_MODE -> "通话音频模式"
+                HardInterruption.RECORDING -> "其他应用录音"
+                HardInterruption.ALARM -> "其他应用闹钟"
+            }
         }
-        if (hasAlarmPlaying(manager)) {
-            traceRecovery("side_interruption") { "hard=true source=alarm" }
-            return@runCatching "其他应用闹钟"
-        }
-        traceRecovery("side_interruption") { "hard=false" }
-        null
     }.getOrNull()
 
     /**
@@ -1184,7 +1193,7 @@ class SplayerPlaybackService : MediaSessionService() {
      * @returns 是否存在通话、录音或闹钟硬中断
      */
     private fun hasHardSideInterruption(): Boolean {
-        val reason = describeSideInterruption()
+        val reason = observeHardInterruption()
         traceRecovery("hard_interruption") { "hard=${reason != null} reason=$reason" }
         return reason != null
     }
@@ -1222,11 +1231,12 @@ class SplayerPlaybackService : MediaSessionService() {
         traceRecovery("task_cancel") { "source=rescheduleFocusWatch task=focusWatchTask present=${focusWatchTask != null}" }
         focusWatchTask?.let { mainHandler.removeCallbacks(it) }
         val owner = playbackIntent
+        val policyGeneration = audioPolicy.policyGeneration
         val scheduledElapsed = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
         val scheduledUptime = if (BuildConfig.DEBUG) SystemClock.uptimeMillis() else 0L
         val task = Runnable {
             traceRecovery("watch_run") { "ownerIntentGen=${owner.generation} ownerMatches=${playbackIntent == owner} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
-            if (playbackIntent == owner) evaluateFocusRecovery(SystemClock.elapsedRealtime())
+            if (playbackIntent == owner && policyGeneration == audioPolicy.policyGeneration) evaluateFocusRecovery(SystemClock.elapsedRealtime())
         }
         focusWatchTask = task
         traceRecovery("watch_schedule") { "ownerIntentGen=${owner.generation} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
@@ -1234,17 +1244,13 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 清掉焦点、压低、共存与旁路中断的全部观察状态，用户接管播放或主动暂停时调用
+     * 取消旧观察与补偿，输出压制交给 owner 清理，仍活跃的硬原因保留
      * @param source - 发起取消的固定调用来源
      */
     private fun clearFocusObservationState(source: String) {
         traceRecovery("clearFocusObservationState") { "source=$source" }
         cancelFocusCompensation(source)
-        focusInterrupted = false
-        focusLostPermanently = false
-        focusDucked = false
-        coexistFocusLost = false
-        sideChannelPaused = false
+        dispatchAudioPolicy(AudioPolicyEvent.ClearObservation)
         clearFocusWatch("clearFocusObservationState")
     }
 
@@ -1268,11 +1274,9 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     private fun replacePlaybackIntent(desiredPlay: Boolean, source: String) {
         traceRecovery("intent_replace") { "source=$source nextIntentGen=${playbackIntent.generation + 1L} nextDesiredPlay=$desiredPlay" }
-        cancelFocusCompensation(source)
-        clearFocusWatch(source)
         cancelNativeErrorRecovery(source)
         cancelTransitionWatchdog()
-        playbackIntent = PlaybackIntent(desiredPlay, playbackIntent.generation + 1L)
+        dispatchAudioPolicy(AudioPolicyEvent.IntentChanged(desiredPlay))
     }
 
     /**
@@ -1283,11 +1287,12 @@ class SplayerPlaybackService : MediaSessionService() {
         traceRecovery("task_cancel") { "source=scheduleFocusReclaim task=focusReclaimTask present=${focusReclaimTask != null}" }
         focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
         val owner = playbackIntent
+        val policyGeneration = audioPolicy.policyGeneration
         val scheduledElapsed = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
         val scheduledUptime = if (BuildConfig.DEBUG) SystemClock.uptimeMillis() else 0L
         val task = Runnable {
             traceRecovery("reclaim_run") { "ownerIntentGen=${owner.generation} ownerMatches=${playbackIntent == owner} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
-            if (playbackIntent == owner) handleFocusQuietReached()
+            if (playbackIntent == owner && policyGeneration == audioPolicy.policyGeneration) handleFocusQuietReached()
         }
         focusReclaimTask = task
         traceRecovery("reclaim_schedule") { "ownerIntentGen=${owner.generation} scheduledElapsed=$scheduledElapsed scheduledUptime=$scheduledUptime delay=$delayMs" }
@@ -1295,7 +1300,7 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /** 当前实际应写入播放器的目标音量，用户音量叠加焦点压低系数 */
-    private fun targetVolume(): Float = outputVolumeOf(userVolume, focusDucked)
+    private fun targetVolume(): Float = outputVolumeOf(userVolume, audioPolicy.ducked)
 
     /** 把输出淡到当前目标音量，用于 duck 进出而不改变播放状态 */
     private fun fadeToTargetVolume() {
@@ -1319,14 +1324,10 @@ class SplayerPlaybackService : MediaSessionService() {
             return
         }
         if (kind == FocusWatchKind.COEXIST) {
-            val sideReason = describeSideInterruption()
-            if (sideReason != null) pauseForSideChannel(sideReason)
-            else rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
+            if (observeHardInterruption() == null) rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
         }
-        if (hasHardSideInterruption() ||
-            (activeAudioMode != AudioFocusMode.COEXIST && (!hasAudioFocus || awaitingFocusReturn))
-        ) {
+        if (hasHardSideInterruption() || !audioPolicy.mayResumeAfterHard) {
             otherAudioQuietSince = 0L
             focusReclaimTask?.let { mainHandler.removeCallbacks(it) }
             focusReclaimTask = null
@@ -1344,9 +1345,7 @@ class SplayerPlaybackService : MediaSessionService() {
         traceRecovery("quiet_reached")
         if (focusWatchKind() != FocusWatchKind.SIDE_PAUSED) return
         val now = SystemClock.elapsedRealtime()
-        if (hasHardSideInterruption() ||
-            (activeAudioMode != AudioFocusMode.COEXIST && (!hasAudioFocus || awaitingFocusReturn))
-        ) {
+        if (hasHardSideInterruption() || !audioPolicy.mayResumeAfterHard) {
             otherAudioQuietSince = 0L
             rescheduleFocusWatch(FOCUS_WATCH_INTERVAL_MS)
             return
@@ -1358,46 +1357,26 @@ class SplayerPlaybackService : MediaSessionService() {
             return
         }
         Log.i(TAG_SERVICE, "旁路中断结束，恢复播放")
-        sideChannelPaused = false
         clearFocusWatch("handleFocusQuietReached")
-        startPlayback()
-        if (coexistFocusLost) startFocusWatch()
+        dispatchAudioPolicy(AudioPolicyEvent.HardReleased)
+        if (audioPolicy.coexistWithoutFocus) startFocusWatch()
     }
 
     /** 焦点返回后解除焦点压制，硬中断仍在时转为旁路等待，否则恢复播放或音量 */
     private fun handleFocusGain() {
         traceRecovery("focus_gain")
-        hasAudioFocus = true
-        awaitingFocusReturn = false
-        val resume = (focusInterrupted || sideChannelPaused) && wantsPlay
-        val restoreDuck = focusDucked
-        Log.i(TAG_SERVICE, "音频焦点恢复 resume=$resume duck=$restoreDuck")
-        clearFocusObservationState("handleFocusGain")
-        if (resume) {
-            val sideReason = describeSideInterruption()
-            if (sideReason != null) {
-                pauseForSideChannel(sideReason)
-                return
-            }
-            startPlayback()
-        } else if (restoreDuck) {
-            fadeToTargetVolume()
-        }
+        cancelFocusCompensation("handleFocusGain")
+        observeHardInterruption()
+        clearFocusWatch("handleFocusGain")
+        dispatchAudioPolicy(AudioPolicyEvent.FocusGranted)
     }
 
     /** 对方明确允许 duck，压低 SPlayer 自身输出并继续播放 */
     private fun handleFocusDuck() {
         traceRecovery("focus_duck")
         val exo = player ?: return
-        if (focusDucked || !shouldDuckForFocusLoss(wantsPlay, focusInterrupted, exo.playWhenReady)) {
-            return
-        }
-        awaitingFocusReturn = true
-        hasAudioFocus = false
-        Log.i(TAG_SERVICE, "音频焦点允许 duck，压低输出继续播放")
-        focusDucked = true
-        startFocusWatch()
-        fadeToTargetVolume()
+        if (audioPolicy.ducked || !shouldDuckForFocusLoss(wantsPlay, audioPolicy.pausedForFocus, exo.playWhenReady)) return
+        dispatchAudioPolicy(AudioPolicyEvent.FocusDucked)
     }
 
     /**
@@ -1407,36 +1386,18 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     private fun handleFocusLoss(exo: ExoPlayer, permanent: Boolean) {
         traceRecovery("focus_loss") { "lossPermanent=$permanent" }
-        val compensate = permanent && exo.isPlaying && wantsPlay &&
-            activeAudioMode != AudioFocusMode.COEXIST
-        cancelFocusCompensation("focus_loss")
-        hasAudioFocus = false
-        awaitingFocusReturn = true
+        val compensate = permanent && exo.isPlaying && wantsPlay && activeAudioMode == AudioFocusMode.RESUME
+        val playing = exo.playWhenReady
+        val wasDucked = audioPolicy.ducked
+        clearFocusObservationState("focus_loss")
         if (permanent) abandonAudioFocus()
-        ProcessGuard.note(
-            this,
-            "焦点丢失 type=${if (permanent) "LOSS" else "LOSS_TRANSIENT"} mode=$activeAudioMode wantsPlay=$wantsPlay",
-        )
-        if (shouldKeepPlayingOnFocusLoss(activeAudioMode, permanent, exo.playWhenReady, wantsPlay)) {
-            val sideReason = describeSideInterruption()
-            if (sideReason != null) {
-                pauseForSideChannel(sideReason)
-                return
-            }
-            Log.i(TAG_SERVICE, "共存模式忽略永久焦点丢失，继续播放且不自动申请焦点")
-            val wasDucked = focusDucked
-            clearFocusObservationState("handleFocusLoss")
-            if (wasDucked) fadeToTargetVolume()
-            coexistFocusLost = true
-            startFocusWatch()
-            return
-        }
-        Log.i(TAG_SERVICE, "音频焦点丢失 change=${if (permanent) "LOSS" else "LOSS_TRANSIENT"} wantsPlay=$wantsPlay mode=$activeAudioMode")
-        // 焦点丢失是系统级抢占，动画收尾没有意义，作废后把音量还给用户值，回来时不会带着半截音量
-        pauseForFocusInterruption(permanent)
+        if (activeAudioMode == AudioFocusMode.COEXIST && permanent && playing && wantsPlay) observeHardInterruption()
+        dispatchAudioPolicy(AudioPolicyEvent.FocusLost(permanent, playing))
+        if (wasDucked && exo.playWhenReady) fadeToTargetVolume()
+        ProcessGuard.note(this, "焦点丢失 type=${if (permanent) "LOSS" else "LOSS_TRANSIENT"} mode=$activeAudioMode wantsPlay=$wantsPlay")
         if (compensate && wantsPlay) {
             val now = SystemClock.elapsedRealtime()
-            val window = FocusCompensation(playbackIntent, now + FOCUS_COMPENSATION_WINDOW_MS)
+            val window = FocusCompensation(playbackIntent, audioPolicy.policyGeneration, now + FOCUS_COMPENSATION_WINDOW_MS)
             focusCompensation = window
             traceRecovery("compensation_start") { "deadline=${window.deadline} maxRequests=$FOCUS_COMPENSATION_MAX_REQUESTS" }
             if (!hasHardSideInterruption() && !hasOtherAudioPlaying()) window.quietSince = now
@@ -1479,7 +1440,7 @@ class SplayerPlaybackService : MediaSessionService() {
      */
     private fun evaluateFocusCompensation(window: FocusCompensation) {
         val now = SystemClock.elapsedRealtime()
-        if (window.owner != playbackIntent || !wantsPlay) {
+        if (window.owner != playbackIntent || window.policyGeneration != audioPolicy.policyGeneration || !wantsPlay) {
             cancelFocusCompensation("intent_changed")
             return
         }
@@ -1510,53 +1471,6 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 暂停播放并进入焦点等待，来电、录音、闹钟或切回打断续播时使用
-     * @param permanent - 是否已确认不再持有焦点
-     */
-    private fun pauseForFocusInterruption(permanent: Boolean) {
-        val exo = player ?: return
-        nativeHeartModeReplenisher.onPlaybackPaused()
-        clearFocusObservationState("pauseForFocusInterruption")
-        fadeInPending = false
-        cancelFade()
-        exo.volume = targetVolume()
-        if (exo.playWhenReady) {
-            pausingForFocus = true
-            exo.pause()
-            pausingForFocus = false
-        }
-        if (wantsPlay) {
-            focusInterrupted = true
-            focusLostPermanently = permanent
-            startFocusWatch()
-        }
-    }
-
-    /**
-     * 共存盲区识别到硬中断后先暂停，保留待观察状态等待条件解除
-     * @param reason - 识别到的中断说明
-     */
-    private fun pauseForSideChannel(reason: String) {
-        val exo = player ?: return
-        if (sideChannelPaused) return
-        nativeHeartModeReplenisher.onPlaybackPaused()
-        ProcessGuard.note(this, "旁路中断暂停 reason=$reason")
-        Log.i(TAG_SERVICE, "共存空窗检测到$reason，先暂停等待结束")
-        focusDucked = false
-        fadeInPending = false
-        cancelFade()
-        exo.volume = targetVolume()
-        clearFocusWatch("pauseForSideChannel")
-        if (exo.playWhenReady) {
-            pausingForFocus = true
-            exo.pause()
-            pausingForFocus = false
-        }
-        sideChannelPaused = true
-        startFocusWatch()
-    }
-
-    /**
      * 按当前模式申请焦点
      *
      * 共存自动起播检测到其他输出时不申请，失焦后的自动路径由统一门禁阻止
@@ -1564,31 +1478,26 @@ class SplayerPlaybackService : MediaSessionService() {
      * @returns 是否拿到焦点
      */
     private fun acquireFocusForPlayback(userInitiated: Boolean = false): Boolean {
-        if (awaitingFocusReturn) return false
-        if (hasAudioFocus && !coexistFocusLost) return true
-        val exo = player
-        val otherActive = if (exo?.isPlaying == true) {
-            hasOtherAudioPlaying(excludeSelf = true)
-        } else {
-            hasOtherAudioBeforePlayback()
+        when (audioPolicy.acquisitionWithoutObservation) {
+            FocusAcquisition.HELD -> return true
+            FocusAcquisition.WAIT -> return false
+            else -> Unit
         }
-        if (!userInitiated && activeAudioMode == AudioFocusMode.COEXIST && otherActive) {
-            Log.i(TAG_SERVICE, "共存模式检测到其他应用在播放，先不申请焦点")
-            coexistFocusLost = true
-            awaitingFocusReturn = true
-            startFocusWatch()
-            return false
+        val exo = player
+        val otherActive = if (exo?.isPlaying == true) hasOtherAudioPlaying(excludeSelf = true) else hasOtherAudioBeforePlayback()
+        when (audioPolicy.acquisitionForPlayback(userInitiated, otherActive)) {
+            FocusAcquisition.HELD -> return true
+            FocusAcquisition.WAIT -> return false
+            FocusAcquisition.COEXIST -> {
+                dispatchAudioPolicy(AudioPolicyEvent.CoexistWithoutFocus)
+                startFocusWatch()
+                return false
+            }
+            FocusAcquisition.REQUEST -> Unit
         }
         val granted = requestAudioFocus(userInitiated)
-        if (granted) {
-            if (coexistFocusLost) {
-                coexistFocusLost = false
-                clearFocusWatch("acquireFocusForPlayback")
-            }
-        } else if (activeAudioMode == AudioFocusMode.COEXIST) {
-            Log.i(TAG_SERVICE, "共存模式申请焦点未获批准，继续播放且不自动申请焦点")
-            coexistFocusLost = true
-            awaitingFocusReturn = true
+        if (!granted && activeAudioMode == AudioFocusMode.COEXIST) {
+            dispatchAudioPolicy(AudioPolicyEvent.CoexistWithoutFocus)
             startFocusWatch()
         }
         return granted
@@ -1610,27 +1519,13 @@ class SplayerPlaybackService : MediaSessionService() {
         traceRecovery("mode_change") { "nextMode=$mode" }
         if (mode == activeAudioMode) return
         val previous = activeAudioMode
-        cancelFocusCompensation("mode_change")
-        activeAudioMode = mode
+        val exo = player
+        val playing = exo?.playWhenReady == true
+        val competing = audioPolicy.needsCompetingObservation(mode, playing) &&
+            hasOtherAudioPlaying(excludeSelf = true)
+        dispatchAudioPolicy(AudioPolicyEvent.PolicyChanged(mode, playing, competing))
         SplayerPlayerBridge.audioMode = mode
         Log.i(TAG_SERVICE, "音频模式切换 $previous -> $mode")
-        if (previous == AudioFocusMode.COEXIST && mode == AudioFocusMode.RESUME) {
-            enforceResumeMode()
-        } else if (mode == AudioFocusMode.COEXIST && coexistFocusLost) {
-            startFocusWatch()
-        }
-    }
-
-    /** 共存切回等待恢复模式时保持意愿，缺少当前焦点或硬中断未结束就暂停 */
-    private fun enforceResumeMode() {
-        val exo = player ?: return
-        if (!wantsPlay || focusInterrupted || sideChannelPaused || focusDucked) return
-        if (!exo.playWhenReady) return
-        if (awaitingFocusReturn || !hasAudioFocus || hasOtherAudioPlaying(excludeSelf = true)) {
-            awaitingFocusReturn = true
-            Log.i(TAG_SERVICE, "切回等待恢复模式时尚未归还焦点，先暂停等待")
-            pauseForFocusInterruption(permanent = focusRequest == null)
-        }
     }
 
     /** 应用回到前台补查原生队列与硬中断，不授权自动夺回焦点 */
@@ -1667,11 +1562,11 @@ class SplayerPlaybackService : MediaSessionService() {
         compensation: FocusCompensation? = null,
     ): Boolean {
         val compensate = compensation != null && focusCompensation === compensation &&
-            compensation.owner == playbackIntent && wantsPlay &&
+            compensation.owner == playbackIntent && compensation.policyGeneration == audioPolicy.policyGeneration && wantsPlay &&
             SystemClock.elapsedRealtime() < compensation.deadline &&
             compensation.requests < FOCUS_COMPENSATION_MAX_REQUESTS
-        if (!compensate && (awaitingFocusReturn || (!userInitiated && !hasAudioFocus))) {
-            awaitingFocusReturn = true
+        if (!audioPolicy.mayRequestFocus(userInitiated, compensate)) {
+            dispatchAudioPolicy(AudioPolicyEvent.WaitForRequest)
             traceRecovery("focus_request_blocked")
             return false
         }
@@ -1705,8 +1600,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val granted = focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (compensate) traceRecovery("compensation_result") { "attempt=${compensation!!.requests} result=$focusResult" }
         traceRecovery("focus_result") { "result=$focusResult reused=${existing != null}" }
-        hasAudioFocus = granted
-        if (!granted) awaitingFocusReturn = true
+        dispatchAudioPolicy(AudioPolicyEvent.RequestResult(granted))
         if (!granted && existing == null && focusRequest === request) {
             focusRequest = null
             focusRequestTracker.invalidateRequests()
@@ -1717,7 +1611,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 放弃音频焦点并作废其回调，永久失焦、用户主动暂停、停止或服务销毁时调用 */
     private fun abandonAudioFocus() {
-        hasAudioFocus = false
+        dispatchAudioPolicy(AudioPolicyEvent.FocusAbandoned)
         val request = focusRequest
         focusRequest = null
         focusRequestTracker.invalidateRequests()
@@ -1789,9 +1683,9 @@ class SplayerPlaybackService : MediaSessionService() {
     private fun tryNativeNetworkRecovery() {
         traceRecovery("network_recovery_try")
         val exo = player ?: return
-        if (!wantsPlay ||
+        if (!audioPolicy.mayStartPlayback ||
             nativeErrorRecoveryOwner?.intent != playbackIntent ||
-            focusInterrupted || sideChannelPaused || hasHardSideInterruption() ||
+            hasHardSideInterruption() ||
             exo.playbackState != Player.STATE_IDLE ||
             exo.mediaItemCount == 0 ||
             lastErrorMessage == null ||
@@ -1805,7 +1699,7 @@ class SplayerPlaybackService : MediaSessionService() {
         clearLastError()
         if (pos > 0L) exo.seekTo(pos)
         exo.prepare()
-        startPlayback()
+        dispatchAudioPolicy(AudioPolicyEvent.PlaybackRequested)
     }
 
     /** 播放器监听，负责把状态变化翻译成事件 */
@@ -1893,6 +1787,10 @@ class SplayerPlaybackService : MediaSessionService() {
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             traceRecovery("player_ready") { "observedReady=$playWhenReady reason=${playWhenReadyReasonName(reason)} pausingForFocus=$pausingForFocus" }
+            if (playWhenReady && !audioPolicy.mayContinuePlayback) {
+                pausePolicyPlayback()
+                return
+            }
             if (!playWhenReady) {
                 ProcessGuard.note(
                     this@SplayerPlaybackService,
@@ -2083,7 +1981,7 @@ class SplayerPlaybackService : MediaSessionService() {
         nativeWindowReplenisher.updateConfig(SplayerPlayerBridge.nativeResolveConfig)
         nativeLyricPrefetcher.updateKillSwitch(SplayerPlayerBridge.nativeResolveConfig.enabled)
         // 进程重启后渲染层可能晚于服务恢复，先从偏好里读回上次选择的音频模式
-        activeAudioMode = AudioFocusModeStore.read(this)
+        dispatchAudioPolicy(AudioPolicyEvent.PolicyChanged(AudioFocusModeStore.read(this)))
         SplayerPlayerBridge.audioMode = activeAudioMode
         ProcessGuard.onProcessStart(this)
         startForegroundPlaceholder()
@@ -2094,8 +1992,7 @@ class SplayerPlaybackService : MediaSessionService() {
             .build()
 
         val exo = ExoPlayer.Builder(this).build()
-        // 第二个参数是 handleAudioFocus，这里必须为 false：焦点统一由服务自管，
-        // ExoPlayer 自管时一丢焦点就会 abandon，短暂中断也收不到后续 GAIN
+        // 焦点由服务的单一 owner 管理，避免 ExoPlayer 重复管理
         exo.setAudioAttributes(attributes, false)
         exo.setHandleAudioBecomingNoisy(true)
         // 息屏后 CPU 与网络会被系统挂起，缓冲耗尽就会断流；清单已声明 WAKE_LOCK，这里让播放期间持有唤醒锁
@@ -2398,7 +2295,10 @@ class SplayerPlaybackService : MediaSessionService() {
             onFailed("播放器尚未初始化")
             return
         }
-        if (userInitiated && autoPlay) awaitingFocusReturn = false
+        if (userInitiated && autoPlay) {
+            observeHardInterruption()
+            dispatchAudioPolicy(AudioPolicyEvent.ManualPlayback)
+        }
         replacePlaybackIntent(autoPlay, "prepare")
         // 新的载入请求取代尚未结束的旧请求，同时作废旧的超时任务，避免 15 秒后误杀本次加载
         failPrepared("载入已取消")
@@ -2420,7 +2320,7 @@ class SplayerPlaybackService : MediaSessionService() {
         nativeHeartModeReplenisher.onPlaybackReplaced()
         nativeLyricPrefetcher.onQueueReset("prepare")
         consecutiveBackgroundErrorSkips = 0
-        if (!awaitingFocusReturn) clearFocusObservationState("prepare")
+        if (!audioPolicy.waitingForFocus) clearFocusObservationState("prepare")
         fadeInPending = false
         cancelFade()
         // 换歌立刻清掉上一首的歌词，等渲染层推送新歌词后再显示
@@ -2460,14 +2360,12 @@ class SplayerPlaybackService : MediaSessionService() {
         } else {
             abandonAudioFocus()
         }
-        val suppressed = autoPlay && (focusInterrupted || sideChannelPaused ||
-            (awaitingFocusReturn && activeAudioMode != AudioFocusMode.COEXIST))
-        if (suppressed && !sideChannelPaused) focusInterrupted = true
-        pausingForFocus = suppressed
-        exo.playWhenReady = autoPlay && !suppressed
-        pausingForFocus = false
+        if (!userInitiated || !autoPlay) observeHardInterruption()
+        val suppressed = autoPlay && !audioPolicy.mayStartPlayback
+        if (suppressed && !audioPolicy.pausedForHard) dispatchAudioPolicy(AudioPolicyEvent.WaitForFocus)
+        dispatchAudioPolicy(AudioPolicyEvent.MediaConfigured)
         exo.prepare()
-        if (awaitingFocusReturn) startFocusWatch()
+        if (audioPolicy.waitingForFocus) startFocusWatch()
         if (autoPlay) {
             nativeWindowReplenisher.maybeSchedule("prepare")
             nativeHeartModeReplenisher.maybeSchedule("prepare")
@@ -2488,15 +2386,20 @@ class SplayerPlaybackService : MediaSessionService() {
         val transitionPending = transitionWatchdogTask != null ||
             (pendingTransitionToken.isNotEmpty() && pendingTransitionToken == currentToken)
         ensureEqualizerApplied()
-        if (userInitiated) awaitingFocusReturn = false
+        if (userInitiated) {
+            observeHardInterruption()
+            dispatchAudioPolicy(AudioPolicyEvent.ManualPlayback)
+        }
         replacePlaybackIntent(true, "play")
         clearLastError()
-        if (!awaitingFocusReturn) clearFocusObservationState("play")
+        if (!audioPolicy.waitingForFocus) clearFocusObservationState("play")
         if (!acquireFocusForPlayback(userInitiated) && activeAudioMode != AudioFocusMode.COEXIST) {
-            pauseForFocusInterruption(permanent = focusRequest == null)
+            clearFocusObservationState("play_focus_denied")
+            dispatchAudioPolicy(AudioPolicyEvent.WaitForFocus)
             return
         }
-        startPlayback()
+        if (!userInitiated) observeHardInterruption()
+        dispatchAudioPolicy(AudioPolicyEvent.PlaybackRequested)
         if (transitionPending && exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) {
             armTransitionWatchdog(currentToken)
         }
@@ -2507,9 +2410,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 在允许播放时起播，负责淡入与瞬时音量处理 */
     private fun startPlayback() {
-        if (focusInterrupted || sideChannelPaused ||
-            (awaitingFocusReturn && activeAudioMode != AudioFocusMode.COEXIST)
-        ) return
+        if (!audioPolicy.mayStartPlayback) return
         traceRecovery("playback_start")
         val exo = player ?: return
         scheduleNativeNetworkRecovery()
@@ -3916,7 +3817,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val canSchedule = shouldScheduleBackgroundErrorSkip(
             appInForeground = appInForeground,
             wantsPlay = wantsPlay,
-            pausedForFocus = focusInterrupted || sideChannelPaused,
+            pausedForFocus = audioPolicy.pausedForFocus || audioPolicy.pausedForHard,
             repeatOne = repeatOne,
             currentMediaItemIndex = currentIndex,
             mediaItemCount = exo.mediaItemCount,
@@ -3970,7 +3871,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val decision = decideBackgroundErrorSkip(
             appInForeground = appInForeground,
             wantsPlay = wantsPlay,
-            pausedForFocus = focusInterrupted || sideChannelPaused,
+            pausedForFocus = audioPolicy.pausedForFocus || audioPolicy.pausedForHard,
             playbackStateIdle = exo.playbackState == Player.STATE_IDLE,
             expectedToken = expectedToken,
             currentToken = currentToken,
@@ -4008,7 +3909,7 @@ class SplayerPlaybackService : MediaSessionService() {
         acquireFocusForPlayback()
         exo.seekTo(nextIndex, 0L)
         exo.prepare()
-        startPlayback()
+        dispatchAudioPolicy(AudioPolicyEvent.PlaybackRequested)
         if (exo.playbackState != Player.STATE_READY &&
             currentToken.isNotEmpty() &&
             transitionWatchdogTask == null

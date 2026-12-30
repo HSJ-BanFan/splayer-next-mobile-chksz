@@ -21,9 +21,6 @@ internal enum class AudioFocusMode(val wireValue: String) {
 /** 焦点压低时保留的播放输出比例，只缩放 SPlayer 自身输出，不改系统媒体音量 */
 internal const val FOCUS_DUCK_VOLUME_FACTOR = 0.2f
 
-/** 允许 duck 的短暂占用不归还焦点时，连续安静多久恢复原音量（毫秒） */
-internal const val FOCUS_DUCK_RELEASE_DELAY_MS = 700L
-
 /** 共存盲区里旁路检测到通话、录音或闹钟后，条件解除再等多久续播（毫秒） */
 internal const val SIDE_INTERRUPTION_RESUME_DELAY_MS = 700L
 
@@ -33,7 +30,7 @@ internal const val SIDE_INTERRUPTION_RESUME_DELAY_MS = 700L
  * @param permanentLoss - 是否收到永久丢失
  * @param playing - 播放器是否处于播放意图
  * @param wantsPlay - 用户是否希望播放
- * @returns 为 true 时保持播放，等待对方安静后拿回焦点
+ * @returns 为 true 时保持播放，仅观察硬中断，不自动申请焦点
  */
 internal fun shouldKeepPlayingOnFocusLoss(
     mode: AudioFocusMode,

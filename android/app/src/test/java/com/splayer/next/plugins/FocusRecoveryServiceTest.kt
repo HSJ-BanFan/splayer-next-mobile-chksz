@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaMetadata
@@ -192,6 +194,23 @@ class FocusRecoveryServiceTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertTrue(exo.playWhenReady)
         assertEquals(requests, focusRequests())
+        assertEquals(2, playTransitions)
+    }
+
+    /** 用户暂停后硬条件已解除，明确播放仍能恢复且不会卡在旧观察 */
+    @Test
+    fun manualPlayAfterPausedHardInterruptionCanResume() {
+        service.play()
+        val request = audio.lastAudioFocusRequest
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        service.pause()
+        manager.mode = AudioManager.MODE_NORMAL
+        service.play()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertTrue(exo.playWhenReady)
         assertEquals(2, playTransitions)
     }
 
@@ -545,7 +564,6 @@ class FocusRecoveryServiceTest {
         service.onAudioModeChanged(AudioFocusMode.COEXIST)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertFalse("切设置不能自动起播", exo.playWhenReady)
-        assertTrue("切设置保留播放意愿", field("playbackIntent").let { (it as PlaybackIntent).desiredPlay })
         service.play()
         assertTrue(exo.playWhenReady)
     }
@@ -1075,10 +1093,9 @@ class FocusRecoveryServiceTest {
         service.onAudioModeChanged(AudioFocusMode.COEXIST)
         shadowOf(Looper.getMainLooper()).idle()
         markNetworkError()
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         service.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
-        ReflectionHelpers.callInstanceMethod<Unit>(
-            service, "pauseForSideChannel", ClassParameter.from(String::class.java, "test call"),
-        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         networkRestored()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertFalse(exo.playWhenReady)
@@ -1479,6 +1496,31 @@ class FocusRecoveryServiceTest {
         assertHardModeBlocksRecovery(AudioManager.MODE_RINGTONE)
     }
 
+    /** 录音已活跃时明确播放必须保持无输出，解除后明确播放可以起播 */
+    @Test
+    fun manualPlaybackWhileRecordingNeverStartsOutput() {
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(44_100).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+        val recording = ReflectionHelpers.callConstructor(
+            AudioRecordingConfiguration::class.java,
+            ClassParameter.from(Integer.TYPE, 10_042),
+            ClassParameter.from(Integer.TYPE, 901),
+            ClassParameter.from(Integer.TYPE, MediaRecorder.AudioSource.MIC),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(AudioFormat::class.java, format),
+            ClassParameter.from(Integer.TYPE, 0),
+            ClassParameter.from(String::class.java, "other.test.recorder"),
+        )
+        audio.setActiveRecordingConfigurations(listOf(recording), false)
+        service.play()
+        assertFalse("明确播放不能越过已活跃录音", exo.playWhenReady)
+        assertEquals(0, playTransitions)
+        audio.setActiveRecordingConfigurations(emptyList(), false)
+        service.play()
+        assertTrue(exo.playWhenReady)
+        assertEquals(1, playTransitions)
+    }
+
     /** 外部录音阻止恢复，结束后仍须当前 GAIN */
     @Test
     fun recordingBlocksRecoveryUntilItStops() {
@@ -1496,6 +1538,7 @@ class FocusRecoveryServiceTest {
         )
         audio.setActiveRecordingConfigurations(listOf(recording), false)
         service.play()
+        assertFalse("明确播放也必须避让已观察到的录音", exo.playWhenReady)
         val request = audio.lastAudioFocusRequest
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
@@ -1505,7 +1548,7 @@ class FocusRecoveryServiceTest {
         assertFalse("硬条件解除不能替代当前 GAIN", exo.playWhenReady)
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertTrue(exo.playWhenReady)
-        assertEquals(2, playTransitions)
+        assertEquals(1, playTransitions)
     }
 
     /** 闹钟用途的音频活动阻止恢复，结束后仍须当前 GAIN */
@@ -1661,12 +1704,11 @@ class FocusRecoveryServiceTest {
 
     /** 触发系统联网入口，延迟重连由服务真实主线程任务执行 */
     private fun networkRestored() {
-        ReflectionHelpers.callInstanceMethod<Unit>(
-            service,
-            "onNetworkRestored",
-            ClassParameter.from(String::class.java, "test"),
-            ClassParameter.from(PlaybackIntent::class.java, field("playbackIntent") as PlaybackIntent),
-        )
+        val callback = field("networkCallback") as ConnectivityManager.NetworkCallback
+        val network = ReflectionHelpers.callConstructor(Network::class.java, ClassParameter.from(Integer.TYPE, 1))
+        callback.onLost(network)
+        callback.onAvailable(network)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     /**
