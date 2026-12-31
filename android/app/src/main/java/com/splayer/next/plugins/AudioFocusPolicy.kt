@@ -27,6 +27,230 @@ internal const val FOCUS_DUCK_RELEASE_DELAY_MS = 700L
 /** 共存盲区里旁路检测到通话、录音或闹钟后，条件解除再等多久续播（毫秒） */
 internal const val SIDE_INTERRUPTION_RESUME_DELAY_MS = 700L
 
+/** 焦点暂停后先等自身音频轨停稳，避免把暂停前的自身活跃状态当成其他应用 */
+internal const val FOCUS_SETTLE_MS = 400L
+
+/** 用户回到应用且系统已安静时的续播去抖，尽快接上同时避开瞬间静音 */
+internal const val FOCUS_FOREGROUND_RESUME_DELAY_MS = 200L
+
+/** 永久丢失后对方停声的续播去抖，避开视频短暂缓冲与停顿 */
+internal const val FOCUS_PERMANENT_RESUME_DELAY_MS = 700L
+
+/** 短暂丢失没等到系统递回 GAIN 时的兜底去抖，避免和仍在缓冲的视频抢焦点 */
+internal const val FOCUS_TRANSIENT_RESUME_DELAY_MS = 1_500L
+
+/** 中断期间观察其他应用播放活动的巡检间隔 */
+internal const val FOCUS_WATCH_INTERVAL_MS = 500L
+
+/** 永久丢焦点后始终未观察到对方发声（静音视频广告/短促提示音）时的兜底续播等待（毫秒） */
+internal const val FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS = 4_000L
+
+/** 短暂丢焦点后既未收到 GAIN 又未观察到对方发声时的兜底续播等待（毫秒） */
+internal const val FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS = 6_000L
+
+/** 自身刚停播后的 HAL 待机尾波容忍窗口，避免 isMusicActive 把自己的尾波误判成其他应用 */
+internal const val OWN_AUDIO_STANDBY_GRACE_MS = 3_500L
+
+/**
+ * 未观察到对方发声时，需要连续静默多久才触发兜底续播
+ * @param permanentLoss - 是否收到过永久丢失
+ * @returns 连续静默阈值（毫秒）
+ */
+internal fun unarmedFocusResumeDelayMs(permanentLoss: Boolean): Long =
+    if (permanentLoss) FOCUS_PERMANENT_UNARMED_RESUME_DELAY_MS
+    else FOCUS_TRANSIENT_UNARMED_RESUME_DELAY_MS
+
+/**
+ * 未看到对方发声且无硬中断时，前台立即放行、后台连续静默达阈值后兜底恢复
+ * @param permanentLoss - 是否收到过永久丢失
+ * @param silentForMs - 无其他发声且无硬中断的连续静默毫秒数
+ * @param hardSideInterruption - 当前是否处于通话、录音或闹钟等硬中断
+ * @param appInForeground - 应用当前是否在前台
+ * @returns 是否应当置位续播条件
+ */
+internal fun shouldArmUnarmedFocusResume(
+    permanentLoss: Boolean,
+    silentForMs: Long,
+    hardSideInterruption: Boolean,
+    appInForeground: Boolean,
+): Boolean {
+    if (hardSideInterruption) return false
+    if (appInForeground) return true
+    return silentForMs >= unarmedFocusResumeDelayMs(permanentLoss)
+}
+
+/**
+ * 判断丢失焦点后能否重新申请焦点续播
+ *
+ * 其他应用还在发声时不抢焦点，静默达标且已由播放观察、前台补检或兜底放行后才恢复
+ * @param wantsPlay - 用户是否仍希望播放
+ * @param interrupted - 当前是否处于焦点中断
+ * @param otherAudioActive - 当前是否还有其他应用在发声
+ * @param resumeArmed - 是否已由播放观察、前台补检或静默兜底放行
+ * @param quietForMs - 其他应用已经连续安静的毫秒数
+ * @param requiredQuietMs - 当前场景要求的安静时长
+ * @returns 是否应当申请焦点并续播
+ */
+internal fun shouldReclaimAudioFocus(
+    wantsPlay: Boolean,
+    interrupted: Boolean,
+    otherAudioActive: Boolean,
+    resumeArmed: Boolean,
+    quietForMs: Long,
+    requiredQuietMs: Long,
+): Boolean =
+    wantsPlay && interrupted && !otherAudioActive && resumeArmed && quietForMs >= requiredQuietMs
+
+/**
+ * 其他应用停声后需要连续安静多久再续播
+ * @param permanentLoss - 是否收到过永久丢失
+ * @param appInForeground - 应用当前是否在前台
+ * @returns 去抖毫秒数
+ */
+internal fun audioFocusResumeDelayMs(permanentLoss: Boolean, appInForeground: Boolean): Long =
+    when {
+        appInForeground -> FOCUS_FOREGROUND_RESUME_DELAY_MS
+        permanentLoss -> FOCUS_PERMANENT_RESUME_DELAY_MS
+        else -> FOCUS_TRANSIENT_RESUME_DELAY_MS
+    }
+
+/** 焦点中断互斥状态，只有两种暂停状态会阻止后台错误跳曲 */
+internal sealed interface FocusInterruption {
+    data object None : FocusInterruption
+    data class Paused(val permanent: Boolean) : FocusInterruption
+    data object Ducked : FocusInterruption
+    data object CoexistLost : FocusInterruption
+    data object SidePaused : FocusInterruption
+
+    /** 是否因焦点或旁路中断暂停，用于恢复播放与后台错误跳曲门禁 */
+    val pausedForFocus: Boolean
+        get() = this is Paused || this == SidePaused
+}
+
+/** 前台补检保留暂停路径的停稳与静默并行计时，静默任务执行前仍重新观察 */
+internal enum class FocusRecoveryTrigger { OBSERVATION, FOREGROUND, QUIET_CHECK }
+
+/** 本次恢复评估使用的播放意图、系统观察与计时快照 */
+internal data class FocusRecoveryObservation(
+    val wantsPlay: Boolean,
+    val hasPlayer: Boolean,
+    val appInForeground: Boolean,
+    val hardSideInterruption: Boolean,
+    val otherAudioActive: Boolean,
+    val resumeArmed: Boolean,
+    val watchSince: Long,
+    val quietSince: Long,
+)
+
+/** 服务只负责执行动作，定时与恢复门槛由统一决策入口计算 */
+internal enum class FocusRecoveryAction {
+    STOP, WAIT, CHECK_QUIET, RESUME, RESTORE_VOLUME, RECLAIM, SIDE_PAUSE, RESUME_SIDE,
+}
+
+/** 下一步动作及应写回的观察状态，等待动作的延迟单位为毫秒 */
+internal data class FocusRecoveryDecision(
+    val action: FocusRecoveryAction,
+    val resumeArmed: Boolean,
+    val quietSince: Long,
+    val delayMs: Long = 0L,
+)
+
+/**
+ * 统一评估焦点恢复，保持旁路暂停只等待硬中断解除的原有边界
+ * @param state - 当前互斥中断状态
+ * @param observation - 当前播放意图、系统观察与计时快照
+ * @param now - 当前单调时钟毫秒
+ * @param trigger - 本次评估来源，用于保留前台停稳去抖与异步静默复检
+ * @returns 下一步动作与更新后的观察状态
+ */
+internal fun decideFocusRecovery(
+    state: FocusInterruption,
+    observation: FocusRecoveryObservation,
+    now: Long,
+    trigger: FocusRecoveryTrigger = FocusRecoveryTrigger.OBSERVATION,
+): FocusRecoveryDecision {
+    val o = observation
+    if (!o.wantsPlay || !o.hasPlayer || state == FocusInterruption.None) {
+        return FocusRecoveryDecision(FocusRecoveryAction.STOP, false, 0L)
+    }
+    val foregroundPause = trigger == FocusRecoveryTrigger.FOREGROUND &&
+        state is FocusInterruption.Paused
+    val settleRemaining = (FOCUS_SETTLE_MS - (now - o.watchSince)).coerceAtLeast(0L)
+    if (trigger != FocusRecoveryTrigger.QUIET_CHECK && !foregroundPause && settleRemaining > 0L) {
+        return FocusRecoveryDecision(FocusRecoveryAction.WAIT, o.resumeArmed, o.quietSince, settleRemaining)
+    }
+    if (o.hardSideInterruption && state == FocusInterruption.CoexistLost) {
+        return FocusRecoveryDecision(FocusRecoveryAction.SIDE_PAUSE, o.resumeArmed, 0L)
+    }
+    if (o.hardSideInterruption && state.pausedForFocus) {
+        return FocusRecoveryDecision(FocusRecoveryAction.WAIT, o.resumeArmed, 0L, FOCUS_WATCH_INTERVAL_MS)
+    }
+    if (state != FocusInterruption.SidePaused && o.otherAudioActive) {
+        return FocusRecoveryDecision(FocusRecoveryAction.WAIT, true, 0L, FOCUS_WATCH_INTERVAL_MS)
+    }
+    val quietSince = if (o.quietSince == 0L) now else o.quietSince
+    val quietFor = now - quietSince
+    val permanent = state == FocusInterruption.CoexistLost ||
+        (state is FocusInterruption.Paused && state.permanent)
+    val armed = o.resumeArmed || state == FocusInterruption.SidePaused || shouldArmUnarmedFocusResume(
+        permanentLoss = permanent,
+        silentForMs = quietFor,
+        hardSideInterruption = false,
+        appInForeground = o.appInForeground,
+    )
+    if (!armed) {
+        return FocusRecoveryDecision(FocusRecoveryAction.WAIT, false, quietSince, FOCUS_WATCH_INTERVAL_MS)
+    }
+    val requiredDelay = when (state) {
+        FocusInterruption.Ducked -> FOCUS_DUCK_RELEASE_DELAY_MS
+        FocusInterruption.SidePaused -> SIDE_INTERRUPTION_RESUME_DELAY_MS
+        else -> audioFocusResumeDelayMs(permanent, o.appInForeground)
+    }
+    val delay = maxOf(0L, requiredDelay - quietFor, if (foregroundPause) settleRemaining else 0L)
+    if (!shouldReclaimAudioFocus(
+            wantsPlay = o.wantsPlay,
+            interrupted = state != FocusInterruption.None,
+            otherAudioActive = state != FocusInterruption.SidePaused && o.otherAudioActive,
+            resumeArmed = armed,
+            quietForMs = quietFor,
+            requiredQuietMs = requiredDelay,
+        ) || (foregroundPause && settleRemaining > 0L) ||
+        trigger != FocusRecoveryTrigger.QUIET_CHECK
+    ) {
+        return FocusRecoveryDecision(FocusRecoveryAction.CHECK_QUIET, armed, quietSince, delay)
+    }
+    val action = when (state) {
+        is FocusInterruption.Paused -> FocusRecoveryAction.RESUME
+        FocusInterruption.Ducked -> FocusRecoveryAction.RESTORE_VOLUME
+        FocusInterruption.CoexistLost -> FocusRecoveryAction.RECLAIM
+        FocusInterruption.SidePaused -> FocusRecoveryAction.RESUME_SIDE
+        FocusInterruption.None -> FocusRecoveryAction.STOP
+    }
+    return FocusRecoveryDecision(action, armed, quietSince)
+}
+
+/**
+ * 自身停播时统一过滤 HAL 尾波，明确的竞争配置与闹钟不受宽限窗口影响
+ * @param musicActive - 系统是否报告媒体音频活跃
+ * @param competingConfigCount - 当前竞争用途的活跃播放配置数
+ * @param alarmPlaying - 是否存在闹钟播放
+ * @param lastOwnAudioActiveAt - 自身最近一次音频活跃或停播时刻，0 表示未记录
+ * @param now - 当前单调时钟毫秒
+ * @returns 是否应视为其他应用正在发声
+ */
+internal fun hasOtherAudioAfterOwnPlayback(
+    musicActive: Boolean,
+    competingConfigCount: Int,
+    alarmPlaying: Boolean,
+    lastOwnAudioActiveAt: Long,
+    now: Long,
+): Boolean {
+    if (competingConfigCount > 0 || alarmPlaying) return true
+    val ownTail = lastOwnAudioActiveAt > 0L &&
+        now - lastOwnAudioActiveAt in 0L..OWN_AUDIO_STANDBY_GRACE_MS
+    return musicActive && !ownTail
+}
+
 /**
  * 判断本轮焦点丢失是否应在共存模式下忽略暂停
  * @param mode - 当前音频模式

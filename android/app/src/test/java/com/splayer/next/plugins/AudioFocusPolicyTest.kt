@@ -11,6 +11,38 @@ import org.junit.Test
  * 默认打断后续播；共存模式只忽略其他媒体造成的永久焦点丢失，反复短暂提示仍压低输出而非暂停
  */
 class AudioFocusPolicyTest {
+    /** HAL 尾波在宽限窗口内被忽略，窗口外仍使用系统媒体活跃信号 */
+    @Test
+    fun ignoresOwnMusicActiveTailUntilStandbyGraceExpires() {
+        for (elapsed in listOf(0L, 400L, OWN_AUDIO_STANDBY_GRACE_MS)) {
+            assertFalse(hasOtherAudioAfterOwnPlayback(true, 0, false, 1_000L, 1_000L + elapsed))
+        }
+        assertTrue(hasOtherAudioAfterOwnPlayback(true, 0, false, 1_000L, 4_501L))
+        assertFalse(hasOtherAudioAfterOwnPlayback(false, 0, false, 1_000L, 4_501L))
+        assertTrue(hasOtherAudioAfterOwnPlayback(true, 0, false, 0L, 400L))
+        assertTrue(hasOtherAudioAfterOwnPlayback(true, 0, false, 1_000L, 999L))
+    }
+
+    /** 竞争用途配置与闹钟都能越过尾波宽限，不能被自身刚停播掩盖 */
+    @Test
+    fun detectsCompetingConfigsAndAlarmsImmediatelyDuringOwnTail() {
+        for (musicActive in listOf(false, true)) {
+            assertTrue(hasOtherAudioAfterOwnPlayback(musicActive, 1, false, 1_000L, 1_001L))
+            assertTrue(hasOtherAudioAfterOwnPlayback(musicActive, 0, true, 1_000L, 1_001L))
+        }
+    }
+
+    /** 只有焦点暂停与旁路暂停阻止后台错误跳曲，压低和共存仍属于播放态 */
+    @Test
+    fun onlyPausedStatesCountAsPausedForFocus() {
+        assertTrue(FocusInterruption.Paused(false).pausedForFocus)
+        assertTrue(FocusInterruption.Paused(true).pausedForFocus)
+        assertTrue(FocusInterruption.SidePaused.pausedForFocus)
+        assertFalse(FocusInterruption.Ducked.pausedForFocus)
+        assertFalse(FocusInterruption.CoexistLost.pausedForFocus)
+        assertFalse(FocusInterruption.None.pausedForFocus)
+    }
+
     @Test
     fun parsesKnownModesAndFallsBackToResume() {
         assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("resume"))
