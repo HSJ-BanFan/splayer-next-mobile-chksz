@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -40,6 +41,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAudioManager
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
@@ -246,12 +248,15 @@ class FocusRecoveryServiceTest {
         service.onAudioModeChanged(AudioFocusMode.fromWire("experimental"))
         shadowOf(Looper.getMainLooper()).idle()
         val request = beginReadyPlayback()
-        audio.setIsMusicActive(true)
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build()),
+            true,
+        )
         request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         val requests = focusRequests()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(125))
         assertEquals(requests, focusRequests())
-        audio.setIsMusicActive(false)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
         assertEquals(requests + 1, focusRequests())
         assertTrue(exo.playWhenReady)
@@ -397,14 +402,64 @@ class FocusRecoveryServiceTest {
         assertEquals(requests + 1, focusRequests())
     }
 
-    /** 对端持续发声覆盖窗口后不再补偿，旧回调也不能恢复 */
+    /** 停播回调刷新自身活动时间，HAL 尾波不能重置已有补偿静默计时 */
+    @Test
+    fun ownPlaybackStandbyTailPreservesCompensationQuietSince() {
+        service.onAudioModeChanged(AudioFocusMode.EXPERIMENTAL_RESUME)
+        shadowOf(Looper.getMainLooper()).idle()
+        val request = beginReadyPlayback()
+        val listener = field("playerListener") as Player.Listener
+        listener.onIsPlayingChanged(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        markPlayerReady()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val stoppedAt = SystemClock.elapsedRealtime()
+        val wait = field("focusCompensationWait")!!
+        val quietSince = ReflectionHelpers.getField<Long?>(wait, "quietSince")
+        assertTrue(quietSince != null)
+        audio.setIsMusicActive(true)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertTrue(
+            "HAL 尾波不应打断停播后的静默确认",
+            quietSince == ReflectionHelpers.getField<Long?>(wait, "quietSince"),
+        )
+        assertEquals(stoppedAt, field("lastOwnAudioActiveAt"))
+        assertEquals(requests, focusRequests())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(requests + 1, focusRequests())
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** 观察开始时账户已耗尽应保留额度记录，并准确记录预算耗尽原因 */
+    @Test
+    fun exhaustedCompensationStopsObservationWithoutInvalidatingOwner() {
+        beginPlayingPermanentLoss()
+        val budget = field("focusCompensation")!!
+        ReflectionHelpers.setField(budget, "requests", 3)
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertSame(budget, field("focusCompensation"))
+        assertTrue(field("focusCompensationWait") == null)
+        assertTrue(field("focusCompensationTask") == null)
+        assertEquals(requests, focusRequests())
+        val stops = ShadowLog.getLogsForTag("SplayerRecovery")
+            .filter { it.msg.contains("event=compensation_observation_stop") }
+        assertTrue(stops.last().msg.contains("source=request_budget_exhausted"))
+        assertFalse(stops.any { it.msg.contains("source=owner_changed") })
+    }
+
+    /** 对端持续发声期间不补偿，静默后才申请新焦点，旧回调不能恢复 */
     @Test
     fun permanentCompensationWaitsWhilePeerStaysActive() {
         val oldRequest = beginPlayingPermanentLoss()
-        audio.setIsMusicActive(true)
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build()),
+            true,
+        )
         val requests = focusRequests()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(125))
-        audio.setIsMusicActive(false)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
         oldRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
         assertEquals(requests + 1, focusRequests())
@@ -417,7 +472,10 @@ class FocusRecoveryServiceTest {
         beginPlayingPermanentLoss()
         val requests = focusRequests()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500))
-        audio.setIsMusicActive(true)
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build()),
+            true,
+        )
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertEquals(requests, focusRequests())
         assertFalse(exo.playWhenReady)
