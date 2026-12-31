@@ -25,6 +25,45 @@ internal const val FOCUS_DUCK_VOLUME_FACTOR = 0.2f
 /** 共存盲区里旁路检测到通话、录音或闹钟后，条件解除再等多久续播（毫秒） */
 internal const val SIDE_INTERRUPTION_RESUME_DELAY_MS = 700L
 
+/** 焦点暂停后先等自身音频轨停稳，避免把暂停前的自身活跃状态当成其他应用 */
+internal const val FOCUS_SETTLE_MS = 400L
+
+/** 中断期间观察其他应用播放活动的巡检间隔 */
+internal const val FOCUS_WATCH_INTERVAL_MS = 500L
+
+/** 补偿期间按秒复查对端活动与硬中断 */
+internal const val FOCUS_COMPENSATION_INTERVAL_MS = 1_000L
+
+/** 连续静默确认后才允许一次补偿申请 */
+internal const val FOCUS_COMPENSATION_QUIET_MS = 2_000L
+
+/** 每个意图和策略代次最多实际申请三次补偿焦点 */
+internal const val FOCUS_COMPENSATION_MAX_REQUESTS = 3
+
+/** 自身停播后忽略仅由 HAL standby 尾波维持的音乐活跃信号 */
+internal const val OWN_AUDIO_STANDBY_GRACE_MS = 3_500L
+
+/**
+ * 优先使用竞争播放配置，并在自身停播尾波窗口外采信音乐活跃信号
+ * @param competingConfigCount - 竞争用途的活跃播放配置数量
+ * @param musicActive - 系统报告的音乐活跃状态
+ * @param lastOwnAudioActiveAtMs - 自身最近播放状态切换的单调时钟毫秒，0 表示尚未播放
+ * @param nowMs - 当前单调时钟毫秒
+ * @param graceMs - 自身停播尾波保护时长
+ * @returns 是否有其他音频正在播放
+ */
+internal fun hasOtherAudioAfterOwnPlayback(
+    competingConfigCount: Int,
+    musicActive: Boolean,
+    lastOwnAudioActiveAtMs: Long,
+    nowMs: Long,
+    graceMs: Long = OWN_AUDIO_STANDBY_GRACE_MS,
+): Boolean {
+    if (competingConfigCount > 0) return true
+    if (lastOwnAudioActiveAtMs > 0L && (nowMs - lastOwnAudioActiveAtMs) in 0L..graceMs) return false
+    return musicActive
+}
+
 /**
  * 判断本轮焦点丢失是否应在共存模式下忽略暂停
  * @param mode - 当前音频模式

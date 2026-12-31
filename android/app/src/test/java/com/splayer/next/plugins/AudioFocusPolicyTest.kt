@@ -9,6 +9,49 @@ import org.junit.Test
  * 三种互斥音频策略、迁移规则与系统申请门禁的纯判定单测
  */
 class AudioFocusPolicyTest {
+    /** 自身刚停播及保护窗口边界内，只有音乐活跃信号时忽略 HAL 尾波 */
+    @Test
+    fun ignoresMusicActiveWithinOwnStandbyGrace() {
+        for (elapsed in listOf(0L, 1L, 3_500L)) {
+            assertFalse(hasOtherAudioAfterOwnPlayback(0, true, 10_000L, 10_000L + elapsed))
+        }
+    }
+
+    /** 超出保护窗口后重新采信系统音乐活跃信号 */
+    @Test
+    fun usesMusicActiveAfterOwnStandbyGrace() {
+        assertTrue(hasOtherAudioAfterOwnPlayback(0, true, 10_000L, 13_501L))
+        assertFalse(hasOtherAudioAfterOwnPlayback(0, false, 10_000L, 13_501L))
+    }
+
+    /** 竞争配置不受自身尾波保护或系统音乐活跃信号影响 */
+    @Test
+    fun competingConfigurationAlwaysTakesPriority() {
+        assertTrue(hasOtherAudioAfterOwnPlayback(1, true, 10_000L, 10_001L))
+        assertTrue(hasOtherAudioAfterOwnPlayback(1, false, 10_000L, 10_001L))
+    }
+
+    /** 未曾播放时不能借尾波窗口忽略系统音乐活跃信号 */
+    @Test
+    fun usesMusicActiveWithoutOwnPlaybackHistory() {
+        assertTrue(hasOtherAudioAfterOwnPlayback(0, true, 0L, 1L))
+        assertFalse(hasOtherAudioAfterOwnPlayback(0, false, 0L, 1L))
+    }
+
+    /** 时钟回退不能误进入自身停播保护窗口 */
+    @Test
+    fun usesMusicActiveWhenClockMovesBackwards() {
+        assertTrue(hasOtherAudioAfterOwnPlayback(0, true, 10_000L, 9_999L))
+        assertFalse(hasOtherAudioAfterOwnPlayback(0, false, 10_000L, 9_999L))
+    }
+
+    /** 显式保护时长仍包含截止毫秒，并在下一毫秒失效 */
+    @Test
+    fun respectsExplicitStandbyGraceBoundary() {
+        assertFalse(hasOtherAudioAfterOwnPlayback(0, true, 100L, 125L, graceMs = 25L))
+        assertTrue(hasOtherAudioAfterOwnPlayback(0, true, 100L, 126L, graceMs = 25L))
+    }
+
     @Test
     fun parsesExclusiveModesAndMigratesLegacyResume() {
         assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("resume"))
