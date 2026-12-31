@@ -6,17 +6,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 音频共存策略的纯判定单测
- *
- * 默认打断后续播；共存模式只忽略其他媒体造成的永久焦点丢失，反复短暂提示仍压低输出而非暂停
+ * 三种互斥音频策略、迁移规则与系统申请门禁的纯判定单测
  */
 class AudioFocusPolicyTest {
     @Test
-    fun parsesKnownModesAndFallsBackToResume() {
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("resume"))
+    fun parsesExclusiveModesAndMigratesLegacyResume() {
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("resume"))
         assertEquals(AudioFocusMode.COEXIST, AudioFocusMode.fromWire("coexist"))
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire(null))
-        assertEquals(AudioFocusMode.RESUME, AudioFocusMode.fromWire("unknown"))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("system"))
+        assertEquals(AudioFocusMode.EXPERIMENTAL_RESUME, AudioFocusMode.fromWire("experimental"))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire(null))
+        assertEquals(AudioFocusMode.SYSTEM, AudioFocusMode.fromWire("unknown"))
+    }
+
+    /** 共存底层门禁在手动授权与实验账户都存在时也不申请焦点 */
+    @Test
+    fun coexistRejectsEveryLowLevelFocusAuthorization() {
+        val policy = AudioPolicyStateMachine(AudioFocusMode.COEXIST)
+        policy.transition(AudioPolicyEvent.IntentChanged(true))
+        assertFalse(policy.mayRequestFocus(userInitiated = true, compensationOwned = true))
+        assertEquals(FocusAcquisition.COEXIST, policy.acquisitionForPlayback())
     }
 
     @Test
@@ -31,7 +40,7 @@ class AudioFocusPolicyTest {
         )
         assertFalse(
             shouldKeepPlayingOnFocusLoss(
-                mode = AudioFocusMode.RESUME,
+                mode = AudioFocusMode.SYSTEM,
                 permanentLoss = true,
                 playing = true,
                 wantsPlay = true,
@@ -78,14 +87,6 @@ class AudioFocusPolicyTest {
         assertEquals(0.1f, outputVolumeOf(0.5f, ducked = true), 0.0001f)
         assertEquals(1f, outputVolumeOf(1.4f, ducked = false), 0.0001f)
         assertEquals(0f, outputVolumeOf(-1f, ducked = true), 0.0001f)
-    }
-
-    @Test
-    fun treatsMoreThanOnePlaybackConfigAsAnotherPlayer() {
-        assertFalse(hasOtherPlaybackAmongConfigs(0))
-        assertFalse(hasOtherPlaybackAmongConfigs(1))
-        assertTrue(hasOtherPlaybackAmongConfigs(2))
-        assertTrue(hasOtherPlaybackAmongConfigs(3))
     }
 
     @Test

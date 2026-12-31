@@ -71,6 +71,8 @@ export interface NativeLoadOptions {
   headers?: Record<string, string>;
   /** 载入后是否立即播放 */
   autoPlay?: boolean;
+  /** 是否由用户明确点播授权接管音频焦点 */
+  userInitiated?: boolean;
   /** 曲目令牌，事件回传用于竞态保护 */
   token: string;
   /** 根曲目在队列里的下标，用于给原生窗口内的重复曲目分配独立身份 */
@@ -79,6 +81,8 @@ export interface NativeLoadOptions {
 
 /** 载入结果 */
 export interface NativeLoadResult {
+  /** 原生装载就绪时的实际状态，焦点暂停不能由 autoPlay 推断为播放 */
+  state: NativePlaybackState;
   /** 解析出的时长毫秒 */
   duration: number;
   /** 音频编码信息，未知时为空串 */
@@ -399,8 +403,11 @@ export interface NativeResolveConfigOptions {
 export interface SplayerPlayerPlugin {
   /** 载入曲目 */
   load: (options: NativeLoadOptions) => Promise<NativeLoadResult>;
-  /** 开始或继续播放 */
-  play: () => Promise<void>;
+  /**
+   * 开始或继续播放，自动恢复不授权重新申请焦点
+   * @param options - 是否由用户明确要求播放
+   */
+  play: (options?: { userInitiated?: boolean }) => Promise<void>;
   /** 暂停 */
   pause: () => Promise<void>;
   /** 停止并释放当前曲目 */
@@ -459,7 +466,7 @@ export interface SplayerPlayerPlugin {
   setRepeatMode: (options: { mode: string }) => Promise<void>;
   /** 同步淡入淡出时长，0 表示不做动画直接切换音量 */
   setFadeDuration: (options: { duration: number }) => Promise<void>;
-  /** 同步音频共存模式，服务存活时立即切换 */
+  /** 同步三种互斥音频策略，服务存活时立即切换 */
   setAudioMode: (options: { mode: AndroidAudioMode }) => Promise<void>;
   /** 确认渲染层已接管播放错误，取消原生兜底跳下一首倒计时 */
   acknowledgeError: (options?: { token?: string }) => Promise<void>;

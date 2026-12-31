@@ -86,13 +86,18 @@ const descriptionText = computed(() =>
   t(props.item.descriptionKey ?? `settings.${props.item.key}.description`),
 );
 
+// 长选项显式独占下行，避免窄屏截断实验性等会影响选择的标签
+const isFullWidthSelect = computed(() => props.item.type === "select" && props.item.fullWidth);
+
 // 颜色控件自带色块 + 十六进制输入，最小宽度约 12.5rem，塞不进窄屏固定的 8rem 控件列，
 // 固定列宽会把整个控件向左顶出列外压住副标题，因此按内容撑开列宽（不超过整行宽度）；
 // 按钮形态的自定义控件同理，固定列宽会让长文案换行撑破固定高度
 const controlColumnClass = computed(() =>
-  props.item.type === "color" || props.item.controlAutoWidth === true
-    ? "w-auto max-w-full"
-    : "w-50 lt-md:w-32",
+  isFullWidthSelect.value
+    ? "w-full"
+    : props.item.type === "color" || props.item.controlAutoWidth === true
+      ? "w-auto max-w-full"
+      : "w-50 lt-md:w-32",
 );
 
 // 纯动作型条目（如「服务协议与隐私政策」）整行即按钮，右侧不再重复放一个同标签按钮
@@ -112,8 +117,9 @@ const isRowButton = computed(() => props.item.type === "button" && !!props.item.
       :is="isRowButton ? 'button' : 'div'"
       v-else
       :type="isRowButton ? 'button' : undefined"
-      class="flex items-center justify-between rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 lt-md:px-3 transition-all duration-300"
+      class="flex justify-between rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 lt-md:px-3 transition-all duration-300"
       :class="[
+        isFullWidthSelect ? 'flex-col items-stretch' : 'items-center',
         isRowButton && isCompactButton ? 'gap-2.5 py-2' : 'gap-4 py-3.5',
         highlightKey === item.key ? 'animate-highlight-pulse' : '',
         isRowButton

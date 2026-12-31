@@ -229,6 +229,8 @@ export interface LoadOptions {
   preparedId?: string;
   /** 是否自动播放，默认 true */
   autoPlay?: boolean;
+  /** 是否由用户明确点播授权接管 Android 音频焦点 */
+  userInitiated?: boolean;
   /** 已解析的网络音源应当重新取址的时间戳，单位为毫秒 */
   refreshAt?: number;
   /** 曲目展示时间轴上的加载起点，单位为毫秒 */
@@ -458,8 +460,12 @@ export interface PlayerApi {
   ): Promise<IpcResponse<LoadResult>>;
   /** 加载音频（本地路径或网络地址）；可选下发权威 meta 用于 SMTC/托盘 */
   load: (source: string, options?: LoadOptions) => Promise<IpcResponse<LoadResult>>;
-  /** 恢复播放 */
-  play: () => Promise<IpcResponse>;
+  /**
+   * 下发播放来源，Android 返回实际接受的播放状态
+   * @param options - 是否由用户明确要求播放
+   * @returns 调用结果及平台提供的实际状态
+   */
+  play: (options?: { userInitiated?: boolean }) => Promise<IpcResponse<{ state: PlayerState }>>;
   /** 暂停播放 */
   pause: () => Promise<IpcResponse>;
   /** 停止播放 */

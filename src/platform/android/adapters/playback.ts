@@ -1165,6 +1165,7 @@ const loadSource = async (
   const nativeOptions: NativeLoadOptions = {
     url: playableUrl,
     autoPlay,
+    userInitiated: options.userInitiated === true,
     token,
     ...(rootIndex >= 0 ? { queueIndex: rootIndex } : {}),
     ...(playableHeaders && Object.keys(playableHeaders).length > 0
@@ -1179,7 +1180,7 @@ const loadSource = async (
     notifyItemKeyListeners();
     currentLoadResult = result;
     lastDuration = Math.round(result.duration ?? 0);
-    currentState = autoPlay ? "playing" : "paused";
+    currentState = STATE_MAP[result.state];
 
     if (lastPosition > 0) {
       await playerPlugin.seek({ position: lastPosition }).catch((error: unknown) => {
@@ -1190,8 +1191,8 @@ const loadSource = async (
     if (isStale(token)) return { success: false, error: ErrorCode.LOAD_SUPERSEDED };
     if (streamingSession) {
       activeStreaming = streamingSession;
-      reportActiveStreaming("start", !autoPlay);
-      if (autoPlay) startStreamingProgress();
+      reportActiveStreaming("start", currentState !== "playing");
+      if (currentState === "playing") startStreamingProgress();
     }
 
     if (isLocalSource(source)) {
@@ -1399,14 +1400,20 @@ export const createPlayerApi = (): PlayerApi => {
       });
     },
 
-    play: async (): Promise<IpcResponse> => {
+    /**
+     * 下发播放来源，自动恢复不能获得用户接管焦点的授权
+     * @param options - 是否为用户明确播放
+     * @returns 原生调用结果
+     */
+    play: async (options): Promise<IpcResponse<{ state: PlayerState }>> => {
       try {
-        await playerPlugin.play();
-        currentState = "playing";
-        reportActiveStreaming("progress", false, "Unpause");
-        startStreamingProgress();
+        await playerPlugin.play({ userInitiated: options?.userInitiated === true });
+        const native = await playerPlugin.getStatus();
+        if (!isStale(native.token)) applyStatus(native);
+        reportActiveStreaming("progress", currentState !== "playing", "Unpause");
+        if (currentState === "playing") startStreamingProgress();
         confirmNativeState();
-        return { success: true };
+        return { success: true, data: { state: currentState } };
       } catch (error) {
         return { success: false, error: classifyNativeError(describeError(error)) };
       }

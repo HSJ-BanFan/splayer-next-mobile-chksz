@@ -132,9 +132,8 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
   播放开始时由 Media3 自动提升为前台服务，通知栏与锁屏控制由 Media3 生成
 - 音频焦点由 `SplayerPlaybackService` 自管：`setAudioAttributes(attributes, false)` 关闭 ExoPlayer 自管，
   `setHandleAudioBecomingNoisy(true)` 处理拔耳机；默认模式短暂丢失后留在焦点栈里等系统递回 `GAIN`，
-  永久丢失（视频应用请求 `AUDIOFOCUS_GAIN` 后请求会被移出焦点栈）则监听 `AudioPlaybackConfiguration`
-  播放活动，等对方停声或用户回到前台后重新申请焦点并自动续播；另提供唤醒后可以取消的设置项切换共存模式，
-  细节见下一节
+  永久丢失后请求会被移出焦点栈并作废，保留播放意愿；只有实验模式允许真实播放的打断进入有限补偿。
+  静默不能证明对方释放焦点，补偿申请仍可能抢占缓冲中的视频；具体预算与共存边界见下一节
 - 位置事件由服务内的 `Runnable` 每 200ms 推一次（5Hz），只在 `isPlaying` 时运行
 - FFT：`Visualizer` 绑定播放会话 id，取波形做「抽样 DFT」，输出 64 段归一化到 0..1；
   单声道数据同时填 `ldata` / `rdata`，渲染层按索引读取，缺失索引按 0 处理
@@ -154,70 +153,65 @@ PCM 备用槽位也没有交叉淡入，`transitionPrepared` 只能立即切歌�
 - 载入等待：`prepare()` 之后要等 `STATE_READY` 才 resolve，超时 15s 按失败返回，
   避免渲染层一直挂在 `loading`
 
-## 音频焦点与共存模式
+## 音频播放策略
 
-Android 设置分类「播放与音频共存」提供单选设置「音频共存策略」，键为
-`system.player.androidAudioMode`，写入共享配置默认值 `resume`：
+Android 设置的音频策略使用三个互斥选项，键为 system.player.androidAudioMode。
+默认值为 system，旧 resume、缺失与非法值迁移到 system，旧 coexist 保留。
+只有明确选择 experimental 才启用主动恢复。设置、备份、WebView 本地存储与原生偏好使用同一迁移规则。
 
-- `resume`（默认）：其他应用抢占或打断后暂停，结束后自动续播
-- `coexist`（实验性）：尽量与其他应用同时播放，仍受系统策略与 ROM 限制
+- system，跟随系统。临时失焦暂停，允许 duck 的提示把自身输出压到用户音量的 20%。
+  当前有效 GAIN 恢复播放或音量，仍受硬中断限制。永久 LOSS 放弃旧请求并使旧回调失效，
+  静默与前台变化不会主动申请，之后需明确播放。
+- coexist，允许同时播放。首次、重复、通知播放、自动加载、切歌、网络和错误恢复全部不申请焦点，
+  底层系统申请入口也拒绝共存。两种起播顺序都由此避免 SPlayer 主动驱逐其他媒体，可能发生叠音。
+- experimental，自动恢复。焦点行为与跟随系统相同，但真实播放遭永久打断后保留主动恢复资格。
+  公开 API 无法证明静默代表对方已释放焦点，较长缓冲视频仍可能被误判并打断。
 
-设置同步由 `src/platform/android/audio-mode.ts` 在配置加载完成后开始监听，并随设置变化调用
-`SplayerPlayer.setAudioMode`。原生侧写入 `SplayerPlayerBridge.audioMode` 与偏好
-`splayer_audio_focus`（不绑定播放服务，避免为存模式拉起前台通知）；服务存活时立即处理播放中切换，
-服务被系统重启时在 `onCreate` 先读回偏好。
+设置同步在配置加载完成后开始，变化通过 SplayerPlayer.setAudioMode 下发。
+原生偏好 splayer_audio_focus 不会为了保存设置启动播放服务；服务重启时先读取并迁移偏好。
 
-### 反应类型
+### 共存与硬中断
 
-焦点请求保留 `setWillPauseWhenDucked(true)`，让系统把 duck 请求交给服务监听器而不是自动压音量；
-服务收到后选择压低自身输出，而不是一律暂停：
+切入共存立即 abandon 旧请求并失效其 token，恢复此前 duck 的用户音量。
+用户仍希望播放且没有硬中断时，显式切入共存解除焦点暂停并无焦点续播。
+手动暂停不会因切换复活，通话、录音与闹钟的暂停也不会被清除。
+离开共存且没有焦点时暂停，切换本身不创建实验恢复账户，也不自动抢焦；之后明确播放可申请。
 
-- **允许 duck 的短暂提示**（`AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`）：只把 SPlayer 自身输出压到 20%，
-  不改系统媒体音量，保持播放与进度；收到 `AUDIOFOCUS_GAIN` 后恢复用户音量。对方不归还焦点时靠观察任务兜底，
-  连续安静 700ms 后恢复音量
-- **不允许 duck 的中断**（`AUDIOFOCUS_LOSS_TRANSIENT` / `AUDIOFOCUS_LOSS`）：来电、录音、闹钟等先暂停，
-  记录用户意图，收到 `GAIN` 后按 `wantsPlay` 自动续播；短暂丢失留在焦点栈等 `GAIN`，永久丢失
-  （其他媒体应用以 `GAIN` 抢占）会被移出焦点栈，此时通过 `AudioPlaybackCallback` 与巡检观察活跃播放配置：
-  先等自身音频轨停稳 400ms，观察到对方发声后再等其连续安静（前台 200ms / 后台 700ms），
-  然后重新申请焦点并续播；若视频还在启动或缓冲尚未出声，不会把焦点抢回来
-- 短暂丢失没等到 `GAIN` 时保留 1.5s 静默兜底；用户切回应用（`MainActivity.onResume`）会补一次检查，
-  永久丢失后按前台 200ms 去抖恢复；切回后台恢复后台去抖时长
-- 用户主动暂停、停止或手动开播清掉全部中断与观察状态；焦点暂停不改 `wantsPlay`，手动暂停后不会被自动拉起
+无焦点播放仍用 AudioManager.mode、非自身录音配置与 USAGE_ALARM 观察硬中断。
+多个原因必须全部解除，并连续安静 700ms 后才恢复同一有效意图的自身输出，恢复时不申请焦点。
+Android 12+ 和厂商策略可能仍淡化、静音或暂停无焦点播放；公开 API 可见性因 ROM 而异。
+共存空窗没有可靠的短暂提示 duck 回调，不保证这种提示也能被识别。
 
-### 共存模式（`coexist`）
+### 实验恢复账户与观察
 
-公开音频 API 的焦点回调只给出丢失类型，不提供「谁拿走了焦点」；活跃播放配置也不暴露归属与状态，
-因此共存模式按以下边界实现：
+服务复用 AudioPolicyStateMachine，唯一持有用户意图、策略代次、焦点权限、输出压制与硬原因集合。
+申请账户 FocusCompensation 保存 PlaybackIntent、policyGeneration、已用次数与下次申请时刻。
+独立观察 FocusCompensationWait 保存账户归属和连续静默起点。等待资格没有 30 秒到期，
+可覆盖两分钟以上的其他媒体；每秒复查处理公开 API 的尾波，不新增永久 wakelock。
 
-- 起播时若已有其他音频（`isMusicActive` 或闹钟用途活跃配置）就不申请焦点，直接同时播放并登记掉出焦点栈；
-  没有其他音频时仍申请焦点，以便继续接收来电、录音、闹钟与短暂提示的焦点事件
-- 持有焦点期间收到其他媒体应用的永久 `LOSS`：不暂停，继续播放并等待拿回焦点。掉出焦点栈后，
-  通过 `AudioPlaybackCallback` 与 500ms 巡检观察活跃播放配置；公开 API 拿不到配置归属，
-  SPlayer 播放时自身固定贡献一条配置，配置数大于 1 时视为还有其他播放器，属于尽力识别。
-  观察到对方发声后等其连续安静（前台 200ms / 后台 700ms）再重新申请焦点，播放不中断
-- 掉出焦点栈的空窗期没有焦点回调，只能尽力旁路识别：`AudioManager.mode` 为通话/通信/响铃、
-  存在非自身录音（按 `AudioRecordingConfiguration.clientAudioSessionId` 排除自身听歌识曲采集会话）、
-  活跃播放配置含 `USAGE_ALARM`；命中后先暂停，条件解除并连续安静 700ms 后恢复播放。
-  不同 ROM 对活跃录音与播放配置的可见性不同，识别不到时按未发生处理
-- 空窗期的短暂提示 duck 没有可靠公开信号，不额外承诺；主动抢回焦点才能继续监听，但会破坏共存
-- Android 12+ 与厂商策略仍可能在应用不占焦点时淡化、静音或暂停 SPlayer，共存只是尽力而为
+连续静默至少 2 秒且无硬中断时才可申请，账户最多三次，只有真实系统申请扣额度。
+失败后下次申请时刻为「失败时刻 + 2000ms × 已用次数」，同时继续满足静默确认。
+在持续静默与按秒调度的条件下，三次失败申请分别约在 2、4、8 秒发出。
+2 秒静默是保留的基线参数，退避也只是有限失败策略，未宣称最优。
 
-### 播放中切换模式
+成功 GAIN 停止观察但保留已用额度；同一意图再次有效永久失焦只能使用剩余额度，
+反复安静、活跃、回调或前台变化不能续充。暂停、停止、新意图、切歌、模式切换与销毁
+作废观察和账户。重新明确播放或新意图可以获得自己的额度。
 
-切换本身不改变当前播放/暂停，也不改变手动暂停的最高优先级：
+### 取消与验证边界
 
-- `resume` → `coexist`：正在播放就继续播，只改后续对媒体永久失去焦点的反应；若当前正因媒体永久抢占
-  暂停等待续播，切到共存会结束这次等待并保持暂停，不自动开播
-- `coexist` → `resume`：立即按默认模式处理。正在叠音时若活跃播放配置显示还有其他播放器，先暂停并进入等待，
-  对方安静后申请焦点续播，不主动抢焦点；已掉出焦点栈且当前安静则申请焦点，失败同样暂停等待；
-  提示 duck、旁路暂停与硬中断等待状态保持各自的恢复路径
-- 窄屏设置项归属 `android` 分类的 `androidPlayback` 段；桌面端不显示该设置，默认值为 `resume` 保持原行为
+焦点观察、静默收尾、网络恢复与错误跳曲绑定当前意图，旧任务不能操作后来的播放。
+物理请求使用独立 token 过滤迟到回调。MediaSession 的明确 Play、Pause 和 Stop 进入同一服务命令。
+自动换源和网络恢复不能绕过焦点及硬中断；冷启动自动加载在系统模式仍保持暂停。
+拔耳机撤销播放意图，普通缓冲和内部暂停保留意图。
 
-验证：
+状态与引擎效果分离参考官方
+[Media3 AudioFocusManager](https://github.com/androidx/media/blob/c2ad13e8f34b72c4b4bf63bfa0af811e0f129e14/libraries/common/src/main/java/androidx/media3/common/audio/AudioFocusManager.java)，
+SPlayer 自管策略，Exo 自动焦点关闭。
 
-- Kotlin 单测 `FocusRecoveryTest` 与 `AudioFocusPolicyTest`
-- 渲染层单测 `audio-mode.spec.ts`、`src/i18n/index.spec.ts`
-- 真机需分别覆盖 B 站/抖音真实播放、来电、录音、闹钟、拔耳机、Android 12+ 机型与模拟器不作为共存结论
+JVM 的 AudioFocusPolicyTest 与 FocusRecoveryServiceTest 验证实际服务、ExoPlayer、MediaSession、
+申请次数、输出意图和音量，不能证明声学输出。前端测试覆盖设置加载、导入、重置、持久迁移与桥接。
+设备验收需真实 UI 设置和起播，采集进度、焦点栈、日志与音频录制；仅 MediaSession PLAYING 不证明出声。
 
 ## 界面移动适配
 

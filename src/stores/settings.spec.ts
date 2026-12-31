@@ -151,7 +151,7 @@ describe("系统配置保存与重置", () => {
     settings.$reset();
     settings.$persist();
 
-    expect(settings.system.player.androidAudioMode).toBe("resume");
+    expect(settings.system.player.androidAudioMode).toBe("system");
     expect(settings.system.localLyric.repoDirs).toEqual([]);
     expect(settings.appearance.closeAction).toBe("hide");
     expect(settings.player.outputDevice).toBeNull();
@@ -165,7 +165,7 @@ describe("系统配置保存与重置", () => {
   it("恢复备份后应用重新读取的完整配置", async () => {
     const settings = useSettingsStore();
     const backup = populatedConfig();
-    backup.player.androidAudioMode = "resume";
+    backup.player.androidAudioMode = "resume" as never;
     mocks.replaceAll.mockResolvedValue(undefined);
     mocks.getAll.mockResolvedValueOnce(structuredClone(backup));
 
@@ -173,6 +173,6 @@ describe("系统配置保存与重置", () => {
 
     expect(mocks.replaceAll).toHaveBeenCalledWith({ any: "backup" });
     expect(settings.system.localLyric.repoDirs).toEqual(["D:/lyrics"]);
-    expect(settings.system.player.androidAudioMode).toBe("resume");
+    expect(settings.system.player.androidAudioMode).toBe("system");
   });
 });

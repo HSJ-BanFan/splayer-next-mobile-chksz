@@ -2749,10 +2749,11 @@
       "description": "Reading local music requires the audio permission; allow it in system settings, then rescan the library"
     },
     "androidAudioMode": {
-      "label": "Audio coexistence",
-      "description": "How playback reacts when other apps play audio. The default pauses on interruption and resumes after it ends; experimental coexistence keeps playing alongside other apps where possible, but some apps, system policies, or Android 12+ may still interrupt, duck, or mute SPlayer. Calls, recordings, and alarms pause playback (detected best-effort while coexisting), and short prompts that allow ducking only lower the music volume",
-      "resume": "Pause and resume (default)",
-      "coexist": "Play alongside others (experimental)"
+      "label": "Audio playback policy",
+      "description": "Follow system: play manually after another app takes over permanently. Allow simultaneous playback: audio may overlap. Automatic recovery: experimental silence detection may interrupt a buffering video. In simultaneous mode, music may not automatically lower for notification sounds.",
+      "system": "Follow system (default)",
+      "coexist": "Allow simultaneous playback",
+      "experimental": "Automatic recovery (experimental)"
     },
     "automixModels": {
       "beat": {

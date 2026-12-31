@@ -63,7 +63,7 @@ const finishCurrentTrack = async (generation?: number): Promise<void> => {
     if (repeatOne) {
       await restartCurrentTrack();
     } else {
-      await nextTrack();
+      await nextTrack(true, false);
     }
   } finally {
     if (endingGeneration === round) endingGeneration = undefined;

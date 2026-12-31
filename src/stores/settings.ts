@@ -22,6 +22,7 @@ import type { PluginMarketSource } from "@shared/types/plugin";
 import { ALL_PLATFORMS } from "@shared/types/platform";
 import { defaultMarketSources } from "@shared/defaults/plugin-api";
 import { defaultSystemConfig } from "@shared/defaults/settings";
+import { normalizeAndroidAudioMode } from "@shared/utils/androidAudioMode";
 import { setByPath } from "@shared/utils/path";
 import { isRegistryUrl } from "@shared/utils/market";
 import { DEFAULT_SKIP_TRACK_KEYWORDS } from "@/utils/preset/skipKeywords";
@@ -406,7 +407,18 @@ export const useSettingsStore = defineStore(
     ): void => {
       if (revision < latestApplied) return;
       latestApplied = revision;
-      deepAssign(target, snapshot);
+      if (target === system) {
+        const config = snapshot as SystemConfig;
+        deepAssign(target, {
+          ...config,
+          player: {
+            ...config.player,
+            androidAudioMode: normalizeAndroidAudioMode(config.player?.androidAudioMode),
+          },
+        } as T);
+      } else {
+        deepAssign(target, snapshot);
+      }
     };
 
     /**
@@ -491,7 +503,10 @@ export const useSettingsStore = defineStore(
      */
     const setSystem = async (keyPath: string, value: unknown): Promise<boolean> => {
       try {
-        const next = structuredClone(toRaw(value));
+        const next =
+          keyPath === "player.androidAudioMode"
+            ? normalizeAndroidAudioMode(value)
+            : structuredClone(toRaw(value));
         await queueWrite(async () => {
           await window.api.config.set(keyPath, next);
           latestApplied = ++readSequence;

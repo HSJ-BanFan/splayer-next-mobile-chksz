@@ -1,5 +1,6 @@
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { SystemConfig } from "@shared/types/settings";
+import { normalizeAndroidAudioMode } from "@shared/utils/androidAudioMode";
 import { getByPath, setByPath } from "@shared/utils/path";
 import { storePlugin } from "../plugins/store";
 import { deepMerge } from "./deep-merge";
@@ -52,12 +53,18 @@ const persist = (): void => {
 /**
  * 取完整配置
  *
- * 首次读取时与默认值深合并，保证新增配置项在旧用户处也有值
+ * 首次读取时补齐默认值并落盘旧音频策略迁移，导出和原生镜像使用同一值
  * @returns 完整配置对象，后续写入会原地修改同一实例
  */
 export const loadConfig = (): SystemConfig => {
   if (!config) {
-    config = deepMerge(defaultSystemConfig, readJsonStorage<unknown>(SETTINGS_STORAGE_KEY));
+    const stored = readJsonStorage<Partial<SystemConfig>>(SETTINGS_STORAGE_KEY);
+    config = deepMerge(defaultSystemConfig, stored);
+    const mode = normalizeAndroidAudioMode(stored?.player?.androidAudioMode);
+    config.player.androidAudioMode = mode;
+    if (stored && stored.player?.androidAudioMode !== mode) {
+      persist();
+    }
   }
   return config;
 };
@@ -75,16 +82,21 @@ export const getConfigValue = (keyPath: string): unknown => getByPath(loadConfig
  * @param value - 新值
  */
 export const setConfigValue = (keyPath: string, value: unknown): void => {
-  setByPath(loadConfig(), keyPath, value);
+  setByPath(
+    loadConfig(),
+    keyPath,
+    keyPath === "player.androidAudioMode" ? normalizeAndroidAudioMode(value) : value,
+  );
   persist();
 };
 
 /**
- * 用外部配置整盘替换，缺失字段由默认值补齐
+ * 用外部配置整盘替换，补齐缺失字段并迁移旧音频策略
  * @param raw - 外部配置，通常来自备份文件
  */
 export const replaceConfig = (raw: unknown): void => {
   config = deepMerge(defaultSystemConfig, raw);
+  config.player.androidAudioMode = normalizeAndroidAudioMode(config.player.androidAudioMode);
   persist();
 };
 

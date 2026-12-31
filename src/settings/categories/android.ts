@@ -47,12 +47,14 @@ const androidCategory: SettingCategory = {
         {
           key: "androidAudioMode",
           type: "select",
+          fullWidth: true,
           binding: { store: "settings", path: "system.player.androidAudioMode" },
           options: [
-            { value: "resume", labelKey: "settings.androidAudioMode.resume" },
+            { value: "system", labelKey: "settings.androidAudioMode.system" },
             { value: "coexist", labelKey: "settings.androidAudioMode.coexist" },
+            { value: "experimental", labelKey: "settings.androidAudioMode.experimental" },
           ],
-          defaultValue: "resume",
+          defaultValue: "system",
         },
       ],
     },

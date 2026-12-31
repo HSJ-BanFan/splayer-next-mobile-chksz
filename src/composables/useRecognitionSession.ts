@@ -70,7 +70,7 @@ export const useRecognitionSession = () => {
   const resumePlayback = (): void => {
     if (shouldResume) {
       shouldResume = false;
-      void player.play();
+      void player.play(false);
     }
   };
 

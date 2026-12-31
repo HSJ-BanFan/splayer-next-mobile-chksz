@@ -66,6 +66,8 @@ import i18n from "@/i18n";
 
 /** 加载运行时选项 */
 interface LoadRuntimeOptions {
+  /** 是否由用户明确点播，自动恢复与重播不授权接管焦点 */
+  userInitiated?: boolean;
   /** 待消费的原生预载槽位标识，仅用于首次加载尝试 */
   preparedId?: string;
   /** 是否抑制错误提示 */
@@ -121,6 +123,8 @@ let pauseInFlight = 0;
 let adoptedPendingStart = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
+/** 仅为当前媒体加载完成保留一次明确 Play，取消或首次加载失败后作废 */
+let pendingManualPlay: { revision: number; trackToken: number; loadToken?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
 /** 当前正在使用的歌曲缓存键，用于播放期故障时精确淘汰 */
 let activeSourceCacheKey: string | undefined;
@@ -226,7 +230,7 @@ const skipOnFailure = async (myToken: number, autoPlay = true, error?: string): 
     return;
   }
   setTimeout(() => {
-    if (myToken === trackToken) nextTrack(playRequested ?? autoPlay);
+    if (myToken === trackToken) nextTrack(playRequested ?? autoPlay, false);
   }, SKIP_ON_ERROR_DELAY_MS);
 };
 
@@ -274,7 +278,15 @@ export const load = async (
 ): Promise<LoadOutcome> => {
   const status = useStatusStore();
   const token = ++loadToken;
+  const ownerTrackToken = trackToken;
   const revision = intentRevision;
+  if (
+    pendingManualPlay?.trackToken === ownerTrackToken &&
+    pendingManualPlay.revision === revision &&
+    pendingManualPlay.loadToken === undefined
+  ) {
+    pendingManualPlay.loadToken = token;
+  }
   const pending: NonNullable<typeof pendingLoad> = {};
   pendingLoad = pending;
   // 切歌即清空 AB 循环（per-song 状态）
@@ -295,6 +307,7 @@ export const load = async (
       options.transitionResult ??
       (await window.api.player.load(source, {
         autoPlay,
+        userInitiated: options.userInitiated === true,
         meta,
         context: options.context,
         preparedId: options.preparedId,
@@ -349,10 +362,16 @@ export const load = async (
       } else if (options.startPosition != null) {
         status.position = playback.setCurrentTime(options.startPosition, { force: true });
       }
-      if (revision !== intentRevision) {
+      const userInitiated =
+        pendingManualPlay?.revision === intentRevision &&
+        pendingManualPlay.trackToken === ownerTrackToken &&
+        pendingManualPlay.loadToken === token;
+      if (revision !== intentRevision || userInitiated) {
         status.trackLoading = false;
-        if (playRequested && status.state === "paused") await play();
-        else if (playRequested === false && status.state === "playing") await pause();
+        if (playRequested && status.state === "paused") {
+          pendingManualPlay = undefined;
+          await play(userInitiated);
+        } else if (playRequested === false && status.state === "playing") await pause();
       }
       if (
         pending.ended !== undefined &&
@@ -369,6 +388,7 @@ export const load = async (
     if (result.error && !options.suppressErrorToast) handleError(result.error);
     return { ok: false, error: result.error, httpStatus: result.httpStatus };
   } finally {
+    if (pendingManualPlay?.loadToken === token) pendingManualPlay = undefined;
     if (pendingLoad === pending) pendingLoad = undefined;
     if (token === loadToken) status.trackLoading = false;
   }
@@ -523,6 +543,7 @@ const loadTrackSourceWithFallback = async (
   let refreshed = options.refreshing ?? false;
   let startPosition = options.startPosition;
   let lastFailure: LoadSourceResult | undefined;
+  let userInitiated = options.userInitiated === true;
   while (true) {
     useStatusStore().trackLoading = true;
     let resolutionError: string | undefined;
@@ -545,12 +566,14 @@ const loadTrackSourceWithFallback = async (
     if (!resolved) return lastFailure ?? { status: "unresolved", error: resolutionError };
     const result = await load(resolved.source, playRequested ?? true, track, {
       ...options,
+      userInitiated,
       resolved,
       preparedId,
       transitionResult,
       startPosition,
       suppressErrorToast: true,
     });
+    userInitiated = false;
     if (token !== trackToken) return { status: "cancelled" };
     if (result.ok) return { status: "loaded", source: resolved };
     lastFailure = {
@@ -716,8 +739,10 @@ const loadTrack = async (
   if (status.heartMode) heartMode.onTrackSelected(target);
   lyricLoader.beginLoad();
   resetForLoad(target.duration ?? 0, transitionResult?.data?.playback);
-  // 已准备的槽位由原生 load 接管；提前 stop 会连同备用槽一起释放
-  if (!transitionResult && !preloaded?.preparedId) void window.api.player.stop();
+  // Android prepare 直接替换媒体项，提前 stop 会放弃自动换曲仍持有的焦点
+  if (platform !== "android" && !transitionResult && !preloaded?.preparedId) {
+    void window.api.player.stop();
+  }
   try {
     const loaded = await loadTrackSourceWithFallback(target, {
       ...targetOptions,
@@ -1148,8 +1173,11 @@ export const recoverFromSourceFailure = async (
   return false;
 };
 
-/** 恢复播放 */
-export const play = async (): Promise<void> => {
+/**
+ * 恢复播放，自动恢复保留系统焦点门禁
+ * @param userInitiated - 是否由用户明确要求播放
+ */
+export const play = async (userInitiated = true): Promise<void> => {
   clearNetworkRecoveryRetry();
   const status = useStatusStore();
   // 恢复的到期立即停尚未落地时，首次手动播放也必须先完成停播并保持暂停
@@ -1159,7 +1187,12 @@ export const play = async (): Promise<void> => {
   const revision = ++intentRevision;
   playRequested = true;
   stoppedByUser = false;
-  if (status.trackLoading) return;
+  if (status.trackLoading) {
+    pendingManualPlay = userInitiated
+      ? { revision, trackToken, loadToken: pendingLoad ? loadToken : undefined }
+      : undefined;
+    return;
+  }
   const recoveryFailed = sourceRecovery?.token === trackToken && sourceRecovery.succeeded === false;
   if (
     (status.state === "stopped" ||
@@ -1171,6 +1204,7 @@ export const play = async (): Promise<void> => {
     const position = status.position < status.duration ? status.position : 0;
     await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
       startPosition: position || undefined,
+      userInitiated,
     });
     return;
   }
@@ -1178,8 +1212,12 @@ export const play = async (): Promise<void> => {
   const prev = status.state;
   status.state = "playing";
   playback.setPlaying(true);
-  const result = await window.api.player.play();
+  const result = await window.api.player.play({ userInitiated });
   if (token !== trackToken || revision !== intentRevision) return;
+  if (result.success && result.data) {
+    status.state = result.data.state;
+    playback.setPlaying(result.data.state === "playing");
+  }
   if (!result.success) {
     status.state = prev;
     playback.setPlaying(prev === "playing");
@@ -1203,11 +1241,12 @@ export const restartCurrentTrack = async (): Promise<void> => {
   const seeking = seek(0, true);
   const token = trackToken;
   if (!(await seeking) || token !== trackToken || !shouldContinuePlayback()) return;
-  const result = await window.api.player.play();
+  const result = await window.api.player.play({ userInitiated: false });
   if (token !== trackToken || !shouldContinuePlayback()) return;
   if (result.success) {
-    useStatusStore().state = "playing";
-    playback.setPlaying(true);
+    const state = result.data?.state ?? "playing";
+    useStatusStore().state = state;
+    playback.setPlaying(state === "playing");
   } else {
     await recoverFromSourceFailure(
       { error: result.error ?? ErrorCode.UNKNOWN, httpStatus: result.httpStatus, position: 0 },
@@ -1228,6 +1267,7 @@ export const togglePlay = (): void => {
 
 /** 暂停播放 */
 export const pause = async (): Promise<void> => {
+  pendingManualPlay = undefined;
   clearNetworkRecoveryRetry();
   beginAsyncPlaybackRequest();
   const intent = playRequested;
@@ -1255,6 +1295,7 @@ export const pause = async (): Promise<void> => {
 
 /** 作废在途加载和交接，防止迟到响应覆盖用户的新操作。 */
 export const invalidatePlaybackOperation = (): number => {
+  pendingManualPlay = undefined;
   loadToken++;
   pendingLoad = undefined;
   useStatusStore().transitioning = false;
@@ -1514,7 +1555,9 @@ export const playFrom = async (
   if (isSameTrack) {
     if (!status.isPlaying) play();
   } else {
-    await loadTrack(status.currentTrack, status.currentPlaybackContext);
+    await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
+      userInitiated: true,
+    });
   }
 };
 
@@ -1532,7 +1575,7 @@ const resumeAfterTagWrite = async (
   const result = await load(track.path, false, track);
   if (myToken !== trackToken || !result.ok) return;
   if (resumeMs > 0) await seek(resumeMs);
-  if (wasPlaying) await play();
+  if (wasPlaying) await play(false);
   scheduleNextTrackPreload();
 };
 
@@ -1623,7 +1666,9 @@ export const playHeartMode = async (
   // 心动 / FM 互斥
   status.fmMode = false;
   syncPlayMode();
-  await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
+    userInitiated: true,
+  });
 };
 
 /** 退出心动后的普通播放模式 */
@@ -1729,7 +1774,7 @@ export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boole
   status.fmMode = true;
   // 心动 / FM 互斥
   status.heartMode = false;
-  await loadTrack(track);
+  await loadTrack(track, undefined, true, { userInitiated: true });
   return true;
 };
 
@@ -1743,21 +1788,22 @@ export const dislikeFmTrack = async (): Promise<void> => {
   const playedSec = Math.max(0, Math.round(playback.getCurrentTime() / 1000));
   const next = await fm.dislikeCurrent(playedSec);
   if (!next || request !== asyncPlaybackGeneration || !status.fmMode) return;
-  await loadTrack(next);
+  await loadTrack(next, undefined, true, { userInitiated: true });
 };
 
 /**
  * 播放下一首
  * @param autoPlay - 是否自动播放
+ * @param userInitiated - 是否由用户明确切歌，曲尾与错误跳曲传 false
  */
-export const nextTrack = async (autoPlay = true): Promise<void> => {
+export const nextTrack = async (autoPlay = true, userInitiated = true): Promise<void> => {
   const status = useStatusStore();
   // 私人 FM
   if (status.fmMode) {
     const request = beginAsyncPlaybackRequest();
     const next = await fm.next();
     if (!next || request !== asyncPlaybackGeneration || !status.fmMode) return;
-    await loadTrack(next, undefined, autoPlay);
+    await loadTrack(next, undefined, autoPlay, { userInitiated });
     return;
   }
   // 普通队列推进同样作废在途的 FM / 心动异步请求
@@ -1784,7 +1830,9 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
       const lengthAfter = queue.queueLength.value;
       if (added > 0 || lengthAfter > lengthBefore) {
         status.playIndex = lengthBefore;
-        await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
+        await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay, {
+          userInitiated,
+        });
         return;
       }
     }
@@ -1801,7 +1849,7 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
   } else {
     status.playIndex++;
   }
-  await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay, { userInitiated });
 };
 
 /** 曲目路径是否指向本地文件，流媒体与在线地址都不带本地歌词 */
@@ -2070,7 +2118,7 @@ export const trySmartTransition = async (
           result.error ?? "备用槽位未命中或播放器状态已变化",
         );
       }
-      if (result.error) await nextTrack();
+      if (result.error) await nextTrack(true, false);
       return;
     }
     if (
@@ -2079,7 +2127,7 @@ export const trySmartTransition = async (
       queue.queue.value[candidate.index]?.id !== candidate.track.id
     ) {
       console.warn("[player:transition] 队列或预载槽位已变化，重新加载下一曲");
-      await nextTrack();
+      await nextTrack(true, false);
       return;
     }
     onTrackEnded(false);
@@ -2122,7 +2170,9 @@ export const playAtIndex = async (index: number): Promise<void> => {
   // 退出 FM
   status.fmMode = false;
   status.playIndex = index;
-  await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
+    userInitiated: true,
+  });
 };
 
 /** 播放上一首，首位时回绕到末尾 */
@@ -2132,7 +2182,9 @@ export const prevTrack = async (): Promise<void> => {
   if (queue.queueLength.value === 0) return;
   beginAsyncPlaybackRequest();
   status.playIndex = status.playIndex > 0 ? status.playIndex - 1 : queue.queueLength.value - 1;
-  await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
+    userInitiated: true,
+  });
 };
 
 /** 队列播放结束，通知主进程停止并更新状态 */
@@ -2403,7 +2455,7 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   consecutiveFailures = 0;
   explainedError = undefined;
   status.playIndex = insertToQueue(item, undefined, context);
-  await loadTrack(item, context);
+  await loadTrack(item, context, true, { userInitiated: true });
 };
 
 /**
