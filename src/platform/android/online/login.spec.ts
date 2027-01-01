@@ -5,6 +5,8 @@ const http = vi.hoisted(() => ({
   setCookies: vi.fn(async (_options: Record<string, unknown>) => undefined),
   request: vi.fn(),
   clearCookies: vi.fn(async () => undefined),
+  getNeteaseSession: vi.fn(async () => ({ generation: 0, cookies: {} })),
+  switchNeteaseSession: vi.fn(async () => ({ generation: 1, cookies: {} })),
 }));
 
 const callNetease = vi.hoisted(() => vi.fn());
@@ -113,6 +115,30 @@ describe("Android 网易云登录", () => {
       error: LOGIN_ERROR.noCredential,
     });
     expect(http.setCookies).not.toHaveBeenCalled();
+  });
+
+  it("登录页晚到结果不能覆盖手动写入的新账号", async () => {
+    let complete!: (value: { cookie: string }) => void;
+    http.openNeteaseLogin.mockReturnValue(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const oldLogin = api.openLoginWeb("netease");
+    await vi.advanceTimersByTimeAsync(0);
+    await api.setCookie("netease", "MUSIC_U=new-account");
+    complete({ cookie: "MUSIC_U=late-old" });
+    await expect(oldLogin).resolves.toMatchObject({ ok: false, error: LOGIN_ERROR.network });
+    expect(http.setCookies).toHaveBeenCalledTimes(1);
+    expect(http.setCookies.mock.lastCall![0].cookie).toBe("MUSIC_U=new-account");
+  });
+
+  it("取消登录保持干净状态，常规登出要求保留游客字段", async () => {
+    http.openNeteaseLogin.mockResolvedValue({ canceled: true });
+    await api.openLoginWeb("netease");
+    expect(http.switchNeteaseSession).toHaveBeenCalledWith({ keepGuest: false });
+    await api.clearSession("netease");
+    expect(http.switchNeteaseSession).toHaveBeenLastCalledWith({ keepGuest: true });
   });
 });
 

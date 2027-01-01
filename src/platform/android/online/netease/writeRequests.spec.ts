@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import matrix from "@shared/fixtures/netease-write-requests.json";
 
 const native = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("../../plugins/http", () => ({ httpPlugin: native }));
+vi.mock("../../plugins/http", () => ({
+  httpPlugin: {
+    ...native,
+    getNeteaseSession: vi.fn(async () => ({
+      generation: 0,
+      cookies: { MUSIC_U: "existing-account" },
+    })),
+  },
+}));
 
 import { callNetease } from "./api";
 import { clearCookieMirror } from "./session";

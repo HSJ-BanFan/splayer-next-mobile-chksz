@@ -133,6 +133,13 @@ class SplayerHttpPlugin : Plugin() {
                     }
                 }
             }
+            val parsedUrl = url.toHttpUrlOrNull()
+            if (parsedUrl != null && isNeteaseHost(parsedUrl.host)) {
+                val snapshot = cookieJar.neteaseSnapshot()
+                val generation = call.getLong("neteaseGeneration") ?: snapshot.generation
+                cookieJar.requireNeteaseGeneration(generation)
+                requestBuilder.tag(NeteaseSessionGeneration::class.java, NeteaseSessionGeneration(generation, snapshot.cookies["MUSIC_U"] ?: ""))
+            }
             request = requestBuilder.method(method, requestBody).build()
             saveTarget = resolveSaveTarget(call.getObject("saveTo"))
             timeoutMs = call.getLong("timeoutMs") ?: DEFAULT_TIMEOUT_MS
@@ -143,6 +150,9 @@ class SplayerHttpPlugin : Plugin() {
             maxBodyBytes = requestedMaxBytes.coerceIn(1L, MAX_INLINE_BYTES)
         } catch (error: IllegalArgumentException) {
             call.reject("非法的请求参数：${error.message}")
+            return
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话已切换", error)
             return
         }
 
@@ -201,6 +211,9 @@ class SplayerHttpPlugin : Plugin() {
                             payload.put("savedPath", savedPath ?: JSONObject.NULL)
                             payload.put("savedBytes", savedFile?.bytes ?: 0L)
                             payload.put("finalUrl", result.request.url.toString())
+                            request.tag(NeteaseSessionGeneration::class.java)?.let {
+                                cookieJar.requireNeteaseOwner(it)
+                            }
                             call.resolve(payload)
                         } catch (error: BoundedRead.LimitExceededException) {
                             call.reject(
@@ -235,6 +248,41 @@ class SplayerHttpPlugin : Plugin() {
     }
 
     /**
+     * 获取网易云原生凭据与当前账号代次
+     * @param call - Capacitor 调用
+     */
+    @PluginMethod
+    fun getNeteaseSession(call: PluginCall) {
+        try {
+            call.resolve(sessionPayload(cookieJar.neteaseSnapshot()))
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话读取失败", error)
+        }
+    }
+
+    /**
+     * 仅切换网易云会话并返回原子快照
+     * @param call - keepGuest 为 true 时保留合法 MUSIC_A 与 deviceId
+     */
+    @PluginMethod
+    fun switchNeteaseSession(call: PluginCall) {
+        try {
+            call.resolve(sessionPayload(cookieJar.switchNeteaseSession(call.getBoolean("keepGuest") == true)))
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话切换失败", error)
+        }
+    }
+
+    /**
+     * 将原生会话快照转换为桥接数据
+     * @param snapshot - 当前代次与凭据
+     * @returns JS 会话快照
+     */
+    private fun sessionPayload(snapshot: NeteaseSessionSnapshot): JSObject = JSObject()
+        .put("generation", snapshot.generation)
+        .put("cookies", JSONObject(snapshot.cookies))
+
+    /**
      * 把渲染层拿到的 cookie 串写入持久 cookie 罐
      *
      * 参数：`url`（作用域地址）、`cookie`（`a=1; b=2` 形式，可带 `expires` 之外的必要键值）。
@@ -261,7 +309,12 @@ class SplayerHttpPlugin : Plugin() {
             return
         }
         try {
-            cookieJar.saveFromResponse(httpUrl, cookies)
+            if (isNeteaseHost(httpUrl.host)) {
+                val generation = call.getLong("neteaseGeneration") ?: cookieJar.neteaseSnapshot().generation
+                cookieJar.saveNeteaseCookies(generation, cookies)
+            } else {
+                cookieJar.saveFromResponse(httpUrl, cookies)
+            }
             call.resolve()
         } catch (error: Exception) {
             call.reject(error.message ?: "写入 Cookie 失败", error)
@@ -276,6 +329,15 @@ class SplayerHttpPlugin : Plugin() {
      */
     @PluginMethod
     fun openNeteaseLogin(call: PluginCall) {
+        try {
+            val generation = call.getLong("neteaseGeneration")
+                ?: cookieJar.switchNeteaseSession(false).generation
+            call.data.put("neteaseGeneration", generation)
+            cookieJar.requireNeteaseGeneration(generation)
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话已切换", error)
+            return
+        }
         startActivityForResult(
             call,
             Intent(context, NeteaseLoginActivity::class.java),
@@ -290,6 +352,13 @@ class SplayerHttpPlugin : Plugin() {
      */
     @ActivityCallback
     private fun handleNeteaseLoginResult(call: PluginCall, result: ActivityResult) {
+        val generation = call.getLong("neteaseGeneration") ?: return
+        try {
+            cookieJar.requireNeteaseGeneration(generation)
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话已切换", error)
+            return
+        }
         if (result.resultCode != Activity.RESULT_OK) {
             call.resolve(JSObject().put("canceled", true))
             return
@@ -301,19 +370,15 @@ class SplayerHttpPlugin : Plugin() {
         }
         val httpUrl = NeteaseLoginActivity.COOKIE_URL.toHttpUrlOrNull()
         if (httpUrl != null) {
-            setCookiesFromHeader(httpUrl, cookie)
+            val cookies = NativeCookiePolicy.parseScopedCookies(httpUrl, cookie)
+            try {
+                cookieJar.saveNeteaseCookies(generation, cookies)
+            } catch (error: IOException) {
+                call.reject(error.message ?: "网易云会话已切换", error)
+                return
+            }
         }
         call.resolve(JSObject().put("cookie", cookie))
-    }
-
-    /**
-     * 把 Set-Cookie 形式的分号串解析为 Cookie 并写入罐
-     * @param httpUrl - cookie 作用域
-     * @param cookie - 分号分隔的键值串
-     */
-    private fun setCookiesFromHeader(httpUrl: HttpUrl, cookie: String) {
-        val cookies = NativeCookiePolicy.parseScopedCookies(httpUrl, cookie)
-        cookieJar.saveFromResponse(httpUrl, cookies)
     }
 
     /**

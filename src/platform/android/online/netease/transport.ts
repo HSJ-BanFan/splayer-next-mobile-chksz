@@ -27,6 +27,9 @@ import {
   randomHex,
   randomLetters,
   syncCookieMirror,
+  assertSessionOwner,
+  getRequestSession,
+  getCookie,
 } from "./session";
 import type { NeteaseResponse, RequestFn, RequestOptions } from "./types";
 import { isRecord } from "./types";
@@ -273,8 +276,13 @@ export const request: RequestFn = async (
   data: Record<string, unknown>,
   options: RequestOptions = {},
 ) => {
+  const owner = options.sessionOwner ?? (await getRequestSession());
+  assertSessionOwner(owner);
+  const account = getCookie("MUSIC_U");
   const crypto = options.crypto ?? "eapi";
   const encrypted = await encryptRequest(uri, data, crypto, options);
+  assertSessionOwner(owner);
+  if (account !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
 
   let response: Awaited<ReturnType<typeof httpPlugin.request>>;
   try {
@@ -284,6 +292,7 @@ export const request: RequestFn = async (
       headers: encrypted.headers,
       body: encrypted.body,
       timeoutMs: REQUEST_TIMEOUT_MS,
+      neteaseGeneration: owner.generation,
       ...(options.retry === false ? { singleSubmission: true } : {}),
     });
   } catch (error) {
@@ -294,10 +303,15 @@ export const request: RequestFn = async (
     });
   }
 
+  assertSessionOwner(owner);
+  if (account !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
   const setCookie = splitSetCookie(response.headers["set-cookie"]);
-  syncCookieMirror(setCookie);
+  syncCookieMirror(setCookie, owner);
+  const responseAccount = getCookie("MUSIC_U");
 
   const parsed = await parseResponse(response.body, response.headers["x-aeapi-gzip"]);
+  assertSessionOwner(owner);
+  if (responseAccount !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
   const body = parsed ? upgradeMediaUrls(parsed) : null;
   if (!body) {
     const status = response.status >= 400 ? response.status : 502;

@@ -8,6 +8,7 @@
 import { md5Hex } from "../../crypto/md5";
 import type { NeteaseModule, NeteaseResponse } from "../types";
 import { numberParam, stringParam } from "../types";
+import { registerAnonymous } from "../guest";
 
 /**
  * 登录成功后把 avatarImgId_str 改名为 avatarImgIdStr，并把 set-cookie 回填给渲染层
@@ -227,6 +228,7 @@ const deviceinfoCenterUpload: NeteaseModule = (query, request) =>
 
 /** 登录与会话接口表 */
 export const loginModules: Record<string, NeteaseModule> = {
+  register_anonimous: registerAnonymous,
   login,
   login_cellphone: loginCellphone,
   login_status: loginStatus,
