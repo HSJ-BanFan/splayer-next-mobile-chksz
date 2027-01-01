@@ -1,0 +1,910 @@
+{
+  "schemaVersion": 1,
+  "scope": "a870与最终52同包保留数据、干净生产页面的顺序整包内存对照",
+  "independentValidation": "passed-input-completeness-not-performance-gate",
+  "before": {
+    "phase": "before",
+    "sourceSha": "a8706f06ee46439f886924070a40cb03106c2ce9",
+    "apkSha256": "16b2b4094979a91ea50c921473963494826d1e3709c99977163c090cb80ef8c3",
+    "started": "2027-01-01T10:27:22.996Z",
+    "completeSource": "full-apk-memory-before-complete.json",
+    "cycles": 40,
+    "closedChecks": {
+      "checks": 40,
+      "rowTargetsZero": true,
+      "transcriptTargetsZero": true,
+      "emptyObserverInstancesZero": true,
+      "errorsZero": true
+    },
+    "groups": [
+      {
+        "scheduledSeconds": 0,
+        "beganMs": 530,
+        "endedMs": 26999,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 90,
+        "beganMs": 90510,
+        "endedMs": 115234,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 300,
+        "beganMs": 300505,
+        "endedMs": 324320,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 540,
+        "beganMs": 540559,
+        "endedMs": 563960,
+        "cycles": 10
+      }
+    ],
+    "samples": [
+      {
+        "phase": "before",
+        "label": "60s",
+        "elapsedMs": 62211,
+        "actualSeconds": 62.211,
+        "cycles": 10,
+        "main": {
+          "pss": {
+            "KiB": 156513,
+            "MiB": 152.845
+          },
+          "native": {
+            "KiB": 22308,
+            "MiB": 21.785
+          },
+          "java": {
+            "KiB": 23820,
+            "MiB": 23.262
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 258894,
+            "MiB": 252.826
+          },
+          "native": {
+            "KiB": 1504,
+            "MiB": 1.469
+          },
+          "java": {
+            "KiB": 512,
+            "MiB": 0.5
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 415407,
+            "MiB": 405.671
+          },
+          "native": {
+            "KiB": 23812,
+            "MiB": 23.254
+          },
+          "java": {
+            "KiB": 24332,
+            "MiB": 23.762
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 20
+        },
+        "openState": {
+          "observers": 1,
+          "rows": 0,
+          "transcripts": 0,
+          "virtualRows": 0,
+          "imageElements": 20,
+          "renderedVoice": 0
+        }
+      },
+      {
+        "phase": "before",
+        "label": "300s",
+        "elapsedMs": 326830,
+        "actualSeconds": 326.83,
+        "cycles": 30,
+        "main": {
+          "pss": {
+            "KiB": 155528,
+            "MiB": 151.883
+          },
+          "native": {
+            "KiB": 22380,
+            "MiB": 21.855
+          },
+          "java": {
+            "KiB": 22276,
+            "MiB": 21.754
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 251417,
+            "MiB": 245.524
+          },
+          "native": {
+            "KiB": 1508,
+            "MiB": 1.473
+          },
+          "java": {
+            "KiB": 624,
+            "MiB": 0.609
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 406945,
+            "MiB": 397.407
+          },
+          "native": {
+            "KiB": 23888,
+            "MiB": 23.328
+          },
+          "java": {
+            "KiB": 22900,
+            "MiB": 22.363
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 60
+        },
+        "openState": {
+          "observers": 1,
+          "rows": 0,
+          "transcripts": 0,
+          "virtualRows": 0,
+          "imageElements": 20,
+          "renderedVoice": 0
+        }
+      },
+      {
+        "phase": "before",
+        "label": "600s",
+        "elapsedMs": 602369,
+        "actualSeconds": 602.369,
+        "cycles": 40,
+        "main": {
+          "pss": {
+            "KiB": 152464,
+            "MiB": 148.891
+          },
+          "native": {
+            "KiB": 22072,
+            "MiB": 21.555
+          },
+          "java": {
+            "KiB": 19820,
+            "MiB": 19.355
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 281911,
+            "MiB": 275.304
+          },
+          "native": {
+            "KiB": 1516,
+            "MiB": 1.48
+          },
+          "java": {
+            "KiB": 624,
+            "MiB": 0.609
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 434375,
+            "MiB": 424.194
+          },
+          "native": {
+            "KiB": 23588,
+            "MiB": 23.035
+          },
+          "java": {
+            "KiB": 20444,
+            "MiB": 19.965
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 80
+        },
+        "openState": {
+          "observers": 1,
+          "rows": 0,
+          "transcripts": 0,
+          "virtualRows": 0,
+          "imageElements": 20,
+          "renderedVoice": 0
+        }
+      }
+    ],
+    "apiObservedCountsAllCycles": [20],
+    "apiSourcesAllCycles": ["builtin:netease"],
+    "preparation": {
+      "trackId": "347230",
+      "source": "netease",
+      "viewport": [392, 851],
+      "pixelRatio": 2.75,
+      "visibility": "visible",
+      "productionPage": true,
+      "metadataReadThrough": true
+    },
+    "installation": {
+      "installSucceeded": true,
+      "preservedData": true,
+      "uninstallOrClear": false,
+      "launchSucceeded": true
+    },
+    "attribution": {
+      "source": "before-process-attribution.txt",
+      "sha256": "5127a0de325a245bdbdaf66c4a7f65f0022557f6ee7f78f97b8bb25d66b4d24f",
+      "qaMainBoundSandboxService": true,
+      "knownSandboxProcesses": 1,
+      "ownedByQaPackage": 1,
+      "sampledWebviewsExpected": 1,
+      "note": "ActivityManager隔离进程服务归属于QA主包；单次归属记录加monitor每组/采样PID与前台检查，不冒充每秒重新验证"
+    }
+  },
+  "after": {
+    "phase": "after",
+    "sourceSha": "52feb81c0b33fb6a810b85b25886f92513835757",
+    "apkSha256": "2cdfb78fa75bd6541b8e03f6fdedca096378d42acc2bac423324c698d0b0d29f",
+    "started": "2027-01-01T10:40:09.007Z",
+    "completeSource": "full-apk-memory-after-complete.json",
+    "cycles": 40,
+    "closedChecks": {
+      "checks": 40,
+      "rowTargetsZero": true,
+      "transcriptTargetsZero": true,
+      "emptyObserverInstancesZero": true,
+      "errorsZero": true
+    },
+    "groups": [
+      {
+        "scheduledSeconds": 0,
+        "beganMs": 479,
+        "endedMs": 31476,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 90,
+        "beganMs": 90458,
+        "endedMs": 119056,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 300,
+        "beganMs": 300426,
+        "endedMs": 328321,
+        "cycles": 10
+      },
+      {
+        "scheduledSeconds": 540,
+        "beganMs": 540380,
+        "endedMs": 566864,
+        "cycles": 10
+      }
+    ],
+    "samples": [
+      {
+        "phase": "after",
+        "label": "60s",
+        "elapsedMs": 62277,
+        "actualSeconds": 62.277,
+        "cycles": 10,
+        "main": {
+          "pss": {
+            "KiB": 151594,
+            "MiB": 148.041
+          },
+          "native": {
+            "KiB": 23036,
+            "MiB": 22.496
+          },
+          "java": {
+            "KiB": 20588,
+            "MiB": 20.105
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 213080,
+            "MiB": 208.086
+          },
+          "native": {
+            "KiB": 1504,
+            "MiB": 1.469
+          },
+          "java": {
+            "KiB": 512,
+            "MiB": 0.5
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 364674,
+            "MiB": 356.127
+          },
+          "native": {
+            "KiB": 24540,
+            "MiB": 23.965
+          },
+          "java": {
+            "KiB": 21100,
+            "MiB": 20.605
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 20
+        },
+        "openState": {
+          "observers": 3,
+          "rows": 9,
+          "transcripts": 0,
+          "virtualRows": 9,
+          "imageElements": 9,
+          "renderedVoice": 0
+        }
+      },
+      {
+        "phase": "after",
+        "label": "300s",
+        "elapsedMs": 330762,
+        "actualSeconds": 330.762,
+        "cycles": 30,
+        "main": {
+          "pss": {
+            "KiB": 150813,
+            "MiB": 147.278
+          },
+          "native": {
+            "KiB": 23604,
+            "MiB": 23.051
+          },
+          "java": {
+            "KiB": 18876,
+            "MiB": 18.434
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 232225,
+            "MiB": 226.782
+          },
+          "native": {
+            "KiB": 1508,
+            "MiB": 1.473
+          },
+          "java": {
+            "KiB": 624,
+            "MiB": 0.609
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 383038,
+            "MiB": 374.061
+          },
+          "native": {
+            "KiB": 25112,
+            "MiB": 24.523
+          },
+          "java": {
+            "KiB": 19500,
+            "MiB": 19.043
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 60
+        },
+        "openState": {
+          "observers": 3,
+          "rows": 9,
+          "transcripts": 0,
+          "virtualRows": 9,
+          "imageElements": 13,
+          "renderedVoice": 0
+        }
+      },
+      {
+        "phase": "after",
+        "label": "600s",
+        "elapsedMs": 601854,
+        "actualSeconds": 601.854,
+        "cycles": 40,
+        "main": {
+          "pss": {
+            "KiB": 147857,
+            "MiB": 144.392
+          },
+          "native": {
+            "KiB": 22928,
+            "MiB": 22.391
+          },
+          "java": {
+            "KiB": 16592,
+            "MiB": 16.203
+          }
+        },
+        "webview": {
+          "pss": {
+            "KiB": 226973,
+            "MiB": 221.653
+          },
+          "native": {
+            "KiB": 1516,
+            "MiB": 1.48
+          },
+          "java": {
+            "KiB": 624,
+            "MiB": 0.609
+          }
+        },
+        "total": {
+          "pss": {
+            "KiB": 374830,
+            "MiB": 366.045
+          },
+          "native": {
+            "KiB": 24444,
+            "MiB": 23.871
+          },
+          "java": {
+            "KiB": 17216,
+            "MiB": 16.813
+          }
+        },
+        "realApi": {
+          "sort": "hot",
+          "source": "builtin:netease",
+          "page": 1,
+          "listCount": 20,
+          "pureVoiceCount": 0,
+          "callCount": 80
+        },
+        "openState": {
+          "observers": 3,
+          "rows": 9,
+          "transcripts": 0,
+          "virtualRows": 9,
+          "imageElements": 9,
+          "renderedVoice": 0
+        }
+      }
+    ],
+    "apiObservedCountsAllCycles": [20],
+    "apiSourcesAllCycles": ["builtin:netease"],
+    "preparation": {
+      "trackId": "347230",
+      "source": "netease",
+      "viewport": [392, 851],
+      "pixelRatio": 2.75,
+      "visibility": "visible",
+      "productionPage": true,
+      "metadataReadThrough": true
+    },
+    "installation": {
+      "installSucceeded": true,
+      "preservedData": true,
+      "uninstallOrClear": false,
+      "launchSucceeded": true,
+      "cleanProductionAssets": true
+    },
+    "attribution": {
+      "source": "after-process-attribution.txt",
+      "sha256": "a05ed830442c79eb666c016ee6f6f5edc1f709ab1ef40e8ef63c3835b89b438e",
+      "qaMainBoundSandboxService": true,
+      "knownSandboxProcesses": 1,
+      "ownedByQaPackage": 1,
+      "sampledWebviewsExpected": 1,
+      "note": "ActivityManager隔离进程服务归属于QA主包；单次归属记录加monitor每组/采样PID与前台检查，不冒充每秒重新验证"
+    }
+  },
+  "afterMinusBefore": [
+    {
+      "label": "60s",
+      "main": {
+        "pss": {
+          "KiB": -4919,
+          "MiB": -4.804
+        },
+        "native": {
+          "KiB": 728,
+          "MiB": 0.711
+        },
+        "java": {
+          "KiB": -3232,
+          "MiB": -3.156
+        }
+      },
+      "webview": {
+        "pss": {
+          "KiB": -45814,
+          "MiB": -44.74
+        },
+        "native": {
+          "KiB": 0,
+          "MiB": 0
+        },
+        "java": {
+          "KiB": 0,
+          "MiB": 0
+        }
+      },
+      "total": {
+        "pss": {
+          "KiB": -50733,
+          "MiB": -49.544
+        },
+        "native": {
+          "KiB": 728,
+          "MiB": 0.711
+        },
+        "java": {
+          "KiB": -3232,
+          "MiB": -3.156
+        }
+      }
+    },
+    {
+      "label": "300s",
+      "main": {
+        "pss": {
+          "KiB": -4715,
+          "MiB": -4.604
+        },
+        "native": {
+          "KiB": 1224,
+          "MiB": 1.195
+        },
+        "java": {
+          "KiB": -3400,
+          "MiB": -3.32
+        }
+      },
+      "webview": {
+        "pss": {
+          "KiB": -19192,
+          "MiB": -18.742
+        },
+        "native": {
+          "KiB": 0,
+          "MiB": 0
+        },
+        "java": {
+          "KiB": 0,
+          "MiB": 0
+        }
+      },
+      "total": {
+        "pss": {
+          "KiB": -23907,
+          "MiB": -23.347
+        },
+        "native": {
+          "KiB": 1224,
+          "MiB": 1.195
+        },
+        "java": {
+          "KiB": -3400,
+          "MiB": -3.32
+        }
+      }
+    },
+    {
+      "label": "600s",
+      "main": {
+        "pss": {
+          "KiB": -4607,
+          "MiB": -4.499
+        },
+        "native": {
+          "KiB": 856,
+          "MiB": 0.836
+        },
+        "java": {
+          "KiB": -3228,
+          "MiB": -3.152
+        }
+      },
+      "webview": {
+        "pss": {
+          "KiB": -54938,
+          "MiB": -53.65
+        },
+        "native": {
+          "KiB": 0,
+          "MiB": 0
+        },
+        "java": {
+          "KiB": 0,
+          "MiB": 0
+        }
+      },
+      "total": {
+        "pss": {
+          "KiB": -59545,
+          "MiB": -58.149
+        },
+        "native": {
+          "KiB": 856,
+          "MiB": 0.836
+        },
+        "java": {
+          "KiB": -3228,
+          "MiB": -3.152
+        }
+      }
+    }
+  ],
+  "fiveToTenMinutes": {
+    "before": {
+      "main": {
+        "pss": {
+          "KiB": -3064,
+          "MiB": -2.992
+        },
+        "native": {
+          "KiB": -308,
+          "MiB": -0.301
+        },
+        "java": {
+          "KiB": -2456,
+          "MiB": -2.398
+        }
+      },
+      "webview": {
+        "pss": {
+          "KiB": 30494,
+          "MiB": 29.779
+        },
+        "native": {
+          "KiB": 8,
+          "MiB": 0.008
+        },
+        "java": {
+          "KiB": 0,
+          "MiB": 0
+        }
+      },
+      "total": {
+        "pss": {
+          "KiB": 27430,
+          "MiB": 26.787
+        },
+        "native": {
+          "KiB": -300,
+          "MiB": -0.293
+        },
+        "java": {
+          "KiB": -2456,
+          "MiB": -2.398
+        }
+      }
+    },
+    "after": {
+      "main": {
+        "pss": {
+          "KiB": -2956,
+          "MiB": -2.887
+        },
+        "native": {
+          "KiB": -676,
+          "MiB": -0.66
+        },
+        "java": {
+          "KiB": -2284,
+          "MiB": -2.23
+        }
+      },
+      "webview": {
+        "pss": {
+          "KiB": -5252,
+          "MiB": -5.129
+        },
+        "native": {
+          "KiB": 8,
+          "MiB": 0.008
+        },
+        "java": {
+          "KiB": 0,
+          "MiB": 0
+        }
+      },
+      "total": {
+        "pss": {
+          "KiB": -8208,
+          "MiB": -8.016
+        },
+        "native": {
+          "KiB": -668,
+          "MiB": -0.652
+        },
+        "java": {
+          "KiB": -2284,
+          "MiB": -2.23
+        }
+      }
+    }
+  },
+  "observedTrends": {
+    "before": {
+      "main": {
+        "pss": {
+          "valuesKiB": [156513, 155528, 152464],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [22308, 22380, 22072],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [23820, 22276, 19820],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      },
+      "webview": {
+        "pss": {
+          "valuesKiB": [258894, 251417, 281911],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": true,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [1504, 1508, 1516],
+          "strictlyIncreasingAtAllThreeSamples": true,
+          "fiveToTenIncreased": true,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [512, 624, 624],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      },
+      "total": {
+        "pss": {
+          "valuesKiB": [415407, 406945, 434375],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": true,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [23812, 23888, 23588],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [24332, 22900, 20444],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      }
+    },
+    "after": {
+      "main": {
+        "pss": {
+          "valuesKiB": [151594, 150813, 147857],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [23036, 23604, 22928],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [20588, 18876, 16592],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      },
+      "webview": {
+        "pss": {
+          "valuesKiB": [213080, 232225, 226973],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [1504, 1508, 1516],
+          "strictlyIncreasingAtAllThreeSamples": true,
+          "fiveToTenIncreased": true,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [512, 624, 624],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      },
+      "total": {
+        "pss": {
+          "valuesKiB": [364674, 383038, 374830],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "native": {
+          "valuesKiB": [24540, 25112, 24444],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        },
+        "java": {
+          "valuesKiB": [21100, 19500, 17216],
+          "strictlyIncreasingAtAllThreeSamples": false,
+          "fiveToTenIncreased": false,
+          "note": "三个离散样本的观测方向，不证明持续泄漏或无泄漏"
+        }
+      }
+    }
+  },
+  "units": {
+    "KiBPerMiB": 1024,
+    "totalPss": "QA主进程+唯一归属WebView的TOTAL PSS",
+    "nativeJava": "App Summary已包含于各进程TOTAL PSS的Heap分项，不重复相加"
+  },
+  "controls": {
+    "cyclesEach": 40,
+    "scheduledGroupsSeconds": [0, 90, 300, 540],
+    "samePreservedAppData": true,
+    "realPublicTrackId": "347230",
+    "selectedSort": "hot",
+    "sourceId": "builtin:netease",
+    "controlledMockComments": false,
+    "note": "降级/升级后各启动生产页面并执行metadata预读及统计重置；冷启动/缓存预热/GC历史与真实公网返回不是相同实验状态，不能把本轮20条请求表述为固定同一评论正文"
+  },
+  "limitations": [
+    "按同数据目录顺序保留数据降级→升级，无卸载/清数据；不是两个独立干净首装",
+    "起点冷启动/metadata预读与缓存预热历史差异保留，只有同曲目/视口/协议已核对",
+    "真实API条数/来源与开放态渲染差异分别记录，不强制原/新请求次数或DOM行数相同",
+    "单次顺序三点样本，不设统一MB阈值，不声称统计性能提高/长期无泄漏",
+    "末段上升或三点持续上升按原值标记，需结合场景/GC与完整长稳，不自动改原记录",
+    "仅此严格整包前台评论协议，不代替R8两小时与通知/语音/视频动态门禁"
+  ]
+}

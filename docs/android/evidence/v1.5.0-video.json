@@ -1,0 +1,297 @@
+{
+  "schemaVersion": 1,
+  "scope": "最终52/primary171三模式真实视频只读独立审阅，非新场景或全门禁通过",
+  "sourceSha": "52feb81c0b33fb6a810b85b25886f92513835757",
+  "apkSha256": "171fac9c192a2618ccbf1e5e6b5cd3a2f2bc1e38362e473dde70396cfaaeb3a7",
+  "productionAssetsOnly": false,
+  "qaIntegrationEntry": true,
+  "capture": {
+    "controlledMainAndVideoIncluded": true,
+    "verifiedPrimaryAndExtraCaptureEvents": true,
+    "blockMs": 100,
+    "rmsDetectionFloor": 100,
+    "note": "原事件包含目标QA采集及额外video-probe采集，脱敏摘要不保留UID；原始样本at按100ms捕获块端点估算窗口"
+  },
+  "cases": [
+    {
+      "mode": "system",
+      "helperStatus": "pass",
+      "independentConclusion": "本场景行为与预期一致，未见新增阻塞",
+      "actualVideo": {
+        "declaredDurationMs": 120000,
+        "completedPositionMs": 120001,
+        "completedDurationMs": 120000,
+        "renderedWallMs": 119549,
+        "firstFramePositionMs": 510,
+        "lastPositionMs": 119318,
+        "externalVideoFocusGranted": true
+      },
+      "ordering": {
+        "preMainPlayingSnapshot": true,
+        "preMain220Chunks": 22,
+        "voicePlayingSnapshot": true,
+        "preVoice660Chunks": 8,
+        "preVoiceMainLongestMixedRun": 1,
+        "appBackgroundBeforeOpenMs": -154,
+        "appForegroundAfterCompleteMs": 127,
+        "returnedVisible": true,
+        "afterMainState": "paused"
+      },
+      "renderedVideo": {
+        "fromFirstFrameMs": 0,
+        "untilFirstFrameMs": 119549,
+        "durationMs": 119549,
+        "chunks": 1195,
+        "estimatedWallCoverage": 0.9492,
+        "maximumGapMs": 99,
+        "main220Chunks": 0,
+        "video440Chunks": 1195,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 49.064,
+        "maxVideo440Rms": 2920.563,
+        "maxVoice660Rms": 53.195
+      },
+      "stableVideo": {
+        "fromFirstFrameMs": 1000,
+        "untilFirstFrameMs": 118549,
+        "durationMs": 117549,
+        "chunks": 1176,
+        "estimatedWallCoverage": 0.9503,
+        "maximumGapMs": 57,
+        "main220Chunks": 0,
+        "video440Chunks": 1176,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 49.064,
+        "maxVideo440Rms": 2920.563,
+        "maxVoice660Rms": 53.195
+      },
+      "afterVideo": {
+        "fromFirstFrameMs": 120549,
+        "untilFirstFrameMs": 135032,
+        "durationMs": 14483,
+        "chunks": 146,
+        "estimatedWallCoverage": 0.9477,
+        "maximumGapMs": 53,
+        "main220Chunks": 0,
+        "video440Chunks": 0,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 0,
+        "maxVideo440Rms": 0,
+        "maxVoice660Rms": 0
+      },
+      "focus": {
+        "acceptedPermanentLosses": [
+          {
+            "afterFirstFrameMs": -1894,
+            "intentGeneration": "16",
+            "policyGeneration": "3",
+            "foreground": "false",
+            "wasPlaying": "true"
+          }
+        ],
+        "actualRequestResultsInReviewedStage": 0,
+        "compensationRequests": [],
+        "configuredCompensationLimit": 3,
+        "observedBudgetOwners": []
+      },
+      "helperRestoreLatencyMs": null,
+      "independentFirstMainBlockStartAfterCompleteMs": null,
+      "note": "有效永久LOSS后未见SPlayer焦点申请；视频首帧到完成主歌/语音均低于100RMS，回前台后约14.5秒主歌仍paused且未检出220Hz，符合system不自动抢回"
+    },
+    {
+      "mode": "coexist",
+      "helperStatus": "pass",
+      "independentConclusion": "本场景行为与预期一致，未见新增阻塞",
+      "actualVideo": {
+        "declaredDurationMs": 120000,
+        "completedPositionMs": 120001,
+        "completedDurationMs": 120000,
+        "renderedWallMs": 120114,
+        "firstFramePositionMs": 113,
+        "lastPositionMs": 119733,
+        "externalVideoFocusGranted": true
+      },
+      "ordering": {
+        "preMainPlayingSnapshot": true,
+        "preMain220Chunks": 23,
+        "voicePlayingSnapshot": true,
+        "preVoice660Chunks": 9,
+        "preVoiceMainLongestMixedRun": 1,
+        "appBackgroundBeforeOpenMs": -89,
+        "appForegroundAfterCompleteMs": 142,
+        "returnedVisible": true,
+        "afterMainState": "playing"
+      },
+      "renderedVideo": {
+        "fromFirstFrameMs": 0,
+        "untilFirstFrameMs": 120114,
+        "durationMs": 120114,
+        "chunks": 1201,
+        "estimatedWallCoverage": 0.9489,
+        "maximumGapMs": 111,
+        "main220Chunks": 1201,
+        "video440Chunks": 1200,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 1200,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 4242.925,
+        "maxVideo440Rms": 2921.932,
+        "maxVoice660Rms": 72.143
+      },
+      "stableVideo": {
+        "fromFirstFrameMs": 1000,
+        "untilFirstFrameMs": 119114,
+        "durationMs": 118114,
+        "chunks": 1181,
+        "estimatedWallCoverage": 0.9499,
+        "maximumGapMs": 68,
+        "main220Chunks": 1181,
+        "video440Chunks": 1180,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 1180,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 4242.666,
+        "maxVideo440Rms": 2919.831,
+        "maxVoice660Rms": 72.143
+      },
+      "afterVideo": {
+        "fromFirstFrameMs": 121114,
+        "untilFirstFrameMs": 136783,
+        "durationMs": 15669,
+        "chunks": 157,
+        "estimatedWallCoverage": 0.9466,
+        "maximumGapMs": 77,
+        "main220Chunks": 157,
+        "video440Chunks": 0,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 4241.993,
+        "maxVideo440Rms": 74.932,
+        "maxVoice660Rms": 49.391
+      },
+      "focus": {
+        "acceptedPermanentLosses": [],
+        "actualRequestResultsInReviewedStage": 0,
+        "compensationRequests": [],
+        "configuredCompensationLimit": 3,
+        "observedBudgetOwners": []
+      },
+      "helperRestoreLatencyMs": 540,
+      "independentFirstMainBlockStartAfterCompleteMs": 69,
+      "note": "本模式设置后至结束未见SPlayer焦点申请结果/补偿申请；视频自己申请焦点与SPlayer申请分开。首帧至完成1200个220+440混合块是允许共存，非主歌+语音双播；回前台继续主歌，helper所谓540ms不是由paused恢复延迟"
+    },
+    {
+      "mode": "experimental",
+      "helperStatus": "pass",
+      "independentConclusion": "本场景行为与预期一致，未见新增阻塞",
+      "actualVideo": {
+        "declaredDurationMs": 120000,
+        "completedPositionMs": 120001,
+        "completedDurationMs": 120000,
+        "renderedWallMs": 122662,
+        "firstFramePositionMs": 0,
+        "lastPositionMs": 119395,
+        "externalVideoFocusGranted": true
+      },
+      "ordering": {
+        "preMainPlayingSnapshot": true,
+        "preMain220Chunks": 28,
+        "voicePlayingSnapshot": true,
+        "preVoice660Chunks": 9,
+        "preVoiceMainLongestMixedRun": 1,
+        "appBackgroundBeforeOpenMs": -137,
+        "appForegroundAfterCompleteMs": 217,
+        "returnedVisible": true,
+        "afterMainState": "playing"
+      },
+      "renderedVideo": {
+        "fromFirstFrameMs": 0,
+        "untilFirstFrameMs": 122662,
+        "durationMs": 122662,
+        "chunks": 1229,
+        "estimatedWallCoverage": 0.9294,
+        "maximumGapMs": 340,
+        "main220Chunks": 2,
+        "video440Chunks": 1221,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 1424.469,
+        "maxVideo440Rms": 2937.216,
+        "maxVoice660Rms": 71.098
+      },
+      "stableVideo": {
+        "fromFirstFrameMs": 1000,
+        "untilFirstFrameMs": 121662,
+        "durationMs": 120662,
+        "chunks": 1207,
+        "estimatedWallCoverage": 0.9296,
+        "maximumGapMs": 340,
+        "main220Chunks": 0,
+        "video440Chunks": 1205,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 63.554,
+        "maxVideo440Rms": 2924.03,
+        "maxVoice660Rms": 71.098
+      },
+      "afterVideo": {
+        "fromFirstFrameMs": 123662,
+        "untilFirstFrameMs": 136866,
+        "durationMs": 13204,
+        "chunks": 132,
+        "estimatedWallCoverage": 0.9108,
+        "maximumGapMs": 109,
+        "main220Chunks": 113,
+        "video440Chunks": 0,
+        "voice660Chunks": 0,
+        "mainVideoMixedChunks": 0,
+        "longestVoiceMainRun": 0,
+        "maxMain220Rms": 4241.993,
+        "maxVideo440Rms": 72.606,
+        "maxVoice660Rms": 63.895
+      },
+      "focus": {
+        "acceptedPermanentLosses": [
+          {
+            "afterFirstFrameMs": -199,
+            "intentGeneration": "20",
+            "policyGeneration": "5",
+            "foreground": "false",
+            "wasPlaying": "true"
+          }
+        ],
+        "actualRequestResultsInReviewedStage": 1,
+        "compensationRequests": [
+          {
+            "afterCompleteMs": 2855,
+            "attempt": 1,
+            "intentGeneration": "20",
+            "policyGeneration": "5"
+          }
+        ],
+        "configuredCompensationLimit": 3,
+        "observedBudgetOwners": ["20/5"]
+      },
+      "helperRestoreLatencyMs": 2988,
+      "independentFirstMainBlockStartAfterCompleteMs": 2888,
+      "note": "首帧过渡边界2个220Hz块发生在首个>=100RMS视频440Hz块前，未形成220+440混合；首帧后1秒至完成前1秒主歌0/视频1205/语音0。完成后约2.888–2.988秒主歌恢复；同意图20/策略5只发1次补偿，未在视频期间申请。不能将整个首帧窗口称绝对零主歌"
+    }
+  ],
+  "blockersFound": [],
+  "limitations": [
+    "仅本次三模式真实视频，不能等同15分钟全串联/整包内存/最终R8两小时/保护包恢复通过",
+    "100ms频谱不能证明亚帧绝对零重叠、准确毫秒恢复或低于100RMS的绝对无声",
+    "前后台日志在改变标志前打印，须结合后续native.foreground与after.hidden=false判断",
+    "语音结束/退后台恢复主歌可在视频真正获取焦点前短暂发生；不把它误作已获永久LOSS后抢回",
+    "helper与独立审阅裁剪窗口不同，计数不得直接互换"
+  ]
+}
