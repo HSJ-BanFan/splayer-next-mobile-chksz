@@ -1,17 +1,9 @@
-import { Marked, Renderer } from "marked";
-
-/** 转义普通文本与属性，避免不可信内容闭合标签或注入属性 */
-const escapeHtml = (value: string): string =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+import DOMPurify from "dompurify";
+import { Marked } from "marked";
 
 /**
- * 将 Markdown 链接或图片地址规范成可安全写入属性值的 HTTP(S) 地址
- * @param raw - Markdown 提供的原始地址
+ * 将发布说明中的链接或图片地址规范为 HTTP(S) 地址
+ * @param raw - 发布说明提供的原始地址
  * @returns 规范化后的地址，相对地址或非 HTTP(S) 协议时为 null
  */
 const toSafeUrl = (raw: string): string | null => {
@@ -25,37 +17,74 @@ const toSafeUrl = (raw: string): string | null => {
   }
 };
 
-/**
- * 创建只输出转义 HTML 与安全链接、图片的 Markdown 渲染器
- * @returns 隔离的 Markdown 实例，不修改全局 marked 配置
- */
-const createRenderer = (): Marked => {
-  const renderer = new Renderer({ gfm: true, breaks: true });
-  renderer.html = ({ text }) => escapeHtml(text);
-  renderer.link = function ({ href, title, tokens, text }) {
-    const label = tokens ? this.parser.parseInline(tokens) : escapeHtml(text);
-    const url = toSafeUrl(href);
-    if (!url) return label;
-    const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<a href="${escapeHtml(url)}"${titleAttr} rel="noopener noreferrer">${label}</a>`;
-  };
-  renderer.image = ({ href, title, text }) => {
-    const url = toSafeUrl(href);
-    if (!url) return escapeHtml(text);
-    const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(text)}"${titleAttr} loading="lazy" referrerpolicy="no-referrer">`;
-  };
-  return new Marked({ gfm: true, breaks: true, renderer });
-};
-
-const markdown = createRenderer();
+const markdown = new Marked({ gfm: true, breaks: true });
 
 /**
- * 将不可信的发布说明渲染为可交给 v-html 的安全 HTML
- *
- * 原始 HTML 一律按文本展示，链接与图片仅保留 HTTP(S) 地址，避免脚本、事件处理器与危险协议进入 WebView
- * @param source - 发布说明 Markdown 原文
+ * 渲染 Markdown 或 Atom HTML 发布说明，只保留正文排版与安全链接、图片
+ * @param source - REST API 的 Markdown 原文或 Atom 源解码后的 HTML
  * @returns 净化后的 HTML
  */
-export const renderReleaseNotes = (source: string): string =>
-  source ? (markdown.parse(source, { async: false }) as string) : "";
+export const renderReleaseNotes = (source: string): string => {
+  if (!source) return "";
+  const body = DOMPurify.sanitize(markdown.parse(source, { async: false }), {
+    ALLOWED_TAGS: [
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "p",
+      "br",
+      "hr",
+      "blockquote",
+      "ul",
+      "ol",
+      "li",
+      "strong",
+      "em",
+      "b",
+      "i",
+      "del",
+      "s",
+      "pre",
+      "code",
+      "a",
+      "img",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
+      "details",
+      "summary",
+    ],
+    ALLOWED_ATTR: ["href", "src", "alt", "title", "start", "colspan", "rowspan"],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM: true,
+  });
+  if (!body) return "";
+
+  for (const link of body.querySelectorAll("a")) {
+    const url = toSafeUrl(link.getAttribute("href") ?? "");
+    if (!url) {
+      link.replaceWith(...link.childNodes);
+      continue;
+    }
+    link.setAttribute("href", url);
+    link.setAttribute("rel", "noopener noreferrer");
+  }
+  for (const image of body.querySelectorAll("img")) {
+    const url = toSafeUrl(image.getAttribute("src") ?? "");
+    if (!url) {
+      image.replaceWith(image.getAttribute("alt") ?? "");
+      continue;
+    }
+    image.setAttribute("src", url);
+    image.setAttribute("loading", "lazy");
+    image.setAttribute("referrerpolicy", "no-referrer");
+  }
+  return body.innerHTML;
+};

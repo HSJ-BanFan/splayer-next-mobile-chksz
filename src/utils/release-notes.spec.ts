@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+// DOMPurify 依赖浏览器 DOM 语义，happy-dom 的解析结果与实际 WebView 不一致
+
 import { describe, expect, it } from "vitest";
 import { renderReleaseNotes } from "./release-notes";
 
@@ -41,7 +44,7 @@ describe("renderReleaseNotes", () => {
     expect(host.querySelector("script")).toBeNull();
   });
 
-  it("转义原始 HTML，不留下脚本、事件处理器或嵌入页面", () => {
+  it("净化原始 HTML，不留下脚本、事件处理器或嵌入页面", () => {
     const payloads = [
       '<script>window.api.system.openExternal("https://evil.example")</script>',
       '<img src=x onerror="alert(1)">',
@@ -53,8 +56,78 @@ describe("renderReleaseNotes", () => {
 
     expect(host.querySelector("script,img,svg,iframe,a")).toBeNull();
     expect(host.querySelector("[onerror],[onload],[onclick],[srcdoc]")).toBeNull();
-    expect(host.textContent).toContain("<script>");
-    expect(host.textContent).toContain("<img src=x");
+    expect(host.textContent).not.toContain("<script>");
+    expect(host.textContent).not.toContain("<img src=x");
+    expect(host.textContent).toContain("点我");
+  });
+
+  it("保留 Atom HTML 的排版与实体，不把代码示例二次解码为标签", () => {
+    const host = render(
+      [
+        "<h1>SPlayer-Next v1.5.0</h1>",
+        "<blockquote><p>更新 &amp; 修复</p></blockquote>",
+        "<ul><li>新增 <strong>推荐评论</strong></li><li>修复播放</li></ul>",
+        "<ol start=3><li>第三项</li></ol>",
+        "<table><thead><tr><th>版本</th></tr></thead><tbody><tr><td>1.5.0</td></tr></tbody></table>",
+        "<pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre>",
+      ].join("\n"),
+    );
+
+    expect(host.querySelector("h1")?.textContent).toBe("SPlayer-Next v1.5.0");
+    expect(host.querySelector("blockquote p")?.textContent).toBe("更新 & 修复");
+    expect(host.querySelectorAll("ul li")).toHaveLength(2);
+    expect(host.querySelector("li strong")?.textContent).toBe("推荐评论");
+    expect(host.querySelector("ol")?.getAttribute("start")).toBe("3");
+    expect(host.querySelector("td")?.textContent).toBe("1.5.0");
+    expect(host.querySelector("pre code")?.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(host.querySelector("img")).toBeNull();
+  });
+
+  it("HTML 链接与图片沿用 HTTP(S) 限制，去掉属性注入与页面控制属性", () => {
+    const host = render(
+      [
+        '<a href="https://example.com/?x=1&amp;y=2" title="发布页" target="_blank" onclick="alert(1)">发布页</a>',
+        '<a href="jav&#x61;script:alert(1)">脚本</a>',
+        '<a href="java&#10;script:alert(1)">控制字符</a>',
+        '<a href="data:text/html,test">数据</a>',
+        '<a href="//example.com/path">协议相对地址</a>',
+        '<a href="/releases">相对地址</a>',
+        '<a href="https://user@example.com/file">凭据</a>',
+        '<img src="https://example.com/image.png" alt="截图" onerror="alert(1)" srcset="https://evil.example/a.png 2x">',
+        '<img src="data:image/svg+xml,test" alt="坏图">',
+        '<p id="app" name="api" style="position:fixed" class="overlay" data-action="install">正文</p>',
+      ].join("\n"),
+    );
+
+    expect(host.querySelectorAll("a")).toHaveLength(1);
+    const link = host.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://example.com/?x=1&y=2");
+    expect(link.getAttribute("title")).toBe("发布页");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(host.querySelectorAll("img")).toHaveLength(1);
+    const image = host.querySelector("img")!;
+    expect(image.getAttribute("src")).toBe("https://example.com/image.png");
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(
+      host.querySelector(
+        "[onclick],[onerror],[srcset],[target],[style],[id],[name],[class],[data-action]",
+      ),
+    ).toBeNull();
+    expect(host.textContent).toContain("脚本");
+    expect(host.textContent).toContain("坏图");
+  });
+
+  it.each([
+    '<svg><foreignObject><p onmouseover="alert(1)">正文</p></foreignObject></svg>',
+    '<math><mtext><table><mglyph><style><!--</style><img title="--><img src=x onerror=alert(1)>">',
+    '<form><input name="api"><button formaction="javascript:alert(1)">按钮</button></form>',
+    '<style>body{display:none}</style><iframe src="https://evil.example"></iframe><object data="https://evil.example"></object>',
+  ])("移除嵌入内容和畸形 HTML 中的可执行节点：%s", (source) => {
+    const host = render(source);
+
+    expect(host.querySelector("script,style,svg,math,iframe,object,form,input,button")).toBeNull();
+    expect(host.querySelector("[onerror],[onmouseover],[formaction]")).toBeNull();
   });
 
   it("链接只保留 HTTP(S) 地址，移除 javascript、data 等危险协议", () => {

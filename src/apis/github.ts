@@ -51,7 +51,7 @@ export interface ReleaseAsset {
 
 /** 最新发布的完整信息，用于应用内更新弹窗 */
 export interface LatestReleaseDetail extends LatestRelease {
-  /** 发布说明，Markdown 原文 */
+  /** 发布说明，REST API 返回 Markdown，Atom 源返回解码后的 HTML */
   notes: string;
   /** 发布时间，ISO 字符串 */
   publishedAt: string;
