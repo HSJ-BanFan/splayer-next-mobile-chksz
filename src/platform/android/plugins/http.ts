@@ -14,6 +14,8 @@ export interface HttpRequestOptions {
   timeoutMs?: number;
   /** 是否复用持久 cookie 罐 */
   useCookies?: boolean;
+  /** 请求体只提交一次，禁止连接恢复或重定向自动重复业务写入 */
+  singleSubmission?: boolean;
   /** 响应体以文件形式落盘，避免大响应占用内存 */
   saveTo?: { filename: string; suffix?: string } | null;
   /** 响应体编码：text 默认按 UTF-8 返回文本；base64 返回原始字节的 base64，避免二进制损坏 */

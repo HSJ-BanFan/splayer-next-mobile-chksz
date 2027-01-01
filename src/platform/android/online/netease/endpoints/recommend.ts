@@ -70,7 +70,7 @@ const fmTrash: NeteaseModule = (query, request) =>
       alg: stringParam(query.alg, "RT"),
       time: numberParam(query.time, 25),
     },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /** 推荐相关接口表 */

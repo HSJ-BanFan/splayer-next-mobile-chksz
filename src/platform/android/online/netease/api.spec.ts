@@ -98,7 +98,7 @@ describe("Android 网易云接口分发", () => {
     expect(transport.request).toHaveBeenCalledExactlyOnceWith(
       "/api/song/like",
       { trackId: "42", userid: "7", like: "true", alg: "alg_rcmd" },
-      { crypto: "weapi" },
+      { crypto: "weapi", retry: false },
     );
   });
 

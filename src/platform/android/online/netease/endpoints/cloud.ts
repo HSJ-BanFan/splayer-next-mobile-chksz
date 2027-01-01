@@ -27,7 +27,11 @@ const userCloud: NeteaseModule = (query, request) =>
 const userCloudDel: NeteaseModule = (query, request) => {
   const raw = query.id;
   const ids = Array.isArray(raw) ? raw : [raw];
-  return request("/api/cloud/del", { songIds: JSON.stringify(ids) }, { crypto: "weapi" });
+  return request(
+    "/api/cloud/del",
+    { songIds: JSON.stringify(ids) },
+    { crypto: "weapi", retry: false },
+  );
 };
 
 /**
