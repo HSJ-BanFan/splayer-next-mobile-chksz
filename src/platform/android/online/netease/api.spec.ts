@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const transport = vi.hoisted(() => ({ request: vi.fn() }));
 
 vi.mock("./transport", () => transport);
+vi.mock("./guest", () => ({
+  ensureAnonymousSession: vi.fn(async () => undefined),
+  registerAnonymous: vi.fn(),
+}));
+vi.mock("./session", () => ({
+  getRequestSession: vi.fn(async () => ({ epoch: 0, generation: 0 })),
+  assertSessionOwner: vi.fn(),
+  switchNeteaseSession: vi.fn(),
+}));
 
 import { callNetease } from "./api";
 
@@ -18,7 +27,7 @@ describe("Android 网易云接口分发", () => {
     expect(transport.request).toHaveBeenCalledExactlyOnceWith(
       "/api/song/enhance/player/url/v1",
       { ids: "[123456]", level: "exhigh", encodeType: "flac" },
-      { crypto: "eapi" },
+      { crypto: "eapi", sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 
@@ -28,7 +37,7 @@ describe("Android 网易云接口分发", () => {
     expect(transport.request).toHaveBeenCalledExactlyOnceWith(
       "/api/song/enhance/player/url/v1",
       { ids: "[123456]", level: "lossless", encodeType: "flac" },
-      { crypto: "eapi" },
+      { crypto: "eapi", sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 
@@ -59,7 +68,7 @@ describe("Android 网易云接口分发", () => {
         startMusicId: "300",
         count: 12,
       },
-      { crypto: "weapi" },
+      { crypto: "weapi", sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 
@@ -75,7 +84,7 @@ describe("Android 网易云接口分发", () => {
         startMusicId: "100",
         count: 1,
       },
-      { crypto: "weapi" },
+      { crypto: "weapi", sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 
@@ -88,7 +97,7 @@ describe("Android 网易云接口分发", () => {
     expect(transport.request).toHaveBeenCalledExactlyOnceWith(
       "/api/homepage/more/rcmd/song",
       { songIds: ["1", "2"], currentPlaySongId: "2", source: "curlist_more_rcmd" },
-      { crypto: "weapi" },
+      { crypto: "weapi", sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 
@@ -98,7 +107,7 @@ describe("Android 网易云接口分发", () => {
     expect(transport.request).toHaveBeenCalledExactlyOnceWith(
       "/api/song/like",
       { trackId: "42", userid: "7", like: "true", alg: "alg_rcmd" },
-      { crypto: "weapi", retry: false },
+      { crypto: "weapi", retry: false, sessionOwner: { epoch: 0, generation: 0 } },
     );
   });
 

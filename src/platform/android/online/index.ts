@@ -8,7 +8,12 @@
 import { httpPlugin, type NeteaseLoginResult } from "../plugins/http";
 import type { ApiPlatform, ApisApi, ApiCallResponse } from "@shared/types/apis";
 import { callNetease } from "./netease/api";
-import { clearCookieMirror, syncCookieMirror } from "./netease/session";
+import {
+  assertSessionOwner,
+  switchNeteaseSession,
+  writeSessionCookies,
+  type NeteaseSessionOwner,
+} from "./netease/session";
 import { NeteaseRequestError } from "./netease/transport";
 import { PlatformRequestError } from "./http";
 import { callKuwo } from "./kuwo/api";
@@ -17,12 +22,6 @@ import { callQQMusic } from "./qqmusic/api";
 import { callKugou } from "./kugou/api";
 import { callPluginPlatform } from "./plugin/provider";
 import { LOGIN_ERROR } from "./login-errors";
-
-/** 网易云 cookie 作用域 */
-const COOKIE_URL = "https://music.163.com";
-
-/** 网页登录回写 cookie 时使用的接口域名，与 weapi 请求同域 */
-const LOGIN_COOKIE_URL = "https://music.163.com/weapi";
 
 /** 校验登录态时直接请求的账号接口，只有真实登录态才会返回 account 与 profile */
 const ACCOUNT_PROBE_URL = "https://music.163.com/api/w/nuser/account/get";
@@ -96,14 +95,16 @@ const isLoggedIn = (body: unknown): boolean => {
  *
  * 手动拼的 Cookie 头会被 OkHttp 用罐内 cookie 覆盖，因此这里不带任何 Cookie 头，
  * 验证的就是后续真实请求走的同一条链路
+ * @param owner - 本次登录归属
  * @returns 已登录为 true，明确未登录为 false；请求异常时抛出
  */
-const probeAccountByJar = async (): Promise<boolean> => {
+const probeAccountByJar = async (owner: NeteaseSessionOwner): Promise<boolean> => {
   const response = await httpPlugin.request({
     url: ACCOUNT_PROBE_URL,
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: "",
+    neteaseGeneration: owner.generation,
   });
   if (response.status !== 200) throw new Error(`账号接口返回 ${response.status}`);
   return isLoggedIn(JSON.parse(response.body || "{}"));
@@ -111,9 +112,10 @@ const probeAccountByJar = async (): Promise<boolean> => {
 
 /**
  * 经应用自身的 weapi 通道查询登录态
+ * @param _owner - 本次登录归属，由外层校验
  * @returns 已登录为 true，明确未登录为 false；请求异常时抛出
  */
-const probeLoginState = async (): Promise<boolean> => {
+const probeLoginState = async (_owner: NeteaseSessionOwner): Promise<boolean> => {
   const result = await callNetease("login_status", { timestamp: Date.now() });
   return isLoggedIn(result.body);
 };
@@ -127,15 +129,19 @@ type LoginVerifyResult =
  *
  * 两条链路都只依赖 cookie 罐：一条直连账号接口，一条走 weapi 加密通道。
  * 只有探针明确答出未登录才算失败；探针全部报错时视为无法判断，交给账号状态接口裁决
+ * @param owner - 本次登录归属
  * @returns 校验结论
  */
-const verifyLogin = async (): Promise<LoginVerifyResult> => {
+const verifyLogin = async (owner: NeteaseSessionOwner): Promise<LoginVerifyResult> => {
   let answered = false;
   let detail = "";
   for (let attempt = 0; attempt < LOGIN_VERIFY_ATTEMPTS; attempt += 1) {
     for (const probe of [probeAccountByJar, probeLoginState]) {
+      assertSessionOwner(owner);
       try {
-        if (await probe()) return { status: "logged-in" };
+        const loggedIn = await probe(owner);
+        assertSessionOwner(owner);
+        if (loggedIn) return { status: "logged-in" };
         answered = true;
       } catch (error) {
         detail = errorMessage(error);
@@ -231,8 +237,11 @@ export const createOnlineApisApi = (): ApisApi => {
    * @param platform - 音源平台
    */
   const clearSession = async (platform: ApiPlatform): Promise<void> => {
-    if (platform === "netease") clearCookieMirror();
-    await httpPlugin.clearCookies({ domain: SESSION_COOKIE_DOMAIN[platform] });
+    if (platform === "netease") {
+      await switchNeteaseSession(true);
+    } else {
+      await httpPlugin.clearCookies({ domain: SESSION_COOKIE_DOMAIN[platform] });
+    }
   };
 
   /**
@@ -242,10 +251,14 @@ export const createOnlineApisApi = (): ApisApi => {
    * 保证用户按「登录」后输入的一定是新账号，不会沿用任何残留的旧凭据
    * @returns 原生登录页的回传结果
    */
-  const openLoginPage = async (): Promise<NeteaseLoginResult> => {
-    clearCookieMirror();
-    await httpPlugin.clearCookies({ domain: SESSION_COOKIE_DOMAIN.netease });
-    return httpPlugin.openNeteaseLogin();
+  const openLoginPage = async (): Promise<{
+    result: NeteaseLoginResult;
+    owner: NeteaseSessionOwner;
+  }> => {
+    const owner = await switchNeteaseSession(false);
+    const result = await httpPlugin.openNeteaseLogin({ neteaseGeneration: owner.generation });
+    assertSessionOwner(owner);
+    return { result, owner };
   };
 
   /**
@@ -265,7 +278,7 @@ export const createOnlineApisApi = (): ApisApi => {
       };
     }
     try {
-      const result = await openLoginPage();
+      const { result, owner } = await openLoginPage();
       if (result?.canceled) return { ok: false, error: LOGIN_ERROR.canceled };
       const cookie = String(result?.cookie ?? "").trim();
       if (!cookie) return { ok: false, error: LOGIN_ERROR.noCredential };
@@ -273,14 +286,14 @@ export const createOnlineApisApi = (): ApisApi => {
         console.warn("[netease] 登录页回传的 cookie 缺少 MUSIC_U", cookieKeys(cookie));
         return { ok: false, error: LOGIN_ERROR.noCredential, detail: "cookie 缺少 MUSIC_U" };
       }
-      syncCookieMirror(cookie.split(";"));
       /** 网页登录拿到的 cookie 可能只覆盖登录页域名，回写一次保证 weapi 域也命中 */
       try {
-        await httpPlugin.setCookies({ url: LOGIN_COOKIE_URL, cookie });
+        await writeSessionCookies(cookie, owner);
       } catch (error) {
         return { ok: false, error: LOGIN_ERROR.storage, detail: errorMessage(error) };
       }
-      const verified = await verifyLogin();
+      const verified = await verifyLogin(owner);
+      assertSessionOwner(owner);
       if (verified.status === "anonymous") {
         console.warn("[netease] 登录状态校验未通过", cookieKeys(cookie));
         return { ok: false, error: LOGIN_ERROR.verifyFailed };
@@ -316,8 +329,8 @@ export const createOnlineApisApi = (): ApisApi => {
       return { ok: false, error: LOGIN_ERROR.noCredential, detail: "cookie 缺少 MUSIC_U" };
     }
     try {
-      await httpPlugin.setCookies({ url: COOKIE_URL, cookie });
-      syncCookieMirror(cookie.split(";"));
+      const owner = await switchNeteaseSession(false);
+      await writeSessionCookies(cookie, owner);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: LOGIN_ERROR.storage, detail: errorMessage(error) };

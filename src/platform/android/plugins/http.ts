@@ -16,6 +16,8 @@ export interface HttpRequestOptions {
   useCookies?: boolean;
   /** 请求体只提交一次，禁止连接恢复或重定向自动重复业务写入 */
   singleSubmission?: boolean;
+  /** 网易云账号代次，原生拒绝旧会话请求及其 Cookie 写入 */
+  neteaseGeneration?: number;
   /** 响应体以文件形式落盘，避免大响应占用内存 */
   saveTo?: { filename: string; suffix?: string } | null;
   /** 响应体编码：text 默认按 UTF-8 返回文本；base64 返回原始字节的 base64，避免二进制损坏 */
@@ -50,18 +52,28 @@ export interface NeteaseLoginResult {
 
 /** 原生 HTTP 插件接口，绕过 WebView 的 CORS 限制 */
 export interface SplayerHttpPlugin {
+  /** 读取网易云原生凭据，恢复 JS 只读镜像 */
+  getNeteaseSession: () => Promise<{ generation: number; cookies: Record<string, string> }>;
+  /** 原子切换网易云账号，常规登出仅保留合法游客字段 */
+  switchNeteaseSession: (options: {
+    keepGuest: boolean;
+  }) => Promise<{ generation: number; cookies: Record<string, string> }>;
   /** 发起请求 */
   request: (options: HttpRequestOptions) => Promise<HttpResponse>;
   /** 清空 cookie 罐中的指定域，缺省清空全部 */
   clearCookies: (options?: { domain?: string }) => Promise<void>;
   /** 把 cookie 串写入原生持久 cookie 罐 */
-  setCookies: (options: { url: string; cookie: string }) => Promise<void>;
+  setCookies: (options: {
+    url: string;
+    cookie: string;
+    neteaseGeneration?: number;
+  }) => Promise<void>;
   /** 读取目标平台持久罐中的有效 cookie，原生未实现时按匿名处理 */
   getPlatformCookies?: (options: {
     platform: string;
   }) => Promise<{ cookie?: string; canceled?: boolean }>;
   /** 打开网易云网页登录页，登录完成后回传 cookie */
-  openNeteaseLogin: () => Promise<NeteaseLoginResult>;
+  openNeteaseLogin: (options?: { neteaseGeneration: number }) => Promise<NeteaseLoginResult>;
 }
 
 /** 原生 HTTP 代理，所有流媒体与在线平台请求走此通道 */

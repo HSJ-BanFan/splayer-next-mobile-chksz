@@ -1,0 +1,5 @@
+NETEASE_DELAYED path=/weapi/song/detail protected=true oldGeneration=0 currentGeneration=1 rejected=true staleCookieSaved=false
+NETEASE_DELAYED path=/weapi/song/detail protected=false oldGeneration=0 currentGeneration=1 rejected=false staleCookieSaved=true
+NETEASE_DELAYED path=/weapi/register/anonimous protected=true oldGeneration=0 currentGeneration=0 rejected=true staleCookieSaved=false
+NETEASE_DELAYED path=/weapi/song/detail protected=true oldGeneration=0 currentGeneration=0 rejected=true staleCookieSaved=false
+NETEASE_DELAYED path=/weapi/register/anonimous protected=true oldGeneration=0 currentGeneration=1 rejected=true staleCookieSaved=false

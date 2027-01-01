@@ -1,0 +1,16 @@
+{
+  "vectors": [
+    {
+      "deviceId": "0123456789abcdef0123456789abcdef",
+      "username": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYgbDVfcmMxbmgwUXYzQjJqZkt4blppUT09"
+    },
+    {
+      "deviceId": "A0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456",
+      "username": "QTAxMjM0NTY3ODlBQkNERUYwMTIzNDU2Nzg5QUJDREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTYgd1ZERGR5NWpNV0VzV04wUDhKSm1IQT09"
+    },
+    {
+      "deviceId": "a+/=_-0123456789abcdef0123456789ab",
+      "username": "YSsvPV8tMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYiBPLTVuNEFWSkNSQ3pvcXk4TXpzOEF3PT0="
+    }
+  ]
+}

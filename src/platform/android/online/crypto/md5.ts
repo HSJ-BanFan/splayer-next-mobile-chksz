@@ -27,11 +27,11 @@ const rotateLeft = (value: number, shift: number): number =>
 
 /**
  * 计算 MD5 摘要
- * @param text - 待计算的字符串，按 UTF-8 编码
+ * @param text - 待计算的字符串或原始字节，字符串按 UTF-8 编码
  * @returns 32 位小写十六进制摘要，与 Node 的 createHash("md5") 一致
  */
-export const md5Hex = (text: string): string => {
-  const message = new TextEncoder().encode(text);
+export const md5Hex = (text: string | Uint8Array): string => {
+  const message = typeof text === "string" ? new TextEncoder().encode(text) : text;
   const blockCount = Math.floor((message.length + 8) / 64) + 1;
   const buffer = new Uint8Array(blockCount * 64);
   buffer.set(message);

@@ -8,17 +8,23 @@ const mocks = vi.hoisted(() => ({
   })),
   eapi: vi.fn(async (_uri: string, _payload: Record<string, unknown>) => ({ params: "encrypted" })),
 }));
-vi.mock("../../plugins/http", () => ({ httpPlugin: { request: mocks.http } }));
+vi.mock("../../plugins/http", () => ({
+  httpPlugin: {
+    request: mocks.http,
+    getNeteaseSession: vi.fn(async () => ({ generation: 0, cookies: {} })),
+  },
+}));
 vi.mock("./crypto", () => ({ weapi: mocks.weapi, eapi: mocks.eapi, eapiResDecrypt: vi.fn() }));
 
 import { ANDROID_CLIENT, DOMAIN, OS_MAP, UA_MAP } from "./config";
-import { clearCookieMirror, syncCookieMirror } from "./session";
+import { clearCookieMirror, syncCookieMirror, getRequestSession } from "./session";
 import { NeteaseRequestError, request } from "./transport";
 
 describe("Android 网易云请求标识与错误传播", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     clearCookieMirror();
+    await getRequestSession();
     mocks.http.mockResolvedValue({ status: 200, body: '{"code":200}', headers: {} });
   });
 

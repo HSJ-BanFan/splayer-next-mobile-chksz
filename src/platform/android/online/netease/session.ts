@@ -8,6 +8,8 @@
 
 import { BASE62 } from "./config";
 import { isRecord } from "./types";
+import { httpPlugin } from "../../plugins/http";
+import { DOMAIN } from "./config";
 
 /** 设备 ID 的 localStorage 键 */
 const DEVICE_ID_KEY = "splayer.android.netease.deviceId";
@@ -20,6 +22,107 @@ const COOKIE_KEY = "splayer.android.netease.cookies";
 const cookieMirror = new Map<string, string>();
 /** 是否已尝试从 localStorage 恢复镜像 */
 let mirrorLoaded = false;
+let sessionEpoch = 0;
+let nativeGeneration: number | null = null;
+let sessionTask: Promise<void> | null = null;
+
+/** 请求在 JS 与 native 两层捕获的会话归属 */
+export interface NeteaseSessionOwner {
+  epoch: number;
+  generation: number;
+}
+
+/**
+ * 确认异步结果仍属于当前 JS 会话
+ * @param owner - 请求开始时的归属
+ */
+export const assertSessionOwner = (owner: NeteaseSessionOwner): void => {
+  if (owner.epoch !== sessionEpoch || owner.generation !== nativeGeneration) {
+    throw new Error("网易云会话已切换");
+  }
+};
+
+/**
+ * 采用原生凭据快照，旧 localStorage 镜像不能恢复已经登出的账号
+ * @param snapshot - 原生当前代次与凭据
+ * @param epoch - JS 发起读取或切换时的代次
+ */
+const adoptNativeSession = (
+  snapshot: { generation: number; cookies: Record<string, string> },
+  epoch: number,
+): void => {
+  if (epoch !== sessionEpoch) throw new Error("网易云会话已切换");
+  nativeGeneration = snapshot.generation;
+  mirrorLoaded = true;
+  cookieMirror.clear();
+  for (const [name, value] of Object.entries(snapshot.cookies)) cookieMirror.set(name, value);
+  if (!localStorage.getItem(DEVICE_ID_KEY) && snapshot.cookies.deviceId) {
+    localStorage.setItem(DEVICE_ID_KEY, snapshot.cookies.deviceId);
+  }
+  persistMirror();
+};
+
+/**
+ * 从原生仓库恢复凭据并捕获请求归属，并发恢复共用一个任务
+ * @returns 当前会话归属
+ */
+export const getRequestSession = async (): Promise<NeteaseSessionOwner> => {
+  const epoch = sessionEpoch;
+  if (nativeGeneration === null && !sessionTask) {
+    const task = httpPlugin
+      .getNeteaseSession()
+      .then((snapshot) => adoptNativeSession(snapshot, epoch));
+    sessionTask = task;
+    void task
+      .finally(() => {
+        if (sessionTask === task) sessionTask = null;
+      })
+      .catch(() => {});
+  }
+  if (sessionTask) await sessionTask;
+  if (epoch !== sessionEpoch || nativeGeneration === null) throw new Error("网易云会话已切换");
+  return { epoch, generation: nativeGeneration };
+};
+
+/**
+ * 立即失效旧 JS 请求，再原子切换原生会话
+ * @param keepGuest - 常规登出保留合法游客字段，显式登录清空全部网易云字段
+ * @returns 新会话归属
+ */
+export const switchNeteaseSession = async (keepGuest: boolean): Promise<NeteaseSessionOwner> => {
+  sessionEpoch++;
+  const epoch = sessionEpoch;
+  nativeGeneration = null;
+  mirrorLoaded = true;
+  cookieMirror.clear();
+  persistMirror();
+  const task = httpPlugin
+    .switchNeteaseSession({ keepGuest })
+    .then((snapshot) => adoptNativeSession(snapshot, epoch));
+  sessionTask = task;
+  try {
+    await task;
+  } finally {
+    if (sessionTask === task) sessionTask = null;
+  }
+  if (epoch !== sessionEpoch || nativeGeneration === null) throw new Error("网易云会话已切换");
+  return { epoch, generation: nativeGeneration };
+};
+
+/**
+ * 将当前归属的凭据先写入原生仓库，成功后更新 JS 镜像
+ * @param cookie - Cookie 名值串
+ * @param owner - 凭据归属
+ */
+export const writeSessionCookies = async (
+  cookie: string,
+  owner: NeteaseSessionOwner,
+): Promise<void> => {
+  assertSessionOwner(owner);
+  await httpPlugin.setCookies({ url: DOMAIN, cookie, neteaseGeneration: owner.generation });
+  assertSessionOwner(owner);
+  syncCookieMirror(cookie.split(";"), owner);
+};
 
 /**
  * 从 localStorage 恢复镜像，只在首次访问时读一次
@@ -142,8 +245,10 @@ export const getCookies = (): Record<string, string> => {
  *
  * 只解析首个 `name=value` 段；Max-Age 为 0 或负数表示服务端删除该 cookie
  * @param setCookie - 响应的 set-cookie 原始行
+ * @param owner - 可选的请求归属，提供时先拒绝旧会话响应
  */
-export const syncCookieMirror = (setCookie: string[]): void => {
+export const syncCookieMirror = (setCookie: string[], owner?: NeteaseSessionOwner): void => {
+  if (owner) assertSessionOwner(owner);
   if (setCookie.length === 0) {
     return;
   }
@@ -171,6 +276,9 @@ export const syncCookieMirror = (setCookie: string[]): void => {
  * 清空 cookie 镜像，原生 jar 由调用方负责清理
  */
 export const clearCookieMirror = (): void => {
+  sessionEpoch++;
+  nativeGeneration = null;
+  sessionTask = null;
   mirrorLoaded = true;
   cookieMirror.clear();
   localStorage.removeItem(COOKIE_KEY);

@@ -17,6 +17,32 @@ import { songModules } from "./endpoints/song";
 import { userModules } from "./endpoints/user";
 import { request } from "./transport";
 import type { NeteaseModule, NeteaseResponse } from "./types";
+import { ensureAnonymousSession } from "./guest";
+import { assertSessionOwner, getRequestSession, switchNeteaseSession } from "./session";
+
+/** 已支持的公开读取，登录、账号私有操作与未知原始路径不触发游客注册 */
+const PUBLIC_READS: ReadonlySet<string> = new Set([
+  "cloudsearch",
+  "search",
+  "search_suggest",
+  "song_detail",
+  "song_url",
+  "song_url_v1",
+  "song_download_url",
+  "lyric",
+  "lyric_new",
+  "playlist_detail",
+  "album",
+  "album_new",
+  "artists",
+  "artist_album",
+  "artist_songs",
+  "top_artists",
+  "personalized",
+  "comment_music",
+  "comment_hot",
+  "comment_floor",
+]);
 
 /** 全部已实现接口 */
 const modules: Record<string, NeteaseModule> = {
@@ -49,5 +75,22 @@ export const callNetease = async (
     }
     throw new Error(`Android 暂不支持该接口：${name}`);
   }
-  return module(params, request);
+  const owner =
+    name === "login" || name === "login_cellphone" || name === "login_qr_key"
+      ? await switchNeteaseSession(false)
+      : await getRequestSession();
+  if (PUBLIC_READS.has(name)) await ensureAnonymousSession();
+  assertSessionOwner(owner);
+  try {
+    const result = await module(params, (uri, data, options) =>
+      request(uri, data, { ...options, sessionOwner: owner }),
+    );
+    assertSessionOwner(owner);
+    return result;
+  } finally {
+    if (name === "logout") {
+      assertSessionOwner(owner);
+      await switchNeteaseSession(true);
+    }
+  }
 };

@@ -6,6 +6,7 @@
  */
 
 import type { CryptoMode } from "./config";
+import type { NeteaseSessionOwner } from "./session";
 
 /** 接口入参，与主进程的 Query 等价 */
 export type Query = Record<string, unknown>;
@@ -32,6 +33,8 @@ export interface RequestOptions {
   cookie?: Record<string, string>;
   /** 写操作只提交一次，结果不明确时保留错误供调用方核对 */
   retry?: false;
+  /** 上层端点捕获的请求归属，避免切换间隙把旧请求挂到新账号 */
+  sessionOwner?: NeteaseSessionOwner;
 }
 
 /** 请求函数签名 */
