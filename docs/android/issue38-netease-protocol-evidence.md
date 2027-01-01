@@ -55,7 +55,7 @@ TS 矩阵使用真实端点与加密函数，逐项验证协议、请求参数�
 
 ## 复现命令与验证
 
-Git Bash 环境，Node 依赖独立安装；JDK 21 与 Android SDK 使用本机既有工具，不安装或操作任何设备包
+Git Bash 环境，Node 依赖独立安装；预先配置 `ANDROID_HOME`、`ANDROID_SDK_ROOT` 指向 Android SDK，`JAVA_HOME` 指向 JDK 21，不安装或操作任何设备包
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
@@ -64,7 +64,7 @@ pnpm typecheck
 pnpm android:build
 pnpm exec eslint src/platform/android/online/netease/{config,types,transport,transport.spec,writeRequests.spec,api.spec}.ts src/platform/android/online/netease/endpoints/{playlist,recommend,cloud,user,album,artist}.ts src/platform/android/plugins/http.ts
 cd android
-ANDROID_HOME=D:/02_Dev/Tools/android-sdk ANDROID_SDK_ROOT=D:/02_Dev/Tools/android-sdk JAVA_HOME=D:/02_Dev/Tools/Java/jdk-21 bash gradlew :app:testDebugUnitTest --no-daemon --console=plain
+bash gradlew :app:testDebugUnitTest --no-daemon --console=plain
 ```
 
 最终格式与 lint 检查覆盖本次提交的 TS、JSON、Markdown；Kotlin 使用项目既有缩进并通过 `git diff --check` 与真实 Gradle 编译。Prettier 对 Kotlin 使用 `--ignore-unknown`，不宣称其具备 Kotlin 格式器
