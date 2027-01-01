@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2027-01-01T10:58:55.407Z",
+  "testPackage": "com.splayer.next.agenttest",
+  "protectedPackagesUnchanged": true,
+  "protectedPackagesAbsent": true,
+  "workflow": ["preflight", "snapshot", "verify-protected", "restore", "report"],
+  "baselineComparedWithOriginalPreflight": true,
+  "restoreCommands": [
+    {
+      "operation": "shell am force-stop",
+      "exitCode": 0
+    },
+    {
+      "operation": "shell settings put",
+      "exitCode": 0
+    },
+    {
+      "operation": "shell dumpsys battery",
+      "exitCode": 0
+    },
+    {
+      "operation": "shell cmd connectivity",
+      "exitCode": 0
+    },
+    {
+      "operation": "shell svc wifi",
+      "exitCode": 0
+    },
+    {
+      "operation": "shell svc data",
+      "exitCode": 0
+    }
+  ],
+  "proxyAndExclusionsRestored": true,
+  "powerAndNetworkRestored": true,
+  "ownedPortsAndServicesStopped": true,
+  "appAndProbeStopped": true,
+  "ownedAvdStoppedAndDisconnected": true,
+  "uninstallOrClearData": false,
+  "otherDevicesOperated": false,
+  "secondaryLongrun": "由独立负责链继续，第二设备恢复另附"
+}

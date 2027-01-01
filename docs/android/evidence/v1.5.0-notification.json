@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "sourceSha": "52feb81c0b33fb6a810b85b25886f92513835757",
+  "apkSha256": "2cdfb78fa75bd6541b8e03f6fdedca096378d42acc2bac423324c698d0b0d29f",
+  "sourceBasis": "同一干净生产页面，身份来自之前after-install记录及同进程窗口核验",
+  "scope": "实际生产主页面通知歌词与30秒熄屏高频观察，非新场景执行或最终两小时结论",
+  "lyrics": {
+    "currentTrackNativeBackgroundAdvance": {
+      "actualWindowMs": 5409,
+      "noCdpWhileBackground": true,
+      "actualSystemMetadataB2": true,
+      "playing": true,
+      "nextTrackPrefetchClaim": false,
+      "note": "进入B后下发当前轴，真实HOME后台约5.409秒后B2；旧超过12秒repeatwrap的空轴记录单列，不反推此项失败"
+    },
+    "actualCorePlayFromAndNext": "root实际调用生产core.playFrom/nextTrack，本摘要核对结果不假造队列",
+    "timelineUsesRealItemKey": true,
+    "configuredAsTitle": true,
+    "steps": [
+      {
+        "step": "a1",
+        "expected": "QA-LYRIC-A-1",
+        "actualSystemMetadata": "QA-LYRIC-A-1, QA notification A · Synthetic tone, null",
+        "nativeTrack": "qa-notification-a",
+        "nativeIndex": 0,
+        "nativePositionMs": 1037,
+        "nativeStateAtSnapshot": "playing",
+        "rendererTrack": "qa-notification-a",
+        "rendererStateAtSnapshot": "paused",
+        "actualItemKeyPresent": true,
+        "oldALyricAbsent": false,
+        "sourceState": "lyric-a1-state.txt",
+        "sourceMetadata": "lyric-a1-media.txt"
+      },
+      {
+        "step": "a2",
+        "expected": "QA-LYRIC-A-2",
+        "actualSystemMetadata": "QA-LYRIC-A-2, QA notification A · Synthetic tone, null",
+        "nativeTrack": "qa-notification-a",
+        "nativeIndex": 0,
+        "nativePositionMs": 5200,
+        "nativeStateAtSnapshot": "paused",
+        "rendererTrack": "qa-notification-a",
+        "rendererStateAtSnapshot": "paused",
+        "actualItemKeyPresent": true,
+        "oldALyricAbsent": false,
+        "sourceState": "lyric-a2-state.txt",
+        "sourceMetadata": "lyric-a2-media.txt"
+      },
+      {
+        "step": "next",
+        "expected": "QA notification B",
+        "actualSystemMetadata": "QA notification B, Synthetic tone, null",
+        "nativeTrack": "qa-notification-b",
+        "nativeIndex": 1,
+        "nativePositionMs": 1308,
+        "nativeStateAtSnapshot": "playing",
+        "rendererTrack": "qa-notification-b",
+        "rendererStateAtSnapshot": "paused",
+        "actualItemKeyPresent": true,
+        "oldALyricAbsent": true,
+        "sourceState": "lyric-next-state.txt",
+        "sourceMetadata": "lyric-next-media.txt"
+      },
+      {
+        "step": "b1",
+        "expected": "QA-LYRIC-B-1",
+        "actualSystemMetadata": "QA-LYRIC-B-1, QA notification B · Synthetic tone, null",
+        "nativeTrack": "qa-notification-b",
+        "nativeIndex": 1,
+        "nativePositionMs": 500,
+        "nativeStateAtSnapshot": "paused",
+        "rendererTrack": "qa-notification-b",
+        "rendererStateAtSnapshot": "paused",
+        "actualItemKeyPresent": true,
+        "oldALyricAbsent": true,
+        "sourceState": "lyric-b1-state.txt",
+        "sourceMetadata": "lyric-b1-media.txt"
+      },
+      {
+        "step": "b2",
+        "expected": "QA-LYRIC-B-2",
+        "actualSystemMetadata": "QA-LYRIC-B-2, QA notification B · Synthetic tone, null",
+        "nativeTrack": "qa-notification-b",
+        "nativeIndex": 1,
+        "nativePositionMs": 5200,
+        "nativeStateAtSnapshot": "paused",
+        "rendererTrack": "qa-notification-b",
+        "rendererStateAtSnapshot": "paused",
+        "actualItemKeyPresent": true,
+        "oldALyricAbsent": true,
+        "sourceState": "lyric-b2-state.txt",
+        "sourceMetadata": "lyric-b2-media.txt"
+      }
+    ],
+    "uiXmlB2Present": true,
+    "uiXmlOldAAbsent": true,
+    "uiScreenshotReviewedByRoot": true,
+    "inputAudio": "既有12秒公开合成local A/B files",
+    "limitations": "系统metadata和UI证明文本实际显示；paused/seek定位用于观察行，不声称每个片段持续播放或全后台预取路径通过"
+  },
+  "highFrequency": {
+    "actualScreenOffCommandWindowMs": 30357,
+    "noBrowserEvaluationDuringOff": true,
+    "sameAppProcess": true,
+    "displayScreenOff": true,
+    "powerAsleep": true,
+    "completeInteriorSecondBuckets": 27,
+    "edgeExclusionMs": 1000,
+    "rawNativePositionCallbacks": 133,
+    "rendererPositionCallbacks": 135,
+    "callbacksWithDocumentHiddenTrue": 0,
+    "expiredRawCallbacks": 0,
+    "countPrecision": {
+      "rootBriefRendererCount": 136,
+      "independentlyRecomputedRendererCount": 135,
+      "difference": -1,
+      "note": "采用原hf-after.txt完整内部秒桶与两端各1秒排除规则，可复算；1次分类/边界差异不改非静默结论"
+    },
+    "nativeLogRowsWithinScreenOff": 30,
+    "nativeForegroundFalseRowsWithinScreenOff": 28,
+    "beforeFrontRawCount": 11,
+    "beforeFrontRendererCount": 11,
+    "afterReadRawCount": 240,
+    "afterReadRendererCount": 244,
+    "returnedNative": {
+      "state": "playing",
+      "track": "qa-notification-b",
+      "index": 1,
+      "positionMs": 3253
+    },
+    "returnedRenderer": {
+      "state": "playing",
+      "track": "qa-notification-b",
+      "positionMs": 3125.008747668796
+    },
+    "returnedAligned": true,
+    "hiddenSilentClaim": false,
+    "actualBackgroundJsSilent": false,
+    "note": "27个完整内部秒桶仍真实交付回调，非仅回前台积压；document.hidden仍false，不能否定实际屏幕OFF。报告不要求0才能通过本轮移植"
+  },
+  "baselineComparison": {
+    "base": "a8706f06",
+    "candidate": "52feb81",
+    "nativePositionIntervalMs": 200,
+    "identicalPositionTask": true,
+    "nativeForegroundGate": false,
+    "identicalSinkAndNotifyListenersForwarding": true,
+    "rendererExpiredPushMaxMs": 500,
+    "unchangedRendererExpiredFilterAndVisibilityResync": true,
+    "changedAdapterScope": "仅新增preview bridge API",
+    "classification": "基线既有无后台停发门控的不足，本次#42未改变；按#43既有问题单独注明，不扩本轮修复或重置两小时",
+    "sourcePaths": [
+      "android/app/src/main/java/com/splayer/next/plugins/SplayerPlayerPlugin.kt:289/745/4505（基线forward4375）",
+      "src/platform/android/adapters/playback.ts:340/739/749"
+    ]
+  },
+  "restoredWindow": {
+    "batterySimulationReset": true,
+    "stayOnRestored": true
+  },
+  "remaining": [
+    "最终R8两小时和第二设备恢复另记",
+    "现有基线高频后台停发门控未实现，不宣称hidden=silent通过",
+    "日志/100ms或秒桶精度不足以证明亚帧零重叠或所有OEM生命周期一致"
+  ],
+  "primaryRestoreEvidence": "v1.5.0-primary-restore.json"
+}

@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "sourceSha": "52feb81c0b33fb6a810b85b25886f92513835757",
+  "apkSha256": "171fac9c192a2618ccbf1e5e6b5cd3a2f2bc1e38362e473dde70396cfaaeb3a7",
+  "scope": "同一52/primary171动态集成证据只读复核；APK含QA入口，不是干净整包或最终R8两小时",
+  "recordedWallMs": 2423343,
+  "recordedWallMinutes": 40.39,
+  "uninterruptedLongrun": false,
+  "productBlockersFound": [],
+  "covered": {
+    "realCloseRelease": {
+      "rounds": 4,
+      "extraPlayPerRound": 0,
+      "everyLateMainPlaying": true,
+      "everyVoiceReleased": true,
+      "earlyPausedRounds": [1, 2, 3],
+      "pcmPreCloseVoiceChunksEach": [4, 4, 4, 4],
+      "firstMainBlockEndpointAfterCloseMs": [1240, 1369, 1322, 1342],
+      "note": "100ms块位置；早期paused保留，不把异步等待改成即时通过，原8次350ms失败保留"
+    },
+    "controlledLoadingBackground": {
+      "delayMs": 5000,
+      "delayActuallyObserved": true,
+      "pendingPrepareStateObserved": true,
+      "realNativeBackgroundThenForeground": true,
+      "reviewedBackgroundMs": 53527,
+      "independentlyCountedPcmChunks": 531,
+      "main220Chunks": 531,
+      "lateVoice660Chunks": 0,
+      "afterVoiceReleased": true,
+      "note": "原生Activity后台已覆盖；document.hidden及主歌隐藏高频刷新独立门禁未覆盖，Plugin立即resolve不代表Media3已ready"
+    },
+    "songCacheOffline": {
+      "scope": "受控同一3秒660Hz公共HTTPS素材，两缓存索引身份，仅歌曲缓存机制；不等于两首网易云业务歌曲",
+      "onlineIdentityPreserved": true,
+      "realIndexVersions": [2, 2],
+      "fileBytes": [132344, 132344],
+      "cachedFileExists": true,
+      "cacheLookupsHit": true,
+      "coreLoadWasLocalCache": true,
+      "crossedBothCacheIdentities": true,
+      "rendererNativeAligned": true,
+      "independentPcm660Chunks": 112,
+      "noDefaultNetworkRecorded": true,
+      "note": "同一公共3秒素材两个缓存身份，非两首网易云业务成功；原大CLI截断/解析失败与真实取址失败保留，compact及原PCM复核没有重置重播"
+    },
+    "localQueueScreenOff": {
+      "localTrackCount": 60,
+      "actualScreenOffWindowMs": 360000,
+      "nativeSamples": 6,
+      "allSamplesPlaying": true,
+      "allSamplesNonInteractive": true,
+      "subsequentAsleep": true,
+      "processStayedSame": true,
+      "returnedNativeIndex": 53,
+      "returnedQueueIndex": 53,
+      "aligned": true,
+      "note": "仅本地队列，采集器已停止，不冒充歌曲缓存或全程PCM；CDP重连页面选择失败原记录保留"
+    }
+  },
+  "resources": [
+    {
+      "phase": "early-offline",
+      "main": {
+        "totalPssKiB": 150335,
+        "nativeHeapKiB": 25448,
+        "javaHeapKiB": 18412,
+        "graphicsKiB": 0
+      },
+      "webview": [
+        {
+          "totalPssKiB": 155693,
+          "nativeHeapKiB": 1556,
+          "javaHeapKiB": 516,
+          "graphicsKiB": 0
+        }
+      ],
+      "totalPssKiB": 306028,
+      "totalPssMiB": 298.86
+    },
+    {
+      "phase": "final",
+      "main": {
+        "totalPssKiB": 152000,
+        "nativeHeapKiB": 25496,
+        "javaHeapKiB": 15836,
+        "graphicsKiB": 0
+      },
+      "webview": [
+        {
+          "totalPssKiB": 155965,
+          "nativeHeapKiB": 624,
+          "javaHeapKiB": 520,
+          "graphicsKiB": 0
+        }
+      ],
+      "totalPssKiB": 307965,
+      "totalPssMiB": 300.75
+    },
+    {
+      "phase": "handoff-last",
+      "main": {
+        "totalPssKiB": 159467,
+        "nativeHeapKiB": 25480,
+        "javaHeapKiB": 23664,
+        "graphicsKiB": 0
+      },
+      "webview": [
+        {
+          "totalPssKiB": 157875,
+          "nativeHeapKiB": 632,
+          "javaHeapKiB": 520,
+          "graphicsKiB": 0
+        }
+      ],
+      "totalPssKiB": 317342,
+      "totalPssMiB": 309.9
+    }
+  ],
+  "resourceInterpretation": "状态与负载变化，early306028KiB→final307965KiB→handoff317342KiB，非同场景60/600秒对照，不声称改善或无泄漏",
+  "remaining": [
+    "最终R8完整两小时和正式发行资产校验待发行记录补齐",
+    "个人账号心动/登录、OEM及耳机等未测边界保留"
+  ],
+  "exclusions": [
+    "原8次循环350ms early paused不抹掉；真实按钮四轮与PCM已证明最终恢复",
+    "旧loading HOME/document.hidden不匹配保留；此次只认native加载→Activity后台证据",
+    "公开曲目真实取址失败/可能仅试听不伪记缓存业务成功；NativeHeart旧CDN403与mapping=false限制仍保留",
+    "同一100ms混合块不证明亚帧双播或绝对零重叠"
+  ],
+  "followupEvidence": {
+    "memory": "v1.5.0-memory.json",
+    "notification": "v1.5.0-notification.json",
+    "primaryRestore": "v1.5.0-primary-restore.json"
+  }
+}
