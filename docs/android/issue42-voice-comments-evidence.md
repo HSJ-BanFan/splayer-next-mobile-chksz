@@ -99,6 +99,28 @@ pnpm lint
 
 本次最终修正的设备 PCM 与真实 120 秒恢复、视频回归由集中 QA 换最终包后复测，旧包的 experimental 失败保留为改前证据，不能作为修后通过依据
 
+### DUCK期间结束预览后的GAIN恢复
+
+集中 QA 在真实主歌播放、语音与外部 DUCK 交接中发现另一独立遗漏：语音在 DUCK 期间自然结束，GAIN 后 15 秒主歌仍暂停且 PCM 未恢复
+有效预览已被消费，但 `endPreview` 只返回 HELD 下的立即恢复结果，没有保留等待归属，GAIN 因输出压制为 NONE 只恢复音量
+
+修正仅在同媒体项、意图和策略的有效 `ownsPause` 预览请求恢复、当前 DUCK 且无其他压制/硬中断时留下 FOCUS 压制
+主歌仍不能在 DUCK 中起播，真实 GAIN 沿原统一策略恢复；不创建焦点请求、轮询或补偿账户
+原歌预暂停、拒绝恢复、错媒体/token、手动取消以及临时失焦/硬中断均不能绕过原权限
+
+策略与服务级红测 119 项中 2 项失败：有效预览 DUCK 结束未留下 FOCUS 等待、真实 GAIN 后主歌未恢复
+修后 JVM 全集 446 项全部通过，新增 6 项策略/服务回归覆盖有效等待与真实 GAIN 恢复、预暂停/拒绝恢复/错媒体/token不制造等待、手动暂停/停止/换歌撤销、临时LOSS和硬中断压制，以及不新增焦点申请或预算
+`pnpm typecheck`、`pnpm android:build`、`pnpm lint`、Markdown Prettier 和 `git diff --check` 通过；Kotlin 仍沿用仓库格式并通过原生编译
+临时工具同时补上 duck/prepare-duck 的主歌实际 PCM 恢复断言，旧 `fixed-focus-duck` 证据重算为 fail，原始报告保留，不能只以语音压低播放判通过
+
+```sh
+bash gradlew :app:testDebugUnitTest --tests com.splayer.next.plugins.PlaybackPreviewPolicyTest --tests com.splayer.next.plugins.FocusRecoveryServiceTest --max-workers=2 --no-daemon --console=plain
+bash gradlew :app:testDebugUnitTest --max-workers=2 --no-daemon --console=plain
+```
+
+集中 QA 已报告前一修正 `4f363d30` 的真实实验模式恢复通过：外部 MEDIA 120 秒后约 3 秒恢复，实际补偿申请一次
+本次 DUCK 修正的最终包声音验证仍由集中 QA 独立执行，不能以此前包或状态日志当作本次修后声音证据
+
 ## Merge Danger
 
 影响范围为语音评论 UI、主播放的可撤销临时压制及独立 Android 语音解码器

@@ -88,18 +88,22 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
     }
 
     /**
-     * 消费仍有效的预览归属，仅使用现有播放权限恢复
+     * 消费有效预览归属，DUCK结束保留FOCUS等待，只使用现有权限恢复
      * @param token - 结束的预览代次
      * @param mediaToken - 当前主播放媒体项代次
      * @param resume - 是否允许恢复由预览暂停的输出
-     * @returns 是否可以恢复主播放
+     * @returns 是否可以立即恢复主播放
      */
     fun endPreview(token: String, mediaToken: String, resume: Boolean): Boolean {
         val owner = preview ?: return false
         if (owner.token != token) return false
         preview = null
-        return resume && owner.ownsPause && owner.mediaToken == mediaToken &&
-            owner.intent == intent && owner.policyGeneration == policyGeneration && mayStartPlayback
+        val shouldResume = resume && owner.ownsPause && owner.mediaToken == mediaToken &&
+            owner.intent == intent && owner.policyGeneration == policyGeneration
+        if (shouldResume && ducked && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty()) {
+            suppression = OutputSuppression.FOCUS
+        }
+        return shouldResume && mayStartPlayback
     }
 
     /**

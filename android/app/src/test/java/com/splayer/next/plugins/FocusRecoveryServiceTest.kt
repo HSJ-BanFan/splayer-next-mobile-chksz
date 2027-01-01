@@ -284,6 +284,48 @@ class FocusRecoveryServiceTest {
         assertTrue(exo.playWhenReady)
     }
 
+    /** 系统和实验模式的有效主歌预览结束于DUCK后，GAIN恢复且不额外申请焦点 */
+    @Test
+    fun ownedPreviewEndingDuringDuckResumesOnGain() {
+        for (mode in listOf(AudioFocusMode.SYSTEM, AudioFocusMode.EXPERIMENTAL_RESUME)) {
+            service.onAudioModeChanged(mode)
+            shadowOf(Looper.getMainLooper()).idle()
+            val request = beginReadyPlayback()
+            val token = field("currentToken") as String
+            assertTrue(service.beginPreview("duck-ended", token).getBoolean("ownsPause"))
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+            val requests = focusRequests()
+            service.endPreview("duck-ended", true)
+            assertFalse(exo.playWhenReady)
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertTrue("DUCK期间结束预览后的GAIN必须恢复主歌", exo.playWhenReady)
+            assertEquals(requests, focusRequests())
+            assertEquals(null, field("focusCompensation"))
+        }
+    }
+
+    /** 关闭产生的DUCK等待仍受手动暂停/停止/换歌撤销，不恢复旧主歌 */
+    @Test
+    fun manualCommandsCancelPreviewEndedDuringDuck() {
+        for (action in listOf("pause", "stop", "track")) {
+            val request = beginReadyPlayback()
+            val token = field("currentToken") as String
+            assertTrue(service.beginPreview("duck-close", token).getBoolean("ownsPause"))
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+            service.endPreview("duck-close", true)
+            when (action) {
+                "pause" -> service.pause()
+                "stop" -> service.stop()
+                else -> service.prepare("file:///duck-replacement.wav", emptyMap(), "duck-replacement", false, true, onReady = {}, onFailed = {})
+            }
+            val requests = focusRequests()
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+            assertFalse(action, exo.playWhenReady)
+            assertEquals(requests, focusRequests())
+        }
+    }
+
     /** 原主歌手动暂停时，预览没有暂停归属也不能建立实验补偿账户 */
     @Test
     fun experimentalPrePausedPreviewHasNoCompensation() {

@@ -7,6 +7,78 @@ import org.junit.Test
 
 /** 预览归属与原音频策略共用意图、焦点和恢复权限 */
 class PlaybackPreviewPolicyTest {
+    /** 有效主歌预览在DUCK期间结束只能等待真实GAIN，不遗失恢复资格 */
+    @Test
+    fun ownedPreviewEndingDuringDuckWaitsForGain() {
+        for (mode in listOf(AudioFocusMode.SYSTEM, AudioFocusMode.EXPERIMENTAL_RESUME)) {
+            val policy = AudioPolicyStateMachine(mode)
+            policy.transition(AudioPolicyEvent.IntentChanged(true))
+            policy.transition(AudioPolicyEvent.FocusGranted)
+            val intent = policy.intent
+            policy.beginPreview("voice", "track", true)
+            policy.transition(AudioPolicyEvent.FocusDucked)
+            assertFalse(policy.endPreview("voice", "track", true))
+            assertTrue("有效DUCK预览结束必须保留FOCUS等待", policy.pausedForFocus)
+            assertFalse(policy.mayStartPlayback)
+            assertFalse(policy.mayContinuePlayback)
+            assertFalse(policy.mayRequestFocus(false, false))
+            assertTrue(policy.transition(AudioPolicyEvent.FocusGranted).contains(AudioPolicyEffect.RESUME))
+            assertTrue(policy.mayStartPlayback)
+            assertEquals(intent, policy.intent)
+        }
+    }
+
+    /** 原主歌预暂停、拒绝恢复、错误媒体和旧token均不能制造DUCK等待 */
+    @Test
+    fun unownedDuckPreviewCannotCreateResumeWait() {
+        for (reason in listOf("paused", "cancelled", "media", "token")) {
+            val policy = AudioPolicyStateMachine()
+            if (reason != "paused") policy.transition(AudioPolicyEvent.IntentChanged(true))
+            policy.transition(AudioPolicyEvent.FocusGranted)
+            policy.beginPreview("voice", "track", reason != "paused")
+            policy.transition(AudioPolicyEvent.FocusDucked)
+            assertFalse(policy.endPreview(if (reason == "token") "stale" else "voice",
+                if (reason == "media") "changed" else "track", reason != "cancelled"))
+            assertFalse(policy.pausedForFocus)
+            assertFalse(policy.transition(AudioPolicyEvent.FocusGranted).contains(AudioPolicyEffect.RESUME))
+        }
+    }
+
+    /** DUCK等待被新手动暂停意图取消，GAIN不能重新起播 */
+    @Test
+    fun manualPauseCancelsEndedDuckPreviewWait() {
+        val policy = AudioPolicyStateMachine()
+        policy.transition(AudioPolicyEvent.IntentChanged(true))
+        policy.transition(AudioPolicyEvent.FocusGranted)
+        policy.beginPreview("voice", "track", true)
+        policy.transition(AudioPolicyEvent.FocusDucked)
+        policy.endPreview("voice", "track", true)
+        policy.transition(AudioPolicyEvent.IntentChanged(false))
+        assertFalse(policy.transition(AudioPolicyEvent.FocusGranted).contains(AudioPolicyEffect.RESUME))
+        assertFalse(policy.mayStartPlayback)
+    }
+
+    /** DUCK后的临时LOSS继续等待GAIN，硬中断也不能被预览结束绕过 */
+    @Test
+    fun endedDuckPreviewKeepsTransientAndHardSuppression() {
+        val policy = AudioPolicyStateMachine()
+        policy.transition(AudioPolicyEvent.IntentChanged(true))
+        policy.transition(AudioPolicyEvent.FocusGranted)
+        policy.beginPreview("voice", "track", true)
+        policy.transition(AudioPolicyEvent.FocusDucked)
+        policy.transition(AudioPolicyEvent.FocusLost(false, false))
+        policy.transition(AudioPolicyEvent.FocusDucked)
+        assertFalse(policy.endPreview("voice", "track", true))
+        assertTrue(policy.pausedForFocus)
+        assertFalse(policy.mayContinuePlayback)
+        policy.transition(AudioPolicyEvent.HardObserved(setOf(HardInterruption.ALARM)))
+        assertFalse(policy.transition(AudioPolicyEvent.FocusGranted).contains(AudioPolicyEffect.RESUME))
+        assertTrue(policy.pausedForHard)
+        assertFalse(policy.mayStartPlayback)
+        policy.transition(AudioPolicyEvent.HardObserved(emptySet()))
+        assertTrue(policy.transition(AudioPolicyEvent.HardReleased).contains(AudioPolicyEffect.RESUME))
+    }
+
     /** 原音乐暂停的预览在临时失焦后收到 DUCK，必须等待真实 GAIN */
     @Test
     fun prePausedVoiceCannotRestartOnDuckAfterTransientLoss() {
