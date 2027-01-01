@@ -1,4 +1,6 @@
 <script setup lang="ts" generic="T">
+import type { DirectiveBinding } from "vue";
+
 export interface SVirtualListExposed {
   wrapperRef: HTMLElement | null;
   /** 实际滚动容器 */
@@ -63,7 +65,6 @@ const emit = defineEmits<{
 const wrapperRef = ref<HTMLElement | null>(null);
 const scrollRef = ref<HTMLElement | null>(null);
 const contentRef = ref<HTMLElement | null>(null);
-const itemRefs = ref<HTMLElement[]>([]);
 
 const scrollTop = ref(0);
 
@@ -89,32 +90,56 @@ const separatorOffset = computed(() =>
 // 每项实际高度、累积顶部位置（仅动态高度模式）
 const itemHeights = shallowRef<number[]>([]);
 const itemTops = shallowRef<number[]>([]);
+let measuredItems: T[] = [];
+let measuredEstimate = props.itemHeight;
+let wasMeasuring = false;
 
-/** 初始化高度数组，优先使用外部精确高度，否则复用已测量的值 */
+/** 初始化高度数组，仅复用相同索引、相同数据项和预估高度的测量值 */
 const initializeHeights = (): void => {
-  if (props.itemFixed) return;
+  if (props.itemFixed) {
+    itemHeights.value = [];
+    itemTops.value = [];
+    measuredItems = [];
+    wasMeasuring = false;
+    return;
+  }
   const length = props.items.length;
   if (props.exactItemHeights) {
     itemHeights.value = props.exactItemHeights;
-  } else if (itemHeights.value.length !== length) {
+    measuredItems = [];
+    wasMeasuring = false;
+  } else {
     const old = itemHeights.value;
-    itemHeights.value = Array.from({ length }, (_, idx) => old[idx] || props.itemHeight);
+    const canReuse = wasMeasuring && measuredEstimate === props.itemHeight;
+    itemHeights.value = Array.from({ length }, (_, idx) =>
+      canReuse && measuredItems[idx] === props.items[idx]
+        ? (old[idx] ?? props.itemHeight)
+        : props.itemHeight,
+    );
+    measuredItems = props.items.slice();
+    measuredEstimate = props.itemHeight;
+    wasMeasuring = true;
   }
   updateTops();
 };
 
-/** 从指定索引开始重算累积位置 */
+/**
+ * 从首个变化项开始重算累积位置，长度变化时重建全部偏移
+ * @param fromIndex - 首个高度变化的索引
+ */
 const updateTops = (fromIndex = 0): void => {
   if (props.itemFixed) return;
   const heights = itemHeights.value;
-  const tops =
-    itemTops.value.length === heights.length ? itemTops.value : new Array<number>(heights.length);
-  let top = fromIndex > 0 ? tops[fromIndex - 1] + heights[fromIndex - 1] : 0;
-  for (let idx = fromIndex; idx < heights.length; idx++) {
+  const sameLength = itemTops.value.length === heights.length;
+  const tops = sameLength ? itemTops.value : new Array<number>(heights.length);
+  const start = sameLength ? fromIndex : 0;
+  let top = start > 0 ? tops[start - 1] + heights[start - 1] : 0;
+  for (let idx = start; idx < heights.length; idx++) {
     tops[idx] = top;
     top += heights[idx];
   }
   itemTops.value = tops;
+  if (sameLength) triggerRef(itemTops);
 };
 
 const totalHeight = computed(() => {
@@ -129,7 +154,10 @@ const totalHeight = computed(() => {
 const actualStartIndex = ref(0);
 const actualEndIndex = ref(0);
 
-/** 根据滚动位置计算可见范围，动态高度使用二分查找 */
+/**
+ * 根据滚动位置计算可见范围，动态高度使用二分查找
+ * @param currentScrollTop - 滚动容器顶部偏移
+ */
 const calculateVisibleRange = (currentScrollTop: number): void => {
   if (props.items.length === 0) {
     actualStartIndex.value = 0;
@@ -149,15 +177,21 @@ const calculateVisibleRange = (currentScrollTop: number): void => {
     // 滚动坐标先换算到不含分隔条高度的曲目坐标系
     const separatorTop = props.separatorIndex * props.itemHeight;
     const itemScroll =
-      separatorOffset.value > 0 && effectiveScroll > separatorTop
-        ? effectiveScroll - separatorOffset.value
+      separatorOffset.value > 0 && effectiveScroll >= separatorTop
+        ? Math.max(separatorTop, effectiveScroll - separatorOffset.value)
         : effectiveScroll;
-    startIndex = Math.floor(itemScroll / props.itemHeight);
-    endIndex = startIndex + Math.ceil(vHeight / props.itemHeight);
+    const viewportBottom = effectiveScroll + vHeight;
+    const itemBottom =
+      separatorOffset.value > 0 && viewportBottom >= separatorTop
+        ? Math.max(separatorTop, viewportBottom - separatorOffset.value)
+        : viewportBottom;
+    startIndex = Math.min(props.items.length - 1, Math.floor(itemScroll / props.itemHeight));
+    endIndex = Math.floor(itemBottom / props.itemHeight);
   } else {
     const tops = itemTops.value;
     const heights = itemHeights.value;
     const len = tops.length;
+    startIndex = len - 1;
 
     let lo = 0;
     let hi = len - 1;
@@ -199,30 +233,82 @@ const visibleItems = computed(() => {
   return props.items.slice(actualStartIndex.value, actualEndIndex.value + 1);
 });
 
-/** 测量可见项的真实 DOM 高度，允许 0.5px 误差 */
-const measureItemHeights = (): void => {
-  if (props.itemFixed || props.exactItemHeights || !itemRefs.value.length || !props.items.length)
-    return;
-  let hasChanges = false;
-  itemRefs.value.forEach((element) => {
-    if (!element) return;
-    // 用 data-index 取真实索引
-    const actualIndex = Number(element.dataset.index);
-    if (!Number.isInteger(actualIndex) || actualIndex < 0 || actualIndex >= props.items.length)
-      return;
-    const height = element.getBoundingClientRect().height;
-    if (height > 0 && Math.abs(height - itemHeights.value[actualIndex]) > 0.5) {
-      itemHeights.value[actualIndex] = height;
-      hasChanges = true;
-    }
-  });
-  if (hasChanges) {
-    triggerRef(itemHeights);
-    updateTops();
+type MeasuredItem = { index: number; item: T; estimate: number };
+let itemResizeObserver: ResizeObserver | null = null;
+const observedItems = new Map<HTMLElement, MeasuredItem>();
+
+// 行位置立即更新，延后补齐可见项，避免同一轮尺寸通知中挂载新行
+const { start: debouncedRangeUpdate, stop: cancelRangeUpdate } = useTimeoutFn(
+  () => calculateVisibleRange(scrollTop.value),
+  50,
+  { immediate: false },
+);
+
+/**
+ * 使用浏览器报告的边框盒高度批量更新偏移，避免滚动时同步读取布局
+ * @param entries - 首次观察或尺寸变化的当前挂载行
+ */
+const measureItemHeights = (entries: ResizeObserverEntry[]): void => {
+  if (props.itemFixed || props.exactItemHeights) return;
+  const heights = itemHeights.value;
+  let firstChanged = heights.length;
+  for (const entry of entries) {
+    const observed = observedItems.get(entry.target as HTMLElement);
+    if (
+      !observed ||
+      observed.index >= heights.length ||
+      props.items[observed.index] !== observed.item
+    )
+      continue;
+    const { index } = observed;
+    const height = entry.borderBoxSize[0].blockSize;
+    if (height <= 0 || Math.abs(height - heights[index]) <= 0.5) continue;
+    heights[index] = height;
+    firstChanged = Math.min(firstChanged, index);
   }
+  if (firstChanged === heights.length) return;
+  triggerRef(itemHeights);
+  updateTops(firstChanged);
+  debouncedRangeUpdate();
 };
 
-const debouncedMeasure = useDebounceFn(measureItemHeights, 50);
+/**
+ * 在行挂载、数据项、索引或测量模式变化时重建观察关系
+ * @param el - 行容器
+ * @param binding - 动态测量的信息，固定或已知高度模式为 null
+ */
+const observeItem = (
+  el: HTMLElement,
+  { value, oldValue }: DirectiveBinding<MeasuredItem | null>,
+): void => {
+  if (
+    value?.index === oldValue?.index &&
+    value?.item === oldValue?.item &&
+    value?.estimate === oldValue?.estimate
+  )
+    return;
+  if (oldValue != null) {
+    itemResizeObserver?.unobserve(el);
+    observedItems.delete(el);
+  }
+  if (value === null) return;
+  observedItems.set(el, value);
+  itemResizeObserver ??= new ResizeObserver(measureItemHeights);
+  itemResizeObserver.observe(el, { box: "border-box" });
+};
+
+const vMeasureItem = {
+  mounted: observeItem,
+  updated: observeItem,
+  /**
+   * 行离开渲染范围时释放观察关系
+   * @param el - 行容器
+   */
+  beforeUnmount(el: HTMLElement) {
+    itemResizeObserver?.unobserve(el);
+    observedItems.delete(el);
+  },
+};
 
 let rafId: number | null = null;
 let pendingScrollTarget: HTMLElement | null = null;
@@ -351,15 +437,15 @@ const restoreScrollTop = async (top: number, complete: boolean): Promise<boolean
   return true;
 };
 
-watch([() => props.items, () => props.exactItemHeights], () => {
-  initializeHeights();
-  calculateVisibleRange(scrollTop.value);
-  nextTick(debouncedMeasure);
-});
-
 watch(
-  () => props.items.length,
+  [
+    () => props.items.slice(),
+    () => props.exactItemHeights?.slice(),
+    () => props.itemFixed,
+    () => props.itemHeight,
+  ],
   () => {
+    cancelRangeUpdate();
     initializeHeights();
     calculateVisibleRange(scrollTop.value);
   },
@@ -374,20 +460,11 @@ watch(
   () => calculateVisibleRange(scrollTop.value),
 );
 
-watch(
-  () => [actualStartIndex.value, actualEndIndex.value],
-  () => {
-    if (!props.itemFixed) nextTick(debouncedMeasure);
-  },
-  { flush: "post" },
-);
-
 onMounted(() => {
   initializeHeights();
   calculateVisibleRange(0);
   if (props.defaultScrollIndex) scrollToIndex(props.defaultScrollIndex);
   nextTick(() => {
-    if (!props.itemFixed) measureItemHeights();
     // 重新计算
     if (viewportHeight.value > 0) calculateVisibleRange(scrollTop.value);
   });
@@ -415,6 +492,12 @@ onActivated(() => {
 });
 
 onUnmounted(() => {
+  cancelRangeUpdate();
+  itemResizeObserver?.disconnect();
+  itemResizeObserver = null;
+  observedItems.clear();
+  measuredItems = [];
+  pendingScrollTarget = null;
   if (rafId !== null) {
     cancelAnimationFrame(rafId);
     rafId = null;
@@ -471,7 +554,7 @@ defineExpose({
             :style="{
               height: `${totalHeight}px`,
               position: 'relative',
-              transition: 'height 0.3s ease',
+              transition: itemFixed ? 'height 0.3s ease' : undefined,
             }"
           >
             <div
@@ -488,7 +571,11 @@ defineExpose({
               <div
                 v-for="(item, visibleIdx) in visibleItems"
                 :key="getItemKey(item, actualStartIndex + visibleIdx)"
-                ref="itemRefs"
+                v-measure-item="
+                  itemFixed || exactItemHeights
+                    ? null
+                    : { index: actualStartIndex + visibleIdx, item, estimate: itemHeight }
+                "
                 :data-index="actualStartIndex + visibleIdx"
                 class="absolute inset-x-0 top-0 contain-[layout_paint]"
                 :style="{ transform: `translateY(${getItemTop(actualStartIndex + visibleIdx)}px)` }"
