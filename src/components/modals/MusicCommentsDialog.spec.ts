@@ -10,7 +10,30 @@ const mocks = vi.hoisted(() => ({
   replies: vi.fn(),
   onStatus: vi.fn(),
   toast: vi.fn(),
+  toggleVoice: vi.fn(),
+  seekVoice: vi.fn(),
+  stopVoice: vi.fn(),
+  activeVoiceId: null as { value: string | null } | null,
+  voicePlaying: null as { value: boolean } | null,
+  voiceCurrentTime: null as { value: number } | null,
+  voiceDuration: null as { value: number } | null,
 }));
+vi.mock("@/utils/voicePlayer", async () => {
+  const { ref } = await import("vue");
+  mocks.activeVoiceId = ref<string | null>(null);
+  mocks.voicePlaying = ref(false);
+  mocks.voiceCurrentTime = ref(0);
+  mocks.voiceDuration = ref(0);
+  return {
+    activeVoiceId: mocks.activeVoiceId,
+    voicePlaying: mocks.voicePlaying,
+    voiceCurrentTime: mocks.voiceCurrentTime,
+    voiceDuration: mocks.voiceDuration,
+    toggleVoice: mocks.toggleVoice,
+    seekVoice: mocks.seekVoice,
+    stopVoice: mocks.stopVoice,
+  };
+});
 vi.mock("@/stores/status", () => ({ useStatusStore: () => status }));
 vi.mock("@/composables/useToast", () => ({ toast: { error: mocks.toast } }));
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -62,6 +85,7 @@ const List = defineComponent({
     '<section><div v-for="item in items" :key="item.id"><slot :item="item" /></div><button data-more @click="$emit(\'reachBottom\')">more</button><slot name="footer" /></section>',
 });
 const global = {
+  // 语音进度使用可发出真实拖动事件的边界替身
   stubs: {
     SDialog: Dialog,
     SButton: Button,
@@ -71,6 +95,12 @@ const global = {
     SImg: true,
     STag: { template: "<span><slot /></span>" },
     SLoading: true,
+    SSlider: {
+      props: ["modelValue", "max"],
+      emits: ["dragStart", "change", "dragEnd"],
+      template:
+        "<div><button data-seek @click=\"$emit('dragStart', 1000); $emit('change', 1500); $emit('dragEnd', 1500)\">seek</button><span>{{ modelValue }}/{{ max }}</span></div>",
+    },
   },
 };
 
@@ -101,6 +131,12 @@ const openDialog = async () => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.activeVoiceId!.value = null;
+  mocks.voicePlaying!.value = false;
+  mocks.voiceCurrentTime!.value = 0;
+  mocks.voiceDuration!.value = 0;
+  mocks.toggleVoice.mockReset().mockResolvedValue(undefined);
+  mocks.seekVoice.mockReset().mockResolvedValue(undefined);
   status.commentsOpen = false;
   status.commentsTrack = { ...track };
   mocks.sources.mockResolvedValue([builtin, plugin]);
@@ -239,7 +275,7 @@ describe("MusicCommentsDialog 富评论行为", () => {
     wrapper.unmount();
   });
 
-  it("主创、图片、纯语音与转写存在，播放按钮不出现", async () => {
+  it("主创、图片、纯语音与转写存在，语音按钮和拖动接入独立播放器", async () => {
     mocks.get.mockResolvedValue(
       response([
         {
@@ -256,11 +292,59 @@ describe("MusicCommentsDialog 富评论行为", () => {
     expect(wrapper.text()).toContain("comments.creator");
     expect(wrapper.text()).toContain("转写内容");
     expect(wrapper.text()).toContain("comments.voice");
-    expect(wrapper.findComponent({ name: "IconLucidePlay" }).exists()).toBe(false);
+    await wrapper.find('[data-voice-id="voice"]').trigger("click");
+    expect(mocks.toggleVoice).toHaveBeenCalledWith(
+      "voice",
+      "https://a.mp3",
+      expect.objectContaining({ duration: 3000 }),
+    );
+    await wrapper.find("[data-seek]").trigger("click");
+    expect(mocks.seekVoice).toHaveBeenCalledWith(
+      "voice",
+      "https://a.mp3",
+      1500,
+      expect.objectContaining({ duration: 3000 }),
+    );
+    mocks.activeVoiceId!.value = "voice";
+    mocks.voicePlaying!.value = true;
+    mocks.voiceCurrentTime!.value = 2000;
+    mocks.voiceDuration!.value = 4500;
+    await nextTick();
+    expect(wrapper.find('[data-voice-id="voice"]').attributes("aria-label")).toBe("common.pause");
     expect(wrapper.find("s-img-stub").exists()).toBe(true);
     const toggle = wrapper.find(".transcript-toggle");
     await toggle.trigger("click");
     expect(toggle.attributes("aria-expanded")).toBe("true");
+    wrapper.unmount();
+    expect(mocks.stopVoice).toHaveBeenCalled();
+  });
+
+  it("语音失败显示重试状态，关闭和评论上下文变化停止预览", async () => {
+    mocks.get.mockResolvedValue(
+      response([
+        {
+          id: "voice",
+          userName: "用户",
+          text: "",
+          voice: { url: "https://a.mp3", duration: 3000 },
+        },
+      ]),
+    );
+    mocks.toggleVoice.mockImplementation(async (_id, _url, options) => {
+      options.onError(new Error("decode failed"));
+    });
+    const wrapper = await openDialog();
+    await wrapper.find('[data-voice-id="voice"]').trigger("click");
+    expect(wrapper.find('[role="alert"]').text()).toBe("comments.voiceFailed");
+    expect(mocks.toast).toHaveBeenCalledWith("comments.voiceFailed");
+    const stops = mocks.stopVoice.mock.calls.length;
+    status.commentsTrack = { ...track, id: "new-song" };
+    await flushPromises();
+    expect(mocks.stopVoice.mock.calls.length).toBeGreaterThan(stops);
+    const beforeClose = mocks.stopVoice.mock.calls.length;
+    status.commentsOpen = false;
+    await nextTick();
+    expect(mocks.stopVoice.mock.calls.length).toBeGreaterThan(beforeClose);
     wrapper.unmount();
   });
 

@@ -6,6 +6,15 @@ import { filterCommentSources } from "@shared/utils/comment";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import { formatDate, formatTime } from "@/utils/time";
+import {
+  activeVoiceId,
+  voicePlaying,
+  voiceCurrentTime,
+  voiceDuration,
+  toggleVoice,
+  seekVoice,
+  stopVoice,
+} from "@/utils/voicePlayer";
 
 interface FloorReplyState {
   list: MusicCommentItem[];
@@ -37,6 +46,71 @@ const virtualListRef = ref<SVirtualListExposed | null>(null);
 const floorReplies = reactive<Record<string, FloorReplyState>>({});
 const [DefineVoice, CommentVoice] = createReusableTemplate<{ item: MusicCommentItem }>();
 const expandedTranscripts = reactive(new Set<string>());
+const draggingVoice = ref<{ id: string; timeMs: number } | null>(null);
+const failedVoiceId = ref<string | null>(null);
+
+/**
+ * 判断评论语音是否为当前实例
+ * @param item - 评论或楼层回复
+ * @returns 是否为当前语音
+ */
+const isVoiceActive = (item: MusicCommentItem): boolean => activeVoiceId.value === item.id;
+
+/**
+ * 使用已加载音频的真实时长，未播放时显示平台预估值
+ * @param item - 评论或楼层回复
+ * @returns 毫秒时长
+ */
+const voiceTotal = (item: MusicCommentItem): number =>
+  isVoiceActive(item) && voiceDuration.value > 0
+    ? voiceDuration.value
+    : (item.voice?.duration ?? 0);
+
+/**
+ * 拖动时显示本地预览位置，其他时间显示当前语音进度
+ * @param item - 评论或楼层回复
+ * @returns 毫秒位置
+ */
+const voiceProgress = (item: MusicCommentItem): number =>
+  draggingVoice.value?.id === item.id
+    ? draggingVoice.value.timeMs
+    : isVoiceActive(item)
+      ? voiceCurrentTime.value
+      : 0;
+
+/**
+ * 切换单实例语音，失败只更新当前评论并提供重试
+ * @param item - 含语音直链的评论
+ */
+const handleToggleVoice = (item: MusicCommentItem): void => {
+  if (!item.voice?.url) return;
+  failedVoiceId.value = null;
+  void toggleVoice(item.id, item.voice.url, {
+    duration: item.voice.duration,
+    onError: () => {
+      failedVoiceId.value = item.id;
+      toast.error(t("comments.voiceFailed"));
+    },
+  });
+};
+
+/**
+ * 将滑块目标提交给独立语音，不操作主歌进度
+ * @param item - 含语音直链的评论
+ * @param timeMs - 滑块目标毫秒
+ */
+const handleVoiceSeek = (item: MusicCommentItem, timeMs: number): void => {
+  draggingVoice.value = null;
+  if (!item.voice?.url) return;
+  failedVoiceId.value = null;
+  void seekVoice(item.id, item.voice.url, timeMs, {
+    duration: item.voice.duration,
+    onError: () => {
+      failedVoiceId.value = item.id;
+      toast.error(t("comments.voiceFailed"));
+    },
+  });
+};
 let requestToken = 0;
 let sourcesToken = 0;
 let suppressSourceRefresh = false;
@@ -74,6 +148,9 @@ const makeContextKey = (track: Track, source: string): string =>
 
 /** 清空评论、楼层及转写状态，使旧请求无法写回 */
 const resetList = (): void => {
+  stopVoice();
+  draggingVoice.value = null;
+  failedVoiceId.value = null;
   requestToken++;
   consumedCursors.clear();
   expandedTranscripts.clear();
@@ -391,10 +468,51 @@ onBeforeUnmount(() => {
 <template>
   <DefineVoice v-slot="{ item }">
     <template v-if="item.voice">
-      <div class="mt-2 text-xs text-on-surface-variant">
-        {{ t("comments.voice") }}
-        <span v-if="item.voice.duration">· {{ formatTime(item.voice.duration) }}</span>
+      <span class="sr-only">{{ t("comments.voice") }}</span>
+      <div
+        class="mt-2.5 flex w-84 max-w-full items-center gap-3 rounded-full bg-on-surface/5 py-1.5 pl-1.5 pr-3.5"
+      >
+        <SButton
+          circle
+          size="small"
+          type="primary"
+          :data-voice-id="item.id"
+          :aria-label="t(isVoiceActive(item) && voicePlaying ? 'common.pause' : 'common.play')"
+          @click="handleToggleVoice(item)"
+        >
+          <template #icon>
+            <IconLucidePause v-if="isVoiceActive(item) && voicePlaying" />
+            <IconLucidePlay v-else />
+          </template>
+        </SButton>
+        <SSlider
+          class="min-w-0 flex-1"
+          :data-voice-slider="item.id"
+          :model-value="voiceProgress(item)"
+          :min="0"
+          :max="voiceTotal(item) || 1"
+          :disabled="!voiceTotal(item)"
+          :step="100"
+          :track-height="4"
+          :thumb-size="10"
+          :show-popover="false"
+          :always-show-thumb="isVoiceActive(item) || draggingVoice?.id === item.id"
+          @drag-start="(val) => (draggingVoice = { id: item.id, timeMs: val })"
+          @change="
+            (val) => {
+              if (draggingVoice?.id === item.id) draggingVoice.timeMs = val;
+            }
+          "
+          @drag-end="(val) => handleVoiceSeek(item, val)"
+        />
+        <span class="shrink-0 text-xs tabular-nums text-on-surface-variant">
+          {{ formatTime(voiceProgress(item)) }} /
+          {{ voiceTotal(item) ? formatTime(voiceTotal(item)) : "--:--" }}
+        </span>
       </div>
+      <p v-if="failedVoiceId === item.id" class="mt-1.5 text-xs text-red-500" role="alert">
+        {{ t("comments.voiceFailed") }}
+      </p>
       <div
         v-if="item.voice.transcript || item.voice.tag"
         class="mt-1.5 flow-root rounded-lg bg-on-surface/5 px-3 py-2 text-[13px] leading-5 text-on-surface-variant"

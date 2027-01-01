@@ -113,7 +113,10 @@ internal class VoicePreviewPlayer(private val mayPlay: () -> Boolean, private va
         emit(snapshot())
     }
 
-    /** 读取当前语音进度，不保留历史数据 */
+    /**
+     * 读取当前语音进度，不保留历史数据
+     * @returns 当前语音代次、播放状态、位置与时长
+     */
     fun snapshot(): JSObject = JSObject().apply {
         put("token", token)
         put("playing", prepared && player?.isPlaying == true)

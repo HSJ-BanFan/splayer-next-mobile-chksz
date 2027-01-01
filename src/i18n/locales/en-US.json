@@ -252,6 +252,7 @@
     },
     "creator": "Creator",
     "voice": "Voice comment",
+    "voiceFailed": "Voice playback failed. Try again",
     "expandTranscript": "Expand transcript",
     "collapseTranscript": "Collapse transcript",
     "expandReplies": "Show {count} replies",

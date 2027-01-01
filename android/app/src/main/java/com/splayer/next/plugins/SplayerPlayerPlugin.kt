@@ -1123,6 +1123,22 @@ class SplayerPlaybackService : MediaSessionService() {
         }
     }
 
+    /** 录音配置变化只补查同一策略 owner 的硬条件，不建立恢复循环 */
+    private val previewRecordingCallback = object : AudioManager.AudioRecordingCallback() {
+        /**
+         * 录音开始或停止时同步现有硬中断快照
+         * @param configs - 系统提供的活跃录音配置
+         */
+        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) {
+            if (audioPolicy.preview != null) observeHardInterruption()
+        }
+    }
+
+    /** 音频模式变化同步现有硬中断判定，语音无额外焦点轮询 */
+    private val previewModeChanged = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        AudioManager.OnModeChangedListener { if (audioPolicy.preview != null) observeHardInterruption() }
+    } else null
+
     /**
      * 处理仍在有效期内的焦点变化
      *
@@ -1452,6 +1468,10 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 对方明确允许 duck，压低 SPlayer 自身输出并继续播放 */
     private fun handleFocusDuck() {
         traceRecovery("focus_duck")
+        if (audioPolicy.preview != null) {
+            if (!audioPolicy.ducked) dispatchAudioPolicy(AudioPolicyEvent.FocusDucked)
+            return
+        }
         val exo = player ?: return
         if (audioPolicy.ducked || !shouldDuckForFocusLoss(wantsPlay, audioPolicy.pausedForFocus, exo.playWhenReady)) return
         dispatchAudioPolicy(AudioPolicyEvent.FocusDucked)
@@ -2083,6 +2103,8 @@ class SplayerPlaybackService : MediaSessionService() {
         player = exo
         // 播放活动回调只补查共存空窗里的硬中断，静默不能证明系统归还焦点
         getSystemService(AudioManager::class.java)?.registerAudioPlaybackCallback(playbackCallback, mainHandler)
+        getSystemService(AudioManager::class.java)?.registerAudioRecordingCallback(previewRecordingCallback, mainHandler)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) previewModeChanged?.let { getSystemService(AudioManager::class.java)?.addOnModeChangedListener(mainExecutor, it) }
         runCatching {
             val cm = getSystemService(ConnectivityManager::class.java)
             val active = cm?.activeNetwork
@@ -2309,6 +2331,8 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 销毁服务时先撤销用户意图与恢复任务，再释放播放器和系统监听 */
     override fun onDestroy() {
         voicePreview.release()
+        getSystemService(AudioManager::class.java)?.unregisterAudioRecordingCallback(previewRecordingCallback)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) previewModeChanged?.let { getSystemService(AudioManager::class.java)?.removeOnModeChangedListener(it) }
         traceRecovery("service_destroy")
         replacePlaybackIntent(false, "onDestroy")
         // 服务没了就没有会话，界面回到可牺牲状态

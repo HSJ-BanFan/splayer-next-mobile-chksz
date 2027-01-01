@@ -48,11 +48,17 @@ export class NativeVoiceAudio extends EventTarget {
     });
   }
 
-  /** 当前进度统一使用秒以兼容独立 Audio */
+  /**
+   * 当前进度统一使用秒以兼容独立 Audio
+   * @returns 当前语音位置秒数
+   */
   get currentTime(): number {
     return this.position;
   }
-  /** 拖动只操作语音解码器 */
+  /**
+   * 拖动只操作语音解码器
+   * @param position - 目标语音位置秒数
+   */
   set currentTime(position: number) {
     this.position = position;
     if (this.started) this.control("seek", position * 1000);
@@ -80,7 +86,10 @@ export class NativeVoiceAudio extends EventTarget {
     if (this.started) this.control("pause");
     this.started = false;
   }
-  /** 移除旧语音来源 */
+  /**
+   * 移除旧语音来源
+   * @param _name - Audio 兼容属性名，释放时仅移除 src
+   */
   removeAttribute(_name: string): void {
     this.src = "";
   }
@@ -90,7 +99,10 @@ export class NativeVoiceAudio extends EventTarget {
     this.unsubscribe();
     this.control("stop");
   }
-  /** 返回所有停止命令落地的任务 */
+  /**
+   * 返回所有停止命令落地的任务
+   * @returns 当前实例控制队列完成任务
+   */
   settled(): Promise<void> {
     return this.pending;
   }
