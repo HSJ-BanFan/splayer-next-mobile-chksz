@@ -81,7 +81,16 @@
     "positionEvidenceLimit": "UI rounded/extrapolated progress and native recent snapshot were read sequentially; exact timing alignment not asserted",
     "returnedQueueCount": 59,
     "initialSeedCount": 60,
-    "queueIdentityPreservedClaim": false
+    "queueIdentityPreservedClaim": false,
+    "queueCountDifference": {
+      "initialSeedCount": 60,
+      "returnedQueueCount": 59,
+      "uiDisplaysFullQueue": true,
+      "preFinalCandidateCount": 59,
+      "preFinalCandidateEvidence": "旧7f在16:34:39达到index58并于16:34:51回绕0，后续跨曲序列符合缺track8的59项队列",
+      "scope": "最终52长测沿用准备阶段已经59项的持久队列；不据此认定本轮长测新丢项，也不声称完整身份保持",
+      "preparationCause": "曾在旧候选队列展开后坐标点击，可能触发删除，但缺少事件证据，不能唯一归因"
+    }
   },
   "protectedVerification": {
     "protectedPackagesInstalledAfter": 0,
