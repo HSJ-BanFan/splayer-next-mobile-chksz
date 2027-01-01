@@ -1,0 +1,16 @@
+2027-01-01 baseline a8706f06, production code unchanged
+
+Native OkHttp 5.5.1, warm connection, full Content-Length body received, SO_LINGER(0) disconnect:
+NETEASE_BASELINE receivedBodies=2 result=true
+Gradle :app:testDebugUnitTest --tests com.splayer.next.plugins.NeteaseSubmissionTest:
+1 test, 0 failures, 0 errors, 0 skipped
+BUILD SUCCESSFUL in 2m 16s
+
+Vitest transport.spec.ts + weapiVectors.spec.ts + eapiVectors.spec.ts:
+Test Files: 1 failed | 2 passed (3)
+Tests: 4 failed | 9 passed (13)
+Failure: main-domain weapi missing Origin and x-music-web-os; Referer=https://music.163.com
+Failure: log-domain weapi missing Origin and x-music-web-os; Referer=https://clientlogusf.music.163.com
+Failure: mirror CSRF URL was https://music.163.com/weapi/test without csrf_token query
+Failure: EAPI header.os=android with iPhone User-Agent
+Both weapi and EAPI golden vector files passed

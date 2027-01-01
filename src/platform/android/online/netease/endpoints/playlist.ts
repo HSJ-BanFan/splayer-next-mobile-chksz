@@ -34,7 +34,7 @@ const playlistCreate: NeteaseModule = (query, request) =>
       privacy: numberParam(query.privacy, 0),
       type: stringParam(query.type, "NORMAL"),
     },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /**
@@ -44,7 +44,11 @@ const playlistCreate: NeteaseModule = (query, request) =>
  * @returns 删除结果
  */
 const playlistDelete: NeteaseModule = (query, request) =>
-  request("/api/playlist/remove", { ids: `[${stringParam(query.id)}]` }, { crypto: "weapi" });
+  request(
+    "/api/playlist/remove",
+    { ids: `[${stringParam(query.id)}]` },
+    { crypto: "weapi", retry: false },
+  );
 
 /**
  * 歌单增删曲目
@@ -61,7 +65,7 @@ const playlistTracks: NeteaseModule = (query, request) =>
       trackIds: JSON.stringify(stringParam(query.tracks).split(",")),
       imme: "true",
     },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /**
@@ -72,7 +76,7 @@ const playlistTracks: NeteaseModule = (query, request) =>
  */
 const playlistSubscribe: NeteaseModule = (query, request) => {
   const action = numberParam(query.t, 1) === 2 ? "unsubscribe" : "subscribe";
-  return request(`/api/playlist/${action}`, { id: query.id }, { crypto: "weapi" });
+  return request(`/api/playlist/${action}`, { id: query.id }, { crypto: "weapi", retry: false });
 };
 
 /**
@@ -82,7 +86,11 @@ const playlistSubscribe: NeteaseModule = (query, request) => {
  * @returns 修改结果
  */
 const playlistNameUpdate: NeteaseModule = (query, request) =>
-  request("/api/playlist/update/name", { id: query.id, name: query.name }, { crypto: "eapi" });
+  request(
+    "/api/playlist/update/name",
+    { id: query.id, name: query.name },
+    { crypto: "eapi", retry: false },
+  );
 
 /**
  * 修改歌单描述
@@ -94,7 +102,7 @@ const playlistDescUpdate: NeteaseModule = (query, request) =>
   request(
     "/api/playlist/desc/update",
     { id: query.id, desc: stringParam(query.desc) },
-    { crypto: "eapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /**
@@ -104,7 +112,7 @@ const playlistDescUpdate: NeteaseModule = (query, request) =>
  * @returns 修改结果
  */
 const playlistOrderUpdate: NeteaseModule = (query, request) =>
-  request("/api/playlist/order/update", { ids: query.ids }, { crypto: "weapi" });
+  request("/api/playlist/order/update", { ids: query.ids }, { crypto: "weapi", retry: false });
 
 /** 歌单相关接口表 */
 export const playlistModules: Record<string, NeteaseModule> = {

@@ -30,6 +30,8 @@ export interface RequestOptions {
   ua?: string;
   /** 追加到原生 cookie 之上的请求参数（仅在需要强制某些字段时使用） */
   cookie?: Record<string, string>;
+  /** 写操作只提交一次，结果不明确时保留错误供调用方核对 */
+  retry?: false;
 }
 
 /** 请求函数签名 */

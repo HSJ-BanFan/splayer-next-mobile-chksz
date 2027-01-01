@@ -1,0 +1,255 @@
+{
+  "cases": [
+    {
+      "endpoint": "album_sub",
+      "query": {
+        "id": "10",
+        "t": 1
+      },
+      "uri": "/api/album/sub",
+      "crypto": "weapi",
+      "data": {
+        "id": "10"
+      }
+    },
+    {
+      "endpoint": "album_sub",
+      "query": {
+        "id": "10",
+        "t": 2
+      },
+      "uri": "/api/album/unsub",
+      "crypto": "weapi",
+      "data": {
+        "id": "10"
+      }
+    },
+    {
+      "endpoint": "artist_sub",
+      "query": {
+        "id": "10",
+        "t": 1
+      },
+      "uri": "/api/artist/sub",
+      "crypto": "weapi",
+      "data": {
+        "artistId": "10",
+        "artistIds": "[10]"
+      }
+    },
+    {
+      "endpoint": "artist_sub",
+      "query": {
+        "id": "10",
+        "t": 2
+      },
+      "uri": "/api/artist/unsub",
+      "crypto": "weapi",
+      "data": {
+        "artistId": "10",
+        "artistIds": "[10]"
+      }
+    },
+    {
+      "endpoint": "playlist_create",
+      "query": {
+        "name": "测试歌单"
+      },
+      "uri": "/api/playlist/create",
+      "crypto": "weapi",
+      "data": {
+        "name": "测试歌单",
+        "privacy": 0,
+        "type": "NORMAL"
+      }
+    },
+    {
+      "endpoint": "playlist_delete",
+      "query": {
+        "id": "10"
+      },
+      "uri": "/api/playlist/remove",
+      "crypto": "weapi",
+      "data": {
+        "ids": "[10]"
+      }
+    },
+    {
+      "endpoint": "playlist_tracks",
+      "query": {
+        "pid": "10",
+        "op": "add",
+        "tracks": "1,2"
+      },
+      "uri": "/api/playlist/manipulate/tracks",
+      "crypto": "weapi",
+      "data": {
+        "op": "add",
+        "pid": "10",
+        "trackIds": "[\"1\",\"2\"]",
+        "imme": "true"
+      }
+    },
+    {
+      "endpoint": "playlist_tracks",
+      "query": {
+        "pid": "10",
+        "op": "del",
+        "tracks": "1,2"
+      },
+      "uri": "/api/playlist/manipulate/tracks",
+      "crypto": "weapi",
+      "data": {
+        "op": "del",
+        "pid": "10",
+        "trackIds": "[\"1\",\"2\"]",
+        "imme": "true"
+      }
+    },
+    {
+      "endpoint": "playlist_subscribe",
+      "query": {
+        "id": "10",
+        "t": 1
+      },
+      "uri": "/api/playlist/subscribe",
+      "crypto": "weapi",
+      "data": {
+        "id": "10"
+      }
+    },
+    {
+      "endpoint": "playlist_subscribe",
+      "query": {
+        "id": "10",
+        "t": 2
+      },
+      "uri": "/api/playlist/unsubscribe",
+      "crypto": "weapi",
+      "data": {
+        "id": "10"
+      }
+    },
+    {
+      "endpoint": "playlist_name_update",
+      "query": {
+        "id": "10",
+        "name": "新名字"
+      },
+      "uri": "/api/playlist/update/name",
+      "crypto": "eapi",
+      "data": {
+        "id": "10",
+        "name": "新名字"
+      }
+    },
+    {
+      "endpoint": "playlist_desc_update",
+      "query": {
+        "id": "10",
+        "desc": "描述/+&"
+      },
+      "uri": "/api/playlist/desc/update",
+      "crypto": "weapi",
+      "data": {
+        "id": "10",
+        "desc": "描述/+&"
+      }
+    },
+    {
+      "endpoint": "playlist_order_update",
+      "query": {
+        "ids": "[10,20]"
+      },
+      "uri": "/api/playlist/order/update",
+      "crypto": "weapi",
+      "data": {
+        "ids": "[10,20]"
+      }
+    },
+    {
+      "endpoint": "fm_trash",
+      "query": {
+        "id": "1"
+      },
+      "uri": "/api/radio/trash/add",
+      "crypto": "weapi",
+      "data": {
+        "songId": "1",
+        "alg": "RT",
+        "time": 25
+      }
+    },
+    {
+      "endpoint": "user_cloud_del",
+      "query": {
+        "id": ["1", "2"]
+      },
+      "uri": "/api/cloud/del",
+      "crypto": "weapi",
+      "data": {
+        "songIds": "[\"1\",\"2\"]"
+      }
+    },
+    {
+      "endpoint": "song_like",
+      "query": {
+        "id": "1",
+        "uid": "7",
+        "like": true
+      },
+      "uri": "/api/song/like",
+      "crypto": "weapi",
+      "data": {
+        "trackId": "1",
+        "userid": "7",
+        "like": "true"
+      }
+    },
+    {
+      "endpoint": "song_like",
+      "query": {
+        "id": "1",
+        "uid": "7",
+        "like": false
+      },
+      "uri": "/api/song/like",
+      "crypto": "weapi",
+      "data": {
+        "trackId": "1",
+        "userid": "7",
+        "like": "false"
+      }
+    },
+    {
+      "endpoint": "like",
+      "query": {
+        "id": "1",
+        "like": true
+      },
+      "uri": "/api/radio/like",
+      "crypto": "weapi",
+      "data": {
+        "alg": "itembased",
+        "trackId": "1",
+        "like": true,
+        "time": "3"
+      }
+    },
+    {
+      "endpoint": "like",
+      "query": {
+        "id": "1",
+        "like": false
+      },
+      "uri": "/api/radio/like",
+      "crypto": "weapi",
+      "data": {
+        "alg": "itembased",
+        "trackId": "1",
+        "like": false,
+        "time": "3"
+      }
+    }
+  ]
+}

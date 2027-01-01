@@ -22,7 +22,7 @@ const album: NeteaseModule = (query, request) =>
  */
 const albumSub: NeteaseModule = (query, request) => {
   const action = numberParam(query.t, 1) === 2 ? "unsub" : "sub";
-  return request(`/api/album/${action}`, { id: query.id }, { crypto: "weapi" });
+  return request(`/api/album/${action}`, { id: query.id }, { crypto: "weapi", retry: false });
 };
 
 /**

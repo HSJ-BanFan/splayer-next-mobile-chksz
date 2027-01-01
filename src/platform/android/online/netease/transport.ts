@@ -176,14 +176,18 @@ const encryptRequest = async (
   const payload: Record<string, unknown> = { ...data, e_r: ENCRYPT_RESPONSE };
 
   if (mode === "weapi") {
-    payload.csrf_token = cookie.__csrf ?? "";
+    const csrfToken = cookie.__csrf ?? "";
+    const targetDomain = options.domain ?? DOMAIN;
+    payload.csrf_token = csrfToken;
     const encrypted = await weapi(payload);
     return {
-      url: `${options.domain ?? DOMAIN}/weapi/${uri.slice(5)}`,
+      url: `${targetDomain}/weapi/${uri.slice(5)}${csrfToken ? `?csrf_token=${encodeURIComponent(csrfToken)}` : ""}`,
       body: new URLSearchParams({ ...encrypted }).toString(),
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Referer: options.domain ?? DOMAIN,
+        Origin: DOMAIN,
+        Referer: targetDomain === DOMAIN ? `${DOMAIN}/st/webplayer` : `${DOMAIN}/`,
+        "x-music-web-os": "web3",
         "User-Agent": options.ua ?? UA_MAP.weapi.pc,
       },
     };
@@ -205,12 +209,13 @@ const encryptRequest = async (
 
   payload.header = buildEapiHeader(cookie);
   const encrypted = await eapi(uri, payload);
+  const userAgent = UA_MAP.api[cookie.os as keyof typeof UA_MAP.api] ?? UA_MAP.api.iphone;
   return {
     url: `${options.domain ?? EAPI_DOMAIN}/eapi/${uri.slice(5)}`,
     body: new URLSearchParams({ ...encrypted }).toString(),
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": options.ua ?? UA_MAP.api.iphone,
+      "User-Agent": options.ua ?? userAgent,
     },
   };
 };
@@ -279,6 +284,7 @@ export const request: RequestFn = async (
       headers: encrypted.headers,
       body: encrypted.body,
       timeoutMs: REQUEST_TIMEOUT_MS,
+      ...(options.retry === false ? { singleSubmission: true } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

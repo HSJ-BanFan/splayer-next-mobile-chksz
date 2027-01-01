@@ -87,7 +87,7 @@ class SplayerHttpPlugin : Plugin() {
     /**
      * 发起一次请求
      *
-     * 参数：`url`、`method`、`headers`、`body`、`timeoutMs`、`useCookies`、
+     * 参数：`url`、`method`、`headers`、`body`、`timeoutMs`、`useCookies`、`singleSubmission`、
      * `saveTo`（`{ filename, suffix }`，相对路径落在缓存目录，绝对路径必须是缓存目录之内）。
      * 返回 `{ status, headers, body, savedPath, finalUrl }`，`saveTo` 存在时不再返回响应体
      * @param call - Capacitor 调用
@@ -124,7 +124,14 @@ class SplayerHttpPlugin : Plugin() {
                 .toMediaTypeOrNull()
             val requestBody = when (method) {
                 "GET", "HEAD" -> null
-                else -> (bodyText ?: "").toRequestBody(mediaType)
+                else -> {
+                    val body = (bodyText ?: "").toRequestBody(mediaType)
+                    if (call.getBoolean("singleSubmission") == true) {
+                        SingleSubmissionBody(body)
+                    } else {
+                        body
+                    }
+                }
             }
             request = requestBuilder.method(method, requestBody).build()
             saveTarget = resolveSaveTarget(call.getObject("saveTo"))

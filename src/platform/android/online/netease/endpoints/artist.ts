@@ -26,7 +26,7 @@ const artistSub: NeteaseModule = (query, request) => {
   return request(
     `/api/artist/${action}`,
     { artistId: id, artistIds: `[${id}]` },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 };
 

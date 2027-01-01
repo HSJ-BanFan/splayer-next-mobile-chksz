@@ -96,7 +96,7 @@ const songLike: NeteaseModule = (query, request) =>
       like: String(booleanParam(query.like, true)),
       ...(query.alg ? { alg: query.alg } : {}),
     },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /**
@@ -114,7 +114,7 @@ const like: NeteaseModule = (query, request) =>
       like: booleanParam(query.like, true),
       time: "3",
     },
-    { crypto: "weapi" },
+    { crypto: "weapi", retry: false },
   );
 
 /** 用户相关接口表 */
