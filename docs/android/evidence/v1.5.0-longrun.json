@@ -1,0 +1,116 @@
+{
+  "sourceSha": "52feb81c0b33fb6a810b85b25886f92513835757",
+  "apkSha256": "f2ca41c7e0d397fea40fda0fd4919e163f4b3ebed735ff6ddf2196150dc0676c",
+  "packageName": "com.splayer.next.agenttest",
+  "status": "completed-observed-pass",
+  "longrunPassed": true,
+  "startedAt": "2027-01-01T09:36:02.329Z",
+  "endedAt": "2027-01-01T11:36:03.141Z",
+  "elapsedMs": 7200811.427300001,
+  "wallElapsedMs": 7200811,
+  "sampleCount": 26,
+  "screenOffSamples": 26,
+  "playingSamples": 26,
+  "stableProcess": true,
+  "sampledTrackChanges": 25,
+  "automaticTransitionLines": 600,
+  "jitCompletionLines": 600,
+  "jitAppendedItems": 600,
+  "fatalLines": 0,
+  "samplingFaults": [],
+  "violations": [],
+  "reviewRequired": [],
+  "pss": {
+    "scope": "dumpsys meminfo target package; separate sandbox process not sampled",
+    "startKiB": 99935,
+    "endKiB": 102761,
+    "minKiB": 99494,
+    "maxKiB": 102761,
+    "meanKiB": 101105.92307692308,
+    "linearSlopeKiBPerHour": 833.841019048864,
+    "trend": {
+      "state": "no-sustained-rise-observed",
+      "points": 26,
+      "thirdMediansKiB": [100837, 100733, 101885],
+      "deltaKiB": 2826
+    }
+  },
+  "webViewKiB": null,
+  "memoryPoints": [
+    {
+      "point": "start",
+      "elapsedMs": 993.4804999999999,
+      "pssKiB": 99935,
+      "webViewKiB": null
+    },
+    {
+      "point": "60s",
+      "elapsedMs": 60948.3271,
+      "pssKiB": 100064,
+      "webViewKiB": null
+    },
+    {
+      "point": "10min",
+      "elapsedMs": 601798.4141,
+      "pssKiB": 101488,
+      "webViewKiB": null
+    }
+  ],
+  "limitations": [
+    "Synthetic local audio in headless API37 emulator, state and transition evidence only; PCM not captured in this run",
+    "Separate WebView/sandbox process PSS not sampled; whole-package comparison recorded independently",
+    "No live personal account login or OEM battery policy coverage in this run"
+  ],
+  "oldCandidatesCombined": false,
+  "returnedAlignment": {
+    "uiPositionMs": 4000,
+    "nativeState": "PLAYING(3)",
+    "productionPage": "https://localhost/#/",
+    "trackMatches": true,
+    "repeatMode": "播放模式：列表循环",
+    "absoluteReportedDeltaMs": 1398,
+    "uiDurationMs": 12000,
+    "nativeBufferedPositionMs": 12000,
+    "uiTrack": "QA local track 2",
+    "integrationProbeAbsent": true,
+    "nativeReportedPositionMs": 2602,
+    "passed": true,
+    "nativeTrack": "QA local track 2",
+    "checkedAt": "2027-01-01T11:38:20.011Z",
+    "foregroundVisible": true,
+    "positionEvidenceLimit": "UI rounded/extrapolated progress and native recent snapshot were read sequentially; exact timing alignment not asserted",
+    "returnedQueueCount": 59,
+    "initialSeedCount": 60,
+    "queueIdentityPreservedClaim": false
+  },
+  "protectedVerification": {
+    "protectedPackagesInstalledAfter": 0,
+    "protectedPackagesInstalledBefore": 0,
+    "baseline": "initial preflight",
+    "passed": true
+  },
+  "restore": {
+    "passed": true,
+    "batteryReset": true,
+    "stayOnSettingRestored": 1,
+    "commandCount": 6,
+    "testAppStopped": true,
+    "networkRestored": true,
+    "allExitCodes": 0
+  },
+  "ownedEmulatorStopped": true,
+  "statisticalInterpretation": {
+    "originalSummaryMedianAlgorithm": "点数分段，偶数取上中位，保留原字段供追溯",
+    "elapsedTimeThirdStandardMediansKiB": [100563, 100857, 101837],
+    "elapsedTimeThirdSampleCounts": [9, 8, 9],
+    "startToEndIncreaseKiB": 2826,
+    "conclusion": "总PSS在3267KiB范围波动，时间分段中位数轻微上移；未显示明显失控，不声称无增长、无泄漏或性能提高"
+  },
+  "automaticTransitionWindow": {
+    "originalCapturedDeduplicatedLines": 600,
+    "strictMonitorWindowTransitions": 599,
+    "preStartBoundaryMilliseconds": 1217,
+    "strictMonitorWindowJitCompletions": 600,
+    "note": "按含时间戳的完整行去重，未对累计快照求和；不能把600捕获跨曲写成窗口内恰好600"
+  }
+}
