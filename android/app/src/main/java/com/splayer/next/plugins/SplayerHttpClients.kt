@@ -235,9 +235,21 @@ internal class PersistentCookieJar(
      */
     fun requireNeteaseOwner(owner: NeteaseSessionGeneration) = synchronized(this) {
         requireNeteaseGeneration(owner.value)
-        if (owner.musicU != (neteaseSnapshot().cookies["MUSIC_U"] ?: "")) {
+        if (owner.musicU != currentNeteaseMusicU()) {
             throw IOException("网易云账号凭据已更新")
         }
+    }
+
+    /**
+     * 在仓库锁内读取账号身份，避免 Cookie 装载门禁递归调用自身
+     * @returns 有效根域 MUSIC_U，游客态为空串
+     */
+    private fun currentNeteaseMusicU(): String {
+        val now = clock()
+        return loadAll().filter {
+            it.name == "MUSIC_U" && it.expiresAt > now &&
+                it.toCookie()?.matches(SplayerHttpClientSet.NETEASE_COOKIE_URL) == true
+        }.maxByOrNull { it.path.length }?.value ?: ""
     }
 
     /**
@@ -297,14 +309,13 @@ internal class PersistentCookieJar(
             try {
                 codec.decrypt(raw)
             } catch (error: Exception) {
-                logCookieWarning("Cookie 密文无法解密，已跳过加载：${error.javaClass.simpleName}")
-                return mutableListOf()
+                throw IOException("Cookie 密文无法解密，原存储已保留", error)
             }
         }
         val array = try {
             JSONArray(plain)
         } catch (error: Exception) {
-            return mutableListOf()
+            throw IOException("Cookie 存储格式无法读取，原存储已保留", error)
         }
         val cookies = mutableListOf<StoredCookie>()
         for (index in 0 until array.length()) {
@@ -333,7 +344,9 @@ internal class PersistentCookieJar(
         } catch (error: Exception) {
             throw IOException("Cookie 加密持久化失败", error)
         }
-        prefs.edit().putString(KEY_COOKIES, encrypted).apply()
+        if (!prefs.edit().putString(KEY_COOKIES, encrypted).commit()) {
+            throw IOException("Cookie 持久化提交失败")
+        }
     }
 
     /**
@@ -353,10 +366,7 @@ internal class PersistentCookieJar(
             val now = clock()
             val stored = loadAll().toMutableList()
             if (isNeteaseHost(url.host) && requestGeneration.get() != null) {
-                val musicU = stored.lastOrNull {
-                    it.name == "MUSIC_U" && it.expiresAt > now &&
-                        it.toCookie()?.matches(SplayerHttpClientSet.NETEASE_COOKIE_URL) == true
-                }?.value ?: ""
+                val musicU = currentNeteaseMusicU()
                 if (musicU != requestMusicU.get()) {
                     staleCookieResponse.set(true)
                     return
@@ -373,7 +383,7 @@ internal class PersistentCookieJar(
             }
             saveAll(stored)
             if (isNeteaseHost(url.host)) requestOwner.get()?.let { owner ->
-                owner.musicU = neteaseSnapshot().cookies["MUSIC_U"] ?: ""
+                owner.musicU = currentNeteaseMusicU()
                 requestMusicU.set(owner.musicU)
             }
         }
@@ -386,7 +396,7 @@ internal class PersistentCookieJar(
      */
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         synchronized(this) {
-            if (isNeteaseHost(url.host)) requestGeneration.get()?.let { requireNeteaseGeneration(it) }
+            if (isNeteaseHost(url.host)) requestOwner.get()?.let { requireNeteaseOwner(it) }
             val now = clock()
             val stored = loadAll()
             val usable = mutableListOf<Cookie>()

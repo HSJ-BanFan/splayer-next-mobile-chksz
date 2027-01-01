@@ -248,6 +248,30 @@ describe("游客注册、持久化与账号代次", () => {
     await rejected;
   });
 
+  it("加密期间同代次换账号必须拒绝，不能发送旧 payload", async () => {
+    native.cookies = { MUSIC_U: "old-account" };
+    const encrypted = deferred<{ params: string }>();
+    native.eapi.mockReturnValueOnce(encrypted.promise);
+    const { request } = await import("./transport");
+    const session = await import("./session");
+    const response = request("/api/test", {});
+    const rejected = expect(response).rejects.toThrow("账号凭据已更新");
+    await vi.waitFor(() => expect(native.eapi).toHaveBeenCalledTimes(1));
+    await session.writeSessionCookies("MUSIC_U=new-account", await session.getRequestSession());
+    encrypted.resolve({ params: "old-account-payload" });
+    await rejected;
+    expect(native.request).not.toHaveBeenCalled();
+  });
+
+  it("原生快照失败可重试且不会开始游客写入", async () => {
+    native.getNeteaseSession.mockRejectedValueOnce(new Error("Cookie 密文无法解密"));
+    const { ensureAnonymousSession } = await import("./guest");
+    await expect(ensureAnonymousSession()).rejects.toThrow("密文无法解密");
+    expect(native.setCookies).not.toHaveBeenCalled();
+    await expect(ensureAnonymousSession()).resolves.toBeUndefined();
+    expect(native.cookies.MUSIC_A).toBe("guest-token");
+  });
+
   it("异步解析正文期间同代次账号变化必须拒绝", async () => {
     native.cookies = { MUSIC_U: "old-account" };
     native.request.mockResolvedValue({ status: 200, headers: {}, body: "AABB" });

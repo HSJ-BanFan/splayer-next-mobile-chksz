@@ -253,7 +253,11 @@ class SplayerHttpPlugin : Plugin() {
      */
     @PluginMethod
     fun getNeteaseSession(call: PluginCall) {
-        call.resolve(sessionPayload(cookieJar.neteaseSnapshot()))
+        try {
+            call.resolve(sessionPayload(cookieJar.neteaseSnapshot()))
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话读取失败", error)
+        }
     }
 
     /**
@@ -325,10 +329,10 @@ class SplayerHttpPlugin : Plugin() {
      */
     @PluginMethod
     fun openNeteaseLogin(call: PluginCall) {
-        val generation = call.getLong("neteaseGeneration")
-            ?: cookieJar.switchNeteaseSession(false).generation
-        call.data.put("neteaseGeneration", generation)
         try {
+            val generation = call.getLong("neteaseGeneration")
+                ?: cookieJar.switchNeteaseSession(false).generation
+            call.data.put("neteaseGeneration", generation)
             cookieJar.requireNeteaseGeneration(generation)
         } catch (error: IOException) {
             call.reject(error.message ?: "网易云会话已切换", error)

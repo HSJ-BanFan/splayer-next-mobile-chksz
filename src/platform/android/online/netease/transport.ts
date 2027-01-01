@@ -282,6 +282,7 @@ export const request: RequestFn = async (
   const crypto = options.crypto ?? "eapi";
   const encrypted = await encryptRequest(uri, data, crypto, options);
   assertSessionOwner(owner);
+  if (account !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
 
   let response: Awaited<ReturnType<typeof httpPlugin.request>>;
   try {

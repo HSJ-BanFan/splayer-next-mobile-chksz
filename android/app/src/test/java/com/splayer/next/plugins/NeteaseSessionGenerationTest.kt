@@ -19,6 +19,7 @@ import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
@@ -115,6 +116,115 @@ class NeteaseSessionGenerationTest {
         val generation = failing.cookieJar.neteaseSnapshot().generation
         assertThrows(java.io.IOException::class.java) { failing.cookieJar.saveNeteaseCookies(generation, NativeCookiePolicy.parseScopedCookies(url, "MUSIC_U=new-account")) }
         assertEquals("old-account", original.neteaseCookieValue("MUSIC_U"))
+    }
+
+    /** 装载 Cookie 前同代次换账号必须拒绝，不能开始 DNS 或发送请求 */
+    @Test
+    fun rejectsAccountChangeBeforeCookieLoadWithoutSending() {
+        val clients = SplayerHttpClients.create(InMemorySharedPreferences(), codec)
+        val url = SplayerHttpClientSet.NETEASE_COOKIE_URL
+        clients.cookieJar.saveFromResponse(url, NativeCookiePolicy.parseScopedCookies(url, "MUSIC_U=old-account"))
+        val dnsCalls = AtomicInteger()
+        val writer = Executors.newSingleThreadExecutor()
+        val client = clients.cookieClient.newBuilder().addInterceptor { chain ->
+            writer.submit {
+                clients.cookieJar.saveNeteaseCookies(clients.cookieJar.neteaseSnapshot().generation,
+                    NativeCookiePolicy.parseScopedCookies(url, "MUSIC_U=new-account"))
+            }.get(5, TimeUnit.SECONDS)
+            chain.proceed(chain.request())
+        }.dns(Dns { dnsCalls.incrementAndGet(); throw java.net.UnknownHostException("unexpected network") }).build()
+        try {
+            val error = assertThrows(java.io.IOException::class.java) { client.newCall(Request.Builder().url(url).build()).execute() }
+            assertEquals("网易云账号凭据已更新", error.message)
+            assertEquals(0, dnsCalls.get())
+        } finally { writer.shutdownNow(); client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll() }
+    }
+
+    /** 明文迁移加密失败时两个桥接入口都 reject，恢复后可以重试 */
+    @Test
+    fun rejectsBridgeSnapshotAndDefaultLoginWhenPlaintextMigrationFailsThenRetries() {
+        val prefs = InMemorySharedPreferences()
+        val original = SplayerHttpClients.create(prefs, codec)
+        val url = SplayerHttpClientSet.NETEASE_COOKIE_URL
+        original.cookieJar.saveFromResponse(url, NativeCookiePolicy.parseScopedCookies(url, "MUSIC_U=old-account"))
+        prefs.edit().putString(PersistentCookieJar.KEY_COOKIES, codec.decrypt(requireNotNull(prefs.getString(PersistentCookieJar.KEY_COOKIES, null)))).commit()
+        val raw = prefs.getString(PersistentCookieJar.KEY_COOKIES, null)
+        var fails = true
+        val migrationCodec = object : CookieVaultCodec by codec {
+            /**
+             * 模拟可恢复的迁移加密故障
+             * @param plain - 原明文 Cookie JSON
+             * @returns 故障恢复后返回测试密文
+             */
+            override fun encrypt(plain: String): String { if (fails) throw IllegalStateException("vault unavailable"); return codec.encrypt(plain) }
+        }
+        val clients = SplayerHttpClients.create(prefs, migrationCodec)
+        val plugin = SplayerHttpPlugin()
+        SplayerHttpPlugin::class.java.getDeclaredField("clients\$delegate").apply { isAccessible = true; set(plugin, lazy { clients }) }
+        val snapshot = CapturedCall(JSObject())
+        plugin.getNeteaseSession(snapshot)
+        assertFalse(snapshot.result.get(1, TimeUnit.SECONDS))
+        val login = CapturedCall(JSObject())
+        plugin.openNeteaseLogin(login)
+        assertFalse(login.result.get(1, TimeUnit.SECONDS))
+        assertEquals(raw, prefs.getString(PersistentCookieJar.KEY_COOKIES, null))
+        fails = false
+        val retry = CapturedCall(JSObject())
+        plugin.getNeteaseSession(retry)
+        assertTrue(retry.result.get(1, TimeUnit.SECONDS))
+        assertEquals("old-account", clients.neteaseCookieValue("MUSIC_U"))
+    }
+
+    /** 解密失败时游客写入必须拒绝，所有平台原始密文保持不变 */
+    @Test
+    fun rejectsGuestWriteOnUnreadableCiphertextWithoutOverwritingOtherPlatforms() {
+        val prefs = InMemorySharedPreferences()
+        val initial = SplayerHttpClients.create(prefs, codec)
+        val other = "https://qq.com/".toHttpUrl()
+        initial.cookieJar.saveFromResponse(other, NativeCookiePolicy.parseScopedCookies(other, "qq-session=existing"))
+        val raw = prefs.getString(PersistentCookieJar.KEY_COOKIES, null)
+        val broken = object : CookieVaultCodec by codec {
+            /**
+             * 模拟已有密文无法解密但新加密可用
+             * @param stored - 原始密文
+             * @returns 本实验始终抛出异常
+             */
+            override fun decrypt(stored: String): String = throw IllegalStateException("cannot decrypt")
+        }
+        val clients = SplayerHttpClients.create(prefs, broken)
+        assertThrows(java.io.IOException::class.java) { clients.cookieJar.saveNeteaseCookies(0,
+            NativeCookiePolicy.parseScopedCookies(SplayerHttpClientSet.NETEASE_COOKIE_URL, "deviceId=guest-device")) }
+        assertEquals(raw, prefs.getString(PersistentCookieJar.KEY_COOKIES, null))
+        assertEquals("existing", initial.cookieValue(other, "qq-session"))
+    }
+
+    /** SharedPreferences 明确返回磁盘提交失败时不能报告凭据已保存 */
+    @Test
+    fun rejectsFalseDiskCommit() {
+        val original = InMemorySharedPreferences()
+        val prefs = object : android.content.SharedPreferences by original {
+            /**
+             * 创建返回提交失败的测试编辑器
+             * @returns 故障编辑器
+             */
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor by original.edit() {
+                /**
+                 * 模拟持久化提交失败
+                 * @returns 始终为 false
+                 */
+                override fun commit(): Boolean = false
+                /**
+                 * 保持测试编辑器链式调用归属
+                 * @param key - 存储键
+                 * @param value - 密文
+                 * @returns 当前故障编辑器
+                 */
+                override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor = this
+            }
+        }
+        val clients = SplayerHttpClients.create(prefs, codec)
+        assertThrows(java.io.IOException::class.java) { clients.cookieJar.switchNeteaseSession(false) }
+        assertNull(original.getString(PersistentCookieJar.KEY_COOKIES, null))
     }
 
     /**

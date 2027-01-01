@@ -63,7 +63,7 @@ bash gradlew :app:testDebugUnitTest --no-daemon --console=plain
 
 修改 TS 文件通过 ESLint；Markdown、JSON 与 TS 通过 Prettier；Kotlin 采用既有缩进，通过真实 Gradle 编译与 `git diff --check`，不把 `--ignore-unknown` 描述为 Kotlin 格式检查
 
-最终结果：完整 Android online 测试 `23 files / 279 passed`，完整 `pnpm typecheck` 通过，Android web 构建 `built in 16.05s`，修改文件 ESLint、Prettier 与 diff 检查通过。JVM 为 `49 suites / 416 tests`，失败、错误、跳过均为 0，`BUILD SUCCESSFUL in 4m 5s`，含 #38 原生写操作断连矩阵、共享 CookieJar 与连接池回归以及本次 10 项代次与持久化测试
+最终结果：完整 Android online 测试 `23 files / 281 passed`，完整 `pnpm typecheck` 通过，Android web 构建 `built in 20.76s`，修改文件 ESLint、Prettier 与 diff 检查通过。JVM 为 `49 suites / 420 tests`，失败、错误、跳过均为 0，`BUILD SUCCESSFUL in 4m 28s`，含 #38 原生写操作断连矩阵、共享 CookieJar 与连接池回归以及本次 14 项代次与持久化测试
 
 ## 独立审查后的补充验证
 
@@ -74,6 +74,16 @@ bash gradlew :app:testDebugUnitTest --no-daemon --console=plain
 TS 新增无 Cookie、异步解析期间账号变化、自身续期与切换持久化失败测试，结果计入上面的最终记录
 
 加上正文开始门闩后，单独复跑 `:app:testDebugUnitTest --tests com.splayer.next.plugins.NeteaseSessionGenerationTest`，10 项全部通过，无失败、错误或跳过，`BUILD SUCCESSFUL in 1m 49s`
+
+## 第二轮凭据审查修复
+
+原生快照读取与默认登录清理现在都在桥接异常处理内，明文迁移加密失败会 reject，原存储保持不变，故障恢复后可以重试。已有密文无法解密或 JSON 不可读时明确报错，游客设备写入不会把不可读仓库当成空数据覆盖，其他平台 Cookie 密文也保留
+
+TS 在请求加密完成后再次比较开始时的 MUSIC_U；native 在实际装载 Cookie 前校验请求账号归属，同代次账号变化时拒绝请求。测试分别延迟 TS 加密与 native 装载 Cookie 前的拦截环节，验证失效请求没有进入 native 发送或 DNS 解析
+
+Cookie 持久化改用 `SharedPreferences.Editor.commit()` 并检查布尔返回值，失败不会报告已保存或登出成功。该检查会同步执行存储提交，主要增加账号切换与响应 Cookie 写入的磁盘等待；本次未测量真实设备磁盘延迟，也不把内存版 SharedPreferences 故障注入说成真实磁盘故障。实验覆盖加密失败、解密失败和提交返回 false 三种明确失败路径
+
+e14a9 的 CI Android 单测失败来自既有 `FocusRecoveryServiceTest` 的 Robolectric `MavenArtifactFetcher` 下载 IOException，服务套件初始化失败；其余测试完成，没有游客 TLS 或 keytool 错误。该次失败保留记录，不修改无关测试或 SDK 下载配置，新 HEAD 重新接受完整 CI 验证
 
 ## Merge Danger 与回退
 
