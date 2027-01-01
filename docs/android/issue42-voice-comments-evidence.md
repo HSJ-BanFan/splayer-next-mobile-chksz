@@ -3,7 +3,7 @@
 ## Summary
 
 语音评论在主评论与楼中楼共用播放、暂停、拖动、时长、转写和失败重试控件
-Android 使用服务内短生命周期 MediaPlayer，复用主播放器服务的焦点，避免 WebView Audio 另起焦点 client
+Android 使用服务内短生命周期 Media3 实例，复用主播放器服务的焦点，避免 WebView Audio 另起焦点 client
 语音不进入 ExoPlayer 歌曲队列、音源缓存、播放统计或流媒体 scrobble
 
 预览暂停归属同时绑定核心 trackToken、intentRevision、预览 token，以及原生媒体项、PlaybackIntent 和策略代次
@@ -12,6 +12,12 @@ Android 使用服务内短生命周期 MediaPlayer，复用主播放器服务的
 手动播放、暂停、停止、切歌、策略变化、永久 LOSS 或硬中断撤销归属，通知栏恢复先释放语音输出
 临时 LOSS 保留语音意愿但压制输出，只有真实 GAIN 才恢复；共存模式不申请焦点
 录音、音频模式与播放配置事件调用既有硬中断判定，无新增焦点轮询或恢复状态机
+
+语音媒体只经匿名 OkHttpDataSource 获取公网 HTTPS，不接受 file、content、明文、URL 凭据或私网目标
+初始地址与每次重定向使用现有插件 URL 边界，真实建连使用 PluginSafeDns 拒绝私网 DNS 重绑定
+语音连接池与未校验的歌曲连接隔离，不发送或保存宿主 Cookie，没有本地 QA 例外
+不下载暂存、不写歌曲缓存，固定 1MB 目标缓冲和 5 秒最大缓冲时间限制解码器资源
+准备期间转为 DUCK 时按当前合法权限和压低音量输出，不恢复被预览暂停的主歌
 
 ## Evidence
 
@@ -51,6 +57,11 @@ JVM 完整单测执行成功，新增 PlaybackPreviewPolicyTest 五项验证三�
 ```
 
 改动 TypeScript、Vue、JSON 的 ESLint/Prettier 和 git diff 检查通过
+接入 #41 的 6511364 分页/插件刷新修正后，评论、语音、core、adapter、i18n 与两端评论服务相关回归共 137 项通过
+安全 JVM 实验使用实际本地 TLS 服务和测试专用 socket 路由，产品客户端仍执行公网 URL、DNS、重定向与匿名 Cookie 校验
+覆盖合法跨公网域 HTTPS 两跳、私网重定向、HTTPS 降级、URL 凭据以及私网 DNS 解析；测试路由不会进入产品
+实际 VoicePreviewNetworkTest 六项和 PlaybackPreviewPolicyTest 六项均通过，安全客户端合法跳转实际收到两次请求且无 Cookie，三个非法重定向均只收到首跳请求且无 Cookie
+准备期间 HELD → DUCKED → 临时失焦 → GAIN 的语音权限保持与恢复检查通过，主歌在有效预览期间仍被压制
 临时 fixture 在独立 .probe 下构建，使用真实 core、Android bridge 和语音工具，暴露主歌/语音操作与原生状态供集中 PCM 验证
 设备声音、外部打断与内存样本由集中 QA 提供，本记录不将 JVM/状态日志作为实际声音证据
 

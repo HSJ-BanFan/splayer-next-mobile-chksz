@@ -70,6 +70,9 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
         (held || policy == AudioFocusMode.COEXIST)
     val mayContinuePlayback: Boolean get() = mayStartPlayback ||
         (preview == null && intent.desiredPlay && ducked && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty())
+    /** 语音复用已有焦点，duck 仍可输出，硬中断与临时失焦继续压制 */
+    val mayPlayPreview: Boolean get() = preview != null && suppression == OutputSuppression.NONE &&
+        hardInterruptions.isEmpty() && (held || ducked || policy == AudioFocusMode.COEXIST)
 
     /**
      * 建立同一媒体项的临时预览归属，保留已有焦点与意图

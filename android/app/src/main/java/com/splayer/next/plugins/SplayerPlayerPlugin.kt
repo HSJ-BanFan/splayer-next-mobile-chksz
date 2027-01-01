@@ -834,7 +834,10 @@ class SplayerPlaybackService : MediaSessionService() {
     /** 焦点权限、输出压制、策略与意图的单一所有者 */
     private val audioPolicy = AudioPolicyStateMachine()
     private val voicePreview = VoicePreviewPlayer(
-        { audioPolicy.preview != null && audioPolicy.hardInterruptions.isEmpty() && (audioPolicy.held || activeAudioMode == AudioFocusMode.COEXIST) },
+        this,
+        { httpClient() },
+        { audioPolicy.mayPlayPreview },
+        { targetVolume() },
         { payload -> SplayerPlayerBridge.emit("voicePreview", payload) },
     )
 
@@ -852,7 +855,7 @@ class SplayerPlaybackService : MediaSessionService() {
         val preview = audioPolicy.preview
         val effects = audioPolicy.transition(event)
         if (audioPolicy.preview != null && event is AudioPolicyEvent.FocusLost) voicePreview.pauseForInterruption()
-        if (audioPolicy.preview != null && event == AudioPolicyEvent.FocusGranted && audioPolicy.hardInterruptions.isEmpty()) voicePreview.resumeAfterInterruption()
+        if (audioPolicy.preview != null && (event == AudioPolicyEvent.FocusGranted || event == AudioPolicyEvent.FocusDucked)) voicePreview.resumeAfterInterruption()
         if (audioPolicy.preview != null && (event == AudioPolicyEvent.FocusDucked || event == AudioPolicyEvent.FocusGranted)) voicePreview.setVolume(targetVolume())
         if (preview != null && audioPolicy.preview == null) {
             voicePreview.release()
@@ -946,11 +949,12 @@ class SplayerPlaybackService : MediaSessionService() {
      * @param position - 起播毫秒
      */
     fun playVoicePreview(token: String, previewToken: String, url: String, position: Long) {
+        VoicePreviewNetwork.validateUrl(url)
         check(audioPolicy.preview?.token == previewToken) { "预览归属已失效" }
         observeHardInterruption()
         check(audioPolicy.preview?.token == previewToken && audioPolicy.hardInterruptions.isEmpty()) { "音频硬中断" }
-        check(activeAudioMode == AudioFocusMode.COEXIST || acquireFocusForPlayback(userInitiated = true)) { "语音没有可用音频焦点" }
-        try { voicePreview.play(token, url, position, userVolume) }
+        check(audioPolicy.mayPlayPreview || acquireFocusForPlayback(userInitiated = true)) { "语音没有可用音频焦点" }
+        try { voicePreview.play(token, url, position) }
         catch (error: Exception) { voicePreview.release(); throw error }
     }
 

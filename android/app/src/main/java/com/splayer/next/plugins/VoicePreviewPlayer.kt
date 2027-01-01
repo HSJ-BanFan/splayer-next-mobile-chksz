@@ -1,140 +1,177 @@
 package com.splayer.next.plugins
 
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.getcapacitor.JSObject
+import okhttp3.OkHttpClient
 
 /**
- * 独立语音解码器，复用服务焦点，绝不进入歌曲队列与媒体会话
- * @param mayPlay - 原服务当前允许语音输出的门禁
+ * 独立语音解码器，复用服务焦点和受控网络，绝不进入歌曲队列或媒体会话
+ * @param context - 创建语音引擎的服务上下文
+ * @param client - 现有原生网络客户端
+ * @param mayPlay - 当前语音输出权限，包含合法 duck
+ * @param outputVolume - 原策略的即时输出音量
  * @param emit - 当前语音事件出口
  */
-internal class VoicePreviewPlayer(private val mayPlay: () -> Boolean, private val emit: (JSObject) -> Unit) {
-    private var player: MediaPlayer? = null
+internal class VoicePreviewPlayer(
+    private val context: Context,
+    private val client: () -> OkHttpClient,
+    private val mayPlay: () -> Boolean,
+    private val outputVolume: () -> Float,
+    private val emit: (JSObject) -> Unit,
+) {
+    private var player: ExoPlayer? = null
     private var token = ""
-    private var prepared = false
     private var desiredPlay = false
-    private var pendingSeek = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val progress = object : Runnable {
         /** 仅语音实际播放时推送进度，释放或暂停立即取消 */
         override fun run() {
-            if (!prepared || player?.isPlaying != true) return
+            if (player?.isPlaying != true) return
             emit(snapshot())
             handler.postDelayed(this, 200L)
         }
     }
 
     /**
-     * 替换当前语音，所有旧解码回调通过实例和 token 失效
+     * 使用仅 HTTP 的受控数据源播放语音，旧实例事件不能影响新语音
      * @param nextToken - 语音代次
-     * @param url - HTTPS 语音直链
+     * @param url - 公网 HTTPS 语音地址
      * @param position - 起播位置，毫秒
-     * @param volume - 用户音量
      */
-    fun play(nextToken: String, url: String, position: Long, volume: Float) {
+    fun play(nextToken: String, url: String, position: Long) {
+        val initial = VoicePreviewNetwork.validateUrl(url)
+        val network = VoicePreviewNetwork.client(client(), initial)
         release()
         token = nextToken
         desiredPlay = true
-        pendingSeek = position.coerceAtLeast(0L)
-        val current = MediaPlayer()
+        val control = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_000, 5_000, 500, 1_000)
+            .setTargetBufferBytes(1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        val current = ExoPlayer.Builder(context).setLoadControl(control).build()
         player = current
-        current.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        current.setVolume(volume, volume)
-        current.setOnPreparedListener {
-            if (player === current && token == nextToken) {
-                prepared = true
-                current.seekTo(pendingSeek.toInt())
-                if (desiredPlay && mayPlay()) current.start()
-                handler.post(progress)
+        current.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
+        current.addListener(object : Player.Listener {
+            /**
+             * 准备完成时按最新焦点和压低音量输出，迟到旧实例不处理
+             * @param state - 引擎实际状态
+             */
+            override fun onPlaybackStateChanged(state: Int) {
+                if (player !== current || token != nextToken) return
+                if (state == Player.STATE_READY) applyOutput()
+                if (state == Player.STATE_ENDED) {
+                    desiredPlay = false
+                    handler.removeCallbacks(progress)
+                    emit(snapshot().apply { put("ended", true) })
+                } else emit(snapshot())
+            }
+
+            /**
+             * 实际输出变化更新按钮与有限进度推送
+             * @param playing - 是否正在输出
+             */
+            override fun onIsPlayingChanged(playing: Boolean) {
+                if (player !== current || token != nextToken) return
+                handler.removeCallbacks(progress)
+                if (playing) handler.post(progress)
                 emit(snapshot())
             }
-        }
-        current.setOnCompletionListener {
-            if (player === current && token == nextToken) { desiredPlay = false; handler.removeCallbacks(progress); emit(snapshot().apply { put("ended", true) }) }
-        }
-        current.setOnErrorListener { _, what, extra ->
-            if (player === current && token == nextToken) {
-                val event = JSObject().apply { put("token", token); put("error", "语音解码失败 $what/$extra") }
+
+            /**
+             * 网络或解码失败释放当前资源并上报所属语音
+             * @param error - 当前实例故障
+             */
+            override fun onPlayerError(error: PlaybackException) {
+                if (player !== current || token != nextToken) return
+                val event = JSObject().apply { put("token", token); put("error", error.message ?: "语音播放失败") }
                 release()
                 emit(event)
             }
-            true
-        }
-        current.setDataSource(url)
-        current.prepareAsync()
+        })
+        val source = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(network))
+            .createMediaSource(MediaItem.fromUri(initial.toString()))
+        current.setMediaSource(source, position.coerceAtLeast(0L))
+        current.prepare()
+        applyOutput()
         emit(snapshot())
     }
 
+    /** 按当前权限更新准备中或已就绪语音，duck 音量不被旧参数覆盖 */
+    private fun applyOutput() {
+        val current = player ?: return
+        current.volume = outputVolume()
+        current.playWhenReady = desiredPlay && mayPlay()
+    }
+
     /**
-     * 暂停或恢复当前解码器，不申请焦点
+     * 暂停或恢复指定语音，不申请焦点
      * @param nextToken - 当前语音代次
-     * @param playing - 是否播放
+     * @param playing - 用户是否希望播放语音
      */
     fun setPlaying(nextToken: String, playing: Boolean) {
         if (token != nextToken) return
         desiredPlay = playing
-        if (prepared) { if (playing && mayPlay()) player?.start() else player?.pause() }
-        handler.removeCallbacks(progress)
-        if (playing && prepared) handler.post(progress)
+        applyOutput()
         emit(snapshot())
     }
 
     /** 临时焦点中断只压制输出，保留语音播放意愿 */
-    fun pauseForInterruption() {
-        if (prepared) player?.pause()
-        handler.removeCallbacks(progress)
-        emit(snapshot())
-    }
+    fun pauseForInterruption() { player?.pause(); handler.removeCallbacks(progress); emit(snapshot()) }
 
-    /** 焦点归还后恢复仍有效的语音，不申请焦点 */
-    fun resumeAfterInterruption() {
-        if (prepared && desiredPlay && mayPlay()) { player?.start(); handler.removeCallbacks(progress); handler.post(progress) }
-        emit(snapshot())
-    }
+    /** 焦点归还后使用现有权限恢复，duck 状态也可合法输出 */
+    fun resumeAfterInterruption() { applyOutput(); emit(snapshot()) }
 
     /**
-     * 遵守共享焦点的 duck 音量
-     * @param volume - 原策略计算后的输出音量
+     * 使用原策略计算的音量，不改变播放意愿
+     * @param volume - 即时压低或恢复音量
      */
-    fun setVolume(volume: Float) { player?.setVolume(volume, volume) }
+    fun setVolume(volume: Float) { player?.volume = volume }
 
     /**
-     * 调整当前语音进度
+     * 仅调整指定语音进度
      * @param nextToken - 当前语音代次
      * @param position - 目标毫秒
      */
     fun seek(nextToken: String, position: Long) {
         if (token != nextToken) return
-        pendingSeek = position.coerceAtLeast(0L)
-        if (prepared) player?.seekTo(pendingSeek.coerceAtMost(player?.duration?.toLong() ?: pendingSeek).toInt())
+        player?.seekTo(position.coerceAtLeast(0L))
         emit(snapshot())
     }
 
     /**
-     * 读取当前语音进度，不保留历史数据
+     * 读取真实引擎状态，不保留历史数据
      * @returns 当前语音代次、播放状态、位置与时长
      */
     fun snapshot(): JSObject = JSObject().apply {
         put("token", token)
-        put("playing", prepared && player?.isPlaying == true)
-        put("position", if (prepared) player?.currentPosition ?: 0 else pendingSeek)
-        put("duration", if (prepared) player?.duration ?: 0 else 0)
+        put("playing", player?.isPlaying == true)
+        put("position", player?.currentPosition ?: 0L)
+        put("duration", (player?.duration ?: 0L).coerceAtLeast(0L))
     }
 
     /**
-     * 停止并释放仅属于指定语音的解码器
+     * 释放仅属于指定语音的解码器
      * @param nextToken - 需要释放的语音代次
      */
     fun stop(nextToken: String) { if (token == nextToken) release() }
 
-    /** 清理当前解码资源，回调不得访问下一代实例 */
+    /** 释放引擎与网络读取任务，旧实例回调立即失效 */
     fun release() {
-        val previous = player; player = null; token = ""; prepared = false; desiredPlay = false
+        val previous = player
+        player = null; token = ""; desiredPlay = false
         handler.removeCallbacks(progress)
-        previous?.setOnPreparedListener(null); previous?.setOnCompletionListener(null); previous?.setOnErrorListener(null)
         previous?.release()
     }
 }

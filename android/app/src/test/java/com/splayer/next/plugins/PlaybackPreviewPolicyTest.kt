@@ -7,6 +7,26 @@ import org.junit.Test
 
 /** 预览归属与原音频策略共用意图、焦点和恢复权限 */
 class PlaybackPreviewPolicyTest {
+    /** 准备期间变为 duck 时保留语音输出许可，不恢复被压制的主歌曲 */
+    @Test
+    fun preparingVoiceMayStartDuckedAndResumeWithoutFocusRequest() {
+        val policy = AudioPolicyStateMachine()
+        policy.transition(AudioPolicyEvent.IntentChanged(true))
+        policy.transition(AudioPolicyEvent.FocusGranted)
+        policy.beginPreview("voice", "track", true)
+        assertTrue(policy.mayPlayPreview)
+        policy.transition(AudioPolicyEvent.FocusDucked)
+        assertTrue(policy.mayPlayPreview)
+        assertFalse(policy.mayStartPlayback)
+        val originalIntent = policy.intent
+        policy.transition(AudioPolicyEvent.FocusLost(false, false))
+        assertFalse(policy.mayPlayPreview)
+        policy.transition(AudioPolicyEvent.FocusDucked)
+        assertFalse(policy.mayPlayPreview)
+        policy.transition(AudioPolicyEvent.FocusGranted)
+        assertTrue(policy.mayPlayPreview)
+        assertEquals(originalIntent, policy.intent)
+    }
     /** 三模式的有效预览只临时压制输出，不推进意图或策略代次 */
     @Test
     fun resumesOnlyTheOwnedPlayingOccurrence() {
