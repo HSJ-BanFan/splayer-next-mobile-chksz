@@ -252,6 +252,7 @@
     },
     "creator": "主創說",
     "voice": "語音評論",
+    "voiceFailed": "語音播放失敗，請重試",
     "expandTranscript": "展開轉寫",
     "collapseTranscript": "收起轉寫",
     "expandReplies": "展開 {count} 則回覆",

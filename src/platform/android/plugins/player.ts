@@ -410,6 +410,29 @@ export interface SplayerPlayerPlugin {
   play: (options?: { userInitiated?: boolean }) => Promise<void>;
   /** 暂停 */
   pause: () => Promise<void>;
+  /** 临时压制主音乐并绑定当前媒体项与原生意图 */
+  beginPreview: (options: {
+    previewToken: string;
+    trackToken: string;
+  }) => Promise<{ accepted: boolean; ownsPause: boolean; state: NativePlaybackState }>;
+  /** 结束预览并按有效归属与原有策略恢复 */
+  endPreview: (options: {
+    previewToken: string;
+    resume: boolean;
+  }) => Promise<{ state: NativePlaybackState }>;
+  /** 播放不进入歌曲队列的语音，复用服务焦点 */
+  playVoicePreview: (options: {
+    token: string;
+    previewToken: string;
+    url: string;
+    position: number;
+  }) => Promise<void>;
+  /** 控制独立语音解码器 */
+  controlVoicePreview: (options: {
+    token: string;
+    action: "pause" | "resume" | "seek" | "stop" | "status";
+    position?: number;
+  }) => Promise<{ token: string; playing: boolean; position: number; duration: number }>;
   /** 停止并释放当前曲目 */
   stop: () => Promise<void>;
   /** 跳转到指定毫秒 */

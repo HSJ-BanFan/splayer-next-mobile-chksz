@@ -262,6 +262,206 @@ class FocusRecoveryServiceTest {
         assertTrue(exo.playWhenReady)
     }
 
+    /** 有效语音暂停的主歌仍拥有实验恢复资格，等待两分钟对端停止后只申请一次 */
+    @Test
+    fun experimentalOwnedPreviewWaitsForLongPeerAndRecovers() {
+        val request = beginOwnedPreview()
+        audio.setActivePlaybackConfigurationsFor(
+            listOf(PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build()), true,
+        )
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val requests = focusRequests()
+        assertTrue("预览暂停不能丢失原主歌补偿资格", field("focusCompensation") != null)
+        assertEquals(null, (field("audioPolicy") as AudioPolicyStateMachine).preview)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(125))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+        audio.setActivePlaybackConfigurationsFor(emptyList(), true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500))
+        assertEquals("不足原有静默预算时不能申请", requests, focusRequests())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(requests + 1, focusRequests())
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** 系统和实验模式的有效主歌预览结束于DUCK后，GAIN恢复且不额外申请焦点 */
+    @Test
+    fun ownedPreviewEndingDuringDuckResumesOnGain() {
+        for (mode in listOf(AudioFocusMode.SYSTEM, AudioFocusMode.EXPERIMENTAL_RESUME)) {
+            service.onAudioModeChanged(mode)
+            shadowOf(Looper.getMainLooper()).idle()
+            val request = beginReadyPlayback()
+            val token = field("currentToken") as String
+            assertTrue(service.beginPreview("duck-ended", token).getBoolean("ownsPause"))
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+            val requests = focusRequests()
+            service.endPreview("duck-ended", true)
+            assertFalse(exo.playWhenReady)
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertTrue("DUCK期间结束预览后的GAIN必须恢复主歌", exo.playWhenReady)
+            assertEquals(requests, focusRequests())
+            assertEquals(null, field("focusCompensation"))
+        }
+    }
+
+    /** 关闭产生的DUCK等待仍受手动暂停/停止/换歌撤销，不恢复旧主歌 */
+    @Test
+    fun manualCommandsCancelPreviewEndedDuringDuck() {
+        for (action in listOf("pause", "stop", "track")) {
+            val request = beginReadyPlayback()
+            val token = field("currentToken") as String
+            assertTrue(service.beginPreview("duck-close", token).getBoolean("ownsPause"))
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+            service.endPreview("duck-close", true)
+            when (action) {
+                "pause" -> service.pause()
+                "stop" -> service.stop()
+                else -> service.prepare("file:///duck-replacement.wav", emptyMap(), "duck-replacement", false, true, onReady = {}, onFailed = {})
+            }
+            val requests = focusRequests()
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+            assertFalse(action, exo.playWhenReady)
+            assertEquals(requests, focusRequests())
+        }
+    }
+
+    /** 原主歌手动暂停时，预览没有暂停归属也不能建立实验补偿账户 */
+    @Test
+    fun experimentalPrePausedPreviewHasNoCompensation() {
+        service.onAudioModeChanged(AudioFocusMode.EXPERIMENTAL_RESUME)
+        shadowOf(Looper.getMainLooper()).idle()
+        beginReadyPlayback()
+        service.pause()
+        val token = field("currentToken") as String
+        assertTrue(service.beginPreview("pre-paused", token).getBoolean("accepted"))
+        assertFalse(service.beginPreview("stale", token).getBoolean("accepted"))
+        assertFalse((field("audioPolicy") as AudioPolicyStateMachine).preview!!.ownsPause)
+        deliverPermanentLoss()
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(150))
+        assertEquals(null, field("focusCompensation"))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 手动暂停、停止和换歌先撤销语音归属，旧主歌不能获得补偿资格 */
+    @Test
+    fun experimentalRevokedPreviewCannotCreateCompensation() {
+        for (action in listOf("pause", "stop", "track")) {
+            beginOwnedPreview()
+            when (action) {
+                "pause" -> service.pause()
+                "stop" -> service.stop()
+                else -> service.prepare("file:///replacement.wav", emptyMap(), "replacement", false, true, onReady = {}, onFailed = {})
+            }
+            assertEquals(null, (field("audioPolicy") as AudioPolicyStateMachine).preview)
+            deliverPermanentLoss()
+            val requests = focusRequests()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+            assertEquals(null, field("focusCompensation"))
+            assertEquals(action, requests, focusRequests())
+            assertFalse(exo.playWhenReady)
+        }
+    }
+
+    /** 已由有效预览建立的补偿仍被手动暂停、停止和换歌撤销 */
+    @Test
+    fun experimentalManualActionsCancelOwnedPreviewCompensation() {
+        for (action in listOf("pause", "stop", "track")) {
+            val request = beginOwnedPreview()
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+            assertTrue(field("focusCompensation") != null)
+            when (action) {
+                "pause" -> service.pause()
+                "stop" -> service.stop()
+                else -> service.prepare("file:///manual-replacement.wav", emptyMap(), "manual-replacement", false, true, onReady = {}, onFailed = {})
+            }
+            val requests = focusRequests()
+            assertEquals(null, field("focusCompensation"))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+            assertEquals(action, requests, focusRequests())
+            assertFalse(exo.playWhenReady)
+        }
+    }
+
+    /** 硬中断先撤销语音暂停归属，永久LOSS不能据此新建预算 */
+    @Test
+    fun experimentalHardRevokedPreviewCannotCreateCompensation() {
+        beginOwnedPreview()
+        val manager = service.getSystemService(AudioManager::class.java)
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        ReflectionHelpers.callInstanceMethod<Any?>(service, "observeHardInterruption")
+        assertEquals(null, (field("audioPolicy") as AudioPolicyStateMachine).preview)
+        deliverPermanentLoss()
+        val requests = focusRequests()
+        manager.mode = AudioManager.MODE_NORMAL
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        assertEquals(null, field("focusCompensation"))
+        assertEquals(requests, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /** 预览失焦后的旧重复回调不能取消当前等待或重置已有账户 */
+    @Test
+    fun experimentalDuplicatePreviewLossKeepsBudgetAndWait() {
+        val request = beginOwnedPreview()
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        val budget = field("focusCompensation")
+        val wait = field("focusCompensationWait")
+        assertTrue(budget != null && wait != null)
+        request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertSame(budget, field("focusCompensation"))
+        assertSame(wait, field("focusCompensationWait"))
+        val requests = focusRequests()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals(requests + 1, focusRequests())
+        assertSame(budget, field("focusCompensation"))
+        assertTrue(exo.playWhenReady)
+    }
+
+    /** 同意图的每次预览永久失焦复用账户，成功恢复也不能重置三次申请额度 */
+    @Test
+    fun experimentalRepeatedPreviewLossDoesNotRefillBudget() {
+        service.onAudioModeChanged(AudioFocusMode.EXPERIMENTAL_RESUME)
+        shadowOf(Looper.getMainLooper()).idle()
+        beginReadyPlayback()
+        val requests = focusRequests()
+        var budget: Any? = null
+        repeat(4) {
+            markPlayerReady()
+            val token = field("currentToken") as String
+            assertTrue(service.beginPreview("repeat-$it", token).getBoolean("ownsPause"))
+            audio.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+            if (it == 0) budget = field("focusCompensation") else assertSame(budget, field("focusCompensation"))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        }
+        assertEquals(requests + 3, focusRequests())
+        assertFalse(exo.playWhenReady)
+    }
+
+    /**
+     * 使用实际服务建立当前就绪主歌的有效语音暂停归属
+     * @returns 原主歌系统焦点请求
+     */
+    private fun beginOwnedPreview(): ShadowAudioManager.AudioFocusRequest {
+        service.onAudioModeChanged(AudioFocusMode.EXPERIMENTAL_RESUME)
+        shadowOf(Looper.getMainLooper()).idle()
+        val request = beginReadyPlayback()
+        val token = field("currentToken") as String
+        assertTrue(service.beginPreview("voice", token).getBoolean("ownsPause"))
+        assertFalse(exo.isPlaying)
+        assertFalse(exo.playWhenReady)
+        return request
+    }
+
+    /** 直接向服务传递永久失焦输入，覆盖已经撤销旧请求的无权限归属 */
+    private fun deliverPermanentLoss() {
+        ReflectionHelpers.callInstanceMethod<Unit>(service, "handleFocusLoss",
+            ClassParameter.from(ExoPlayer::class.java, exo),
+            ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+    }
+
     /** 同一意图获焦后再次永久丢失不能续充三次额度 */
     @Test
     fun experimentalSuccessfulGainDoesNotRefillBudget() {

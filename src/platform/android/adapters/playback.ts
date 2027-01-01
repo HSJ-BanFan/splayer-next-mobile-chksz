@@ -1419,6 +1419,45 @@ export const createPlayerApi = (): PlayerApi => {
       }
     },
 
+    /**
+     * 临时暂停当前主播放，原生保存意图与焦点归属
+     * @param previewToken - 预览代次
+     * @returns 接受结果和当前状态
+     */
+    beginPreview: async (previewToken) => {
+      try {
+        const result = await playerPlugin.beginPreview({ previewToken, trackToken: activeToken });
+        return { success: true, data: { ...result, state: STATE_MAP[result.state] } };
+      } catch (error) {
+        return { success: false, error: classifyNativeError(describeError(error)) };
+      }
+    },
+
+    /**
+     * 消费当前预览归属，禁止生成新的明确播放意图
+     * @param previewToken - 预览代次
+     * @param resume - 是否请求合法恢复
+     * @returns 原生真实状态
+     */
+    endPreview: async (previewToken, resume) => {
+      try {
+        const result = await playerPlugin.endPreview({ previewToken, resume });
+        return { success: true, data: { state: STATE_MAP[result.state] } };
+      } catch (error) {
+        return { success: false, error: classifyNativeError(describeError(error)) };
+      }
+    },
+
+    /**
+     * 订阅主播放操作或系统中断导致的预览失效
+     * @param callback - 失效代次回调
+     * @returns 取消订阅
+     */
+    onPreviewInvalidated: (callback) =>
+      onPlayerEvent<{ previewToken: string }>("previewInvalidated", (payload) =>
+        callback(payload.previewToken),
+      ),
+
     pause: async (): Promise<IpcResponse> => {
       try {
         await playerPlugin.pause();
