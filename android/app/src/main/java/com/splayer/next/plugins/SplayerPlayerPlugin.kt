@@ -833,6 +833,10 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 焦点权限、输出压制、策略与意图的单一所有者 */
     private val audioPolicy = AudioPolicyStateMachine()
+    private val voicePreview = VoicePreviewPlayer(
+        { audioPolicy.preview != null && audioPolicy.hardInterruptions.isEmpty() && (audioPolicy.held || activeAudioMode == AudioFocusMode.COEXIST) },
+        { payload -> SplayerPlayerBridge.emit("voicePreview", payload) },
+    )
 
     private val activeAudioMode: AudioFocusMode get() = audioPolicy.policy
     private val playbackIntent: PlaybackIntent get() = audioPolicy.intent
@@ -845,7 +849,19 @@ class SplayerPlaybackService : MediaSessionService() {
      * @param event - 已校验归属的策略输入
      */
     private fun dispatchAudioPolicy(event: AudioPolicyEvent) {
-        for (effect in audioPolicy.transition(event)) {
+        val preview = audioPolicy.preview
+        val effects = audioPolicy.transition(event)
+        if (audioPolicy.preview != null && event is AudioPolicyEvent.FocusLost) voicePreview.pauseForInterruption()
+        if (audioPolicy.preview != null && event == AudioPolicyEvent.FocusGranted && audioPolicy.hardInterruptions.isEmpty()) voicePreview.resumeAfterInterruption()
+        if (audioPolicy.preview != null && (event == AudioPolicyEvent.FocusDucked || event == AudioPolicyEvent.FocusGranted)) voicePreview.setVolume(targetVolume())
+        if (preview != null && audioPolicy.preview == null) {
+            voicePreview.release()
+            val payload = JSObject()
+            payload.put("previewToken", preview.token)
+            payload.put("reason", event.javaClass.simpleName)
+            SplayerPlayerBridge.emit("previewInvalidated", payload)
+        }
+        for (effect in effects) {
             when (effect) {
                 AudioPolicyEffect.PAUSE -> pausePolicyPlayback()
                 AudioPolicyEffect.RESUME -> startPlayback()
@@ -880,6 +896,79 @@ class SplayerPlaybackService : MediaSessionService() {
             exo.pause()
             pausingForFocus = false
         }
+    }
+
+    /**
+     * 预览临时暂停当前媒体项，不调用用户暂停或放弃系统焦点
+     * @param previewToken - 预览代次
+     * @param mediaToken - 调用方认领的主播放媒体项
+     * @returns 接受结果与暂停归属
+     */
+    fun beginPreview(previewToken: String, mediaToken: String): JSObject {
+        observeHardInterruption()
+        val accepted = mediaToken == currentToken &&
+            audioPolicy.beginPreview(previewToken, currentToken, player?.isPlaying == true)
+        if (accepted) {
+            pausePolicyPlayback()
+            emitStateChanged()
+            refreshNotification()
+        }
+        return JSObject().apply {
+            put("accepted", accepted)
+            put("ownsPause", accepted && audioPolicy.preview?.ownsPause == true)
+            put("state", player?.let { stateOf(it) } ?: "idle")
+        }
+    }
+
+    /**
+     * 结束仍有效的预览，只使用既有焦点权限和预算恢复
+     * @param previewToken - 结束的预览代次
+     * @param resume - 是否恢复预览暂停的音乐
+     * @returns 当前真实播放状态
+     */
+    fun endPreview(previewToken: String, resume: Boolean): JSObject {
+        val ownsPreview = audioPolicy.preview?.token == previewToken
+        if (ownsPreview) voicePreview.release()
+        observeHardInterruption()
+        if (audioPolicy.endPreview(previewToken, currentToken, resume)) startPlayback()
+        if (ownsPreview && !wantsPlay) abandonAudioFocus()
+        if (ownsPreview && !wantsPlay) clearFocusWatch("preview_end")
+        emitStateChanged()
+        refreshNotification()
+        return JSObject().apply { put("state", player?.let { stateOf(it) } ?: "idle") }
+    }
+
+    /**
+     * 播放独立语音，已暂停的主歌不获得新的播放意图
+     * @param token - 语音代次
+     * @param previewToken - 已核验的预览暂停归属
+     * @param url - 语音直链
+     * @param position - 起播毫秒
+     */
+    fun playVoicePreview(token: String, previewToken: String, url: String, position: Long) {
+        check(audioPolicy.preview?.token == previewToken) { "预览归属已失效" }
+        observeHardInterruption()
+        check(audioPolicy.preview?.token == previewToken && audioPolicy.hardInterruptions.isEmpty()) { "音频硬中断" }
+        check(activeAudioMode == AudioFocusMode.COEXIST || acquireFocusForPlayback(userInitiated = true)) { "语音没有可用音频焦点" }
+        try { voicePreview.play(token, url, position, userVolume) }
+        catch (error: Exception) { voicePreview.release(); throw error }
+    }
+
+    /**
+     * 控制独立语音，暂停与停止先终止输出
+     * @param token - 语音代次
+     * @param action - pause、resume、seek、stop 或 status
+     * @param position - seek 毫秒
+     * @returns 当前语音快照
+     */
+    fun controlVoicePreview(token: String, action: String, position: Long): JSObject {
+        when (action) {
+            "pause" -> voicePreview.setPlaying(token, false)
+            "resume" -> { check(audioPolicy.preview != null && audioPolicy.hardInterruptions.isEmpty()) { "预览归属已失效" }; voicePreview.setPlaying(token, true) }
+            "seek" -> voicePreview.seek(token, position)
+            "stop" -> voicePreview.stop(token)
+        }
+        return voicePreview.snapshot()
     }
 
     /**
@@ -1026,6 +1115,7 @@ class SplayerPlaybackService : MediaSessionService() {
          * @param configs - 本次回调提供的播放配置
          */
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            if (audioPolicy.preview != null) observeHardInterruption()
             traceRecovery("playback_configs_callback") {
                 "configCount=${configs.size} usages=${configs.map { runCatching { it.audioAttributes?.usage }.getOrNull() }}"
             }
@@ -1057,6 +1147,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 当前焦点观察任务的类型，没有待观察状态时为 NONE */
     private fun focusWatchKind(): FocusWatchKind {
+        if (audioPolicy.preview != null && activeAudioMode == AudioFocusMode.COEXIST) return FocusWatchKind.COEXIST
         if (player == null || !wantsPlay) return FocusWatchKind.NONE
         return when {
             audioPolicy.pausedForFocus -> FocusWatchKind.PAUSED
@@ -1533,6 +1624,10 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 应用退到后台时在尾部余量偏低处启动原生 JIT 补窗观察 */
     fun onAppBackground() {
+        audioPolicy.preview?.token?.let { token ->
+            endPreview(token, true)
+            SplayerPlayerBridge.emit("previewInvalidated", JSObject().apply { put("previewToken", token); put("reason", "background") })
+        }
         traceRecovery("app_background")
         appInForeground = false
         SplayerPlayerBridge.appInForeground = false
@@ -2213,6 +2308,7 @@ class SplayerPlaybackService : MediaSessionService() {
 
     /** 销毁服务时先撤销用户意图与恢复任务，再释放播放器和系统监听 */
     override fun onDestroy() {
+        voicePreview.release()
         traceRecovery("service_destroy")
         replacePlaybackIntent(false, "onDestroy")
         // 服务没了就没有会话，界面回到可牺牲状态
@@ -4435,6 +4531,54 @@ class SplayerPlayerPlugin : Plugin() {
         withService(call) { service ->
             service.pause()
             call.resolve()
+        }
+    }
+
+    /**
+     * 建立预览临时暂停归属
+     * @param call - 预览代次和主播放媒体项
+     */
+    @PluginMethod
+    fun beginPreview(call: PluginCall) {
+        withService(call) { service ->
+            call.resolve(service.beginPreview(call.getString("previewToken") ?: "", call.getString("trackToken") ?: ""))
+        }
+    }
+
+    /**
+     * 消费预览归属，不生成明确播放命令
+     * @param call - 预览代次和恢复许可
+     */
+    @PluginMethod
+    fun endPreview(call: PluginCall) {
+        withService(call) { service ->
+            call.resolve(service.endPreview(call.getString("previewToken") ?: "", call.getBoolean("resume", false) ?: false))
+        }
+    }
+
+    /**
+     * 播放不参与歌曲队列的独立原生语音
+     * @param call - 语音与预览代次、直链和起点
+     */
+    @PluginMethod
+    fun playVoicePreview(call: PluginCall) {
+        withService(call) { service ->
+            try {
+                service.playVoicePreview(call.getString("token") ?: "", call.getString("previewToken") ?: "", call.getString("url") ?: "", (call.getDouble("position") ?: 0.0).toLong())
+                call.resolve()
+            } catch (error: Exception) { call.reject(error.message ?: "语音播放失败", error) }
+        }
+    }
+
+    /**
+     * 控制语音输出与进度
+     * @param call - 语音代次、操作和目标毫秒
+     */
+    @PluginMethod
+    fun controlVoicePreview(call: PluginCall) {
+        withService(call) { service ->
+            try { call.resolve(service.controlVoicePreview(call.getString("token") ?: "", call.getString("action") ?: "status", (call.getDouble("position") ?: 0.0).toLong())) }
+            catch (error: Exception) { call.reject(error.message ?: "语音操作失败", error) }
         }
     }
 

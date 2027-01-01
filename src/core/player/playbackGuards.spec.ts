@@ -283,6 +283,30 @@ const prepareCurrent = async (
   ctx.media.setTrack(track);
 };
 
+describe("语音临时暂停的核心撤销入口", () => {
+  it.each(["pause", "stop", "play", "invalidatePlaybackOperation"] as const)(
+    "%s 撤销当前预览，旧结束不能恢复",
+    async (command) => {
+      const ctx = await boot();
+      await prepareCurrent(ctx, makeTrack("voice-owner"));
+      const begin = vi.fn(async () => ({
+        success: true,
+        data: { accepted: true, ownsPause: true, state: "paused" as const },
+      }));
+      const end = vi.fn(async () => ({ success: true, data: { state: "paused" as const } }));
+      Object.assign(window.api.player, { beginPreview: begin, endPreview: end });
+      const invalidated = vi.fn();
+      const unsubscribe = ctx.player.onPlaybackPreviewInvalidated(invalidated);
+      expect(await ctx.player.beginPlaybackPreview("voice-test")).toBe(true);
+      await ctx.player[command]();
+      await ctx.player.endPlaybackPreview("voice-test", true);
+      expect(invalidated).toHaveBeenCalledExactlyOnceWith("voice-test");
+      expect(end).toHaveBeenCalledExactlyOnceWith("voice-test", false);
+      unsubscribe();
+    },
+  );
+});
+
 describe("playFrom 与点播的同曲判定", () => {
   it("Android 自动换曲不提前停止已持有焦点的服务", async () => {
     const ctx = await boot();

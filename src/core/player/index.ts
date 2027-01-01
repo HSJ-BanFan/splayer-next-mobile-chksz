@@ -63,6 +63,8 @@ import { ErrorCode } from "@shared/types/errors";
 import { shouldSkipKeywordTrack } from "@/utils/preset/skipKeywords";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
+import { beginPreviewOwnership, endPreviewOwnership, invalidatePlaybackPreview } from "./preview";
+export { onPlaybackPreviewInvalidated } from "./preview";
 
 /** 加载运行时选项 */
 interface LoadRuntimeOptions {
@@ -112,6 +114,22 @@ let loadToken = 0;
 let trackToken = 0;
 /** 每次播放或暂停请求推进一次，迟到的命令结果不能覆盖新操作 */
 let intentRevision = 0;
+
+/**
+ * 为语音建立当前歌曲与播放意图的临时暂停归属
+ * @param token - 语音预览代次
+ * @returns 是否建立有效归属
+ */
+export const beginPlaybackPreview = (token: string): Promise<boolean> =>
+  beginPreviewOwnership(token, { track: trackToken, revision: intentRevision });
+
+/**
+ * 结束语音预览，仅恢复仍属于原歌曲与意图的输出
+ * @param token - 结束的预览代次
+ * @param resume - 是否请求恢复原音乐
+ */
+export const endPlaybackPreview = (token: string, resume: boolean): Promise<void> =>
+  endPreviewOwnership(token, resume, { track: trackToken, revision: intentRevision });
 /** 异步播放请求代次，FM / 心动等 await 返回后据此丢弃过期响应 */
 let asyncPlaybackGeneration = 0;
 /** 用户播放意图独立于引擎自然结束或故障时发出的状态 */
@@ -1178,6 +1196,7 @@ export const recoverFromSourceFailure = async (
  * @param userInitiated - 是否由用户明确要求播放
  */
 export const play = async (userInitiated = true): Promise<void> => {
+  invalidatePlaybackPreview();
   clearNetworkRecoveryRetry();
   const status = useStatusStore();
   // 恢复的到期立即停尚未落地时，首次手动播放也必须先完成停播并保持暂停
@@ -1267,6 +1286,7 @@ export const togglePlay = (): void => {
 
 /** 暂停播放 */
 export const pause = async (): Promise<void> => {
+  invalidatePlaybackPreview();
   pendingManualPlay = undefined;
   clearNetworkRecoveryRetry();
   beginAsyncPlaybackRequest();
@@ -1295,6 +1315,7 @@ export const pause = async (): Promise<void> => {
 
 /** 作废在途加载和交接，防止迟到响应覆盖用户的新操作。 */
 export const invalidatePlaybackOperation = (): number => {
+  invalidatePlaybackPreview();
   pendingManualPlay = undefined;
   loadToken++;
   pendingLoad = undefined;
@@ -2702,6 +2723,7 @@ export const restoreLastTrack = async (): Promise<void> => {
 
 /** 清理事件订阅 */
 export const disposePlayer = (): void => {
+  invalidatePlaybackPreview();
   disposeNextTrackPreload();
   disposePlayStats();
   stopFavoriteWatch?.();
