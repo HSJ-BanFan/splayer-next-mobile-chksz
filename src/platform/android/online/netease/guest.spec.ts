@@ -9,9 +9,14 @@ const native = vi.hoisted(() => ({
   setCookies: vi.fn(),
   weapi: vi.fn(),
   eapi: vi.fn(),
+  decrypt: vi.fn(),
 }));
 vi.mock("../../plugins/http", () => ({ httpPlugin: native }));
-vi.mock("./crypto", () => ({ weapi: native.weapi, eapi: native.eapi, eapiResDecrypt: vi.fn() }));
+vi.mock("./crypto", () => ({
+  weapi: native.weapi,
+  eapi: native.eapi,
+  eapiResDecrypt: native.decrypt,
+}));
 
 /**
  * 创建可控制响应完成时间的异步任务
@@ -54,6 +59,7 @@ describe("游客注册、持久化与账号代次", () => {
     });
     native.weapi.mockResolvedValue({ params: "encrypted", encSecKey: "key" });
     native.eapi.mockResolvedValue({ params: "encrypted" });
+    native.decrypt.mockReset();
     native.request.mockImplementation(async ({ url }) => ({
       status: 200,
       headers: {},
@@ -226,6 +232,54 @@ describe("游客注册、持久化与账号代次", () => {
     expect(session.getCookie("MUSIC_A")).toBe("");
     expect(native.cookies.MUSIC_A).toBeUndefined();
     expect(session.getCookie("MUSIC_U")).toBe("new-account");
+  });
+
+  it("没有 Set-Cookie 的旧账号响应同代次更新后必须拒绝", async () => {
+    native.cookies = { MUSIC_U: "old-account" };
+    const pending = deferred<{ status: number; headers: Record<string, string>; body: string }>();
+    native.request.mockReturnValueOnce(pending.promise);
+    const { request } = await import("./transport");
+    const session = await import("./session");
+    const response = request("/api/test", {});
+    const rejected = expect(response).rejects.toThrow("账号凭据已更新");
+    await vi.waitFor(() => expect(native.request).toHaveBeenCalledTimes(1));
+    await session.writeSessionCookies("MUSIC_U=new-account", await session.getRequestSession());
+    pending.resolve({ status: 200, headers: {}, body: '{"code":200}' });
+    await rejected;
+  });
+
+  it("异步解析正文期间同代次账号变化必须拒绝", async () => {
+    native.cookies = { MUSIC_U: "old-account" };
+    native.request.mockResolvedValue({ status: 200, headers: {}, body: "AABB" });
+    const pending = deferred<Record<string, unknown>>();
+    native.decrypt.mockReturnValueOnce(pending.promise);
+    const { request } = await import("./transport");
+    const session = await import("./session");
+    const response = request("/api/test", {});
+    const rejected = expect(response).rejects.toThrow("账号凭据已更新");
+    await vi.waitFor(() => expect(native.decrypt).toHaveBeenCalledTimes(1));
+    await session.writeSessionCookies("MUSIC_U=new-account", await session.getRequestSession());
+    pending.resolve({ code: 200 });
+    await rejected;
+  });
+
+  it("当前响应自身合法续期账号凭据时允许返回", async () => {
+    native.cookies = { MUSIC_U: "old-account" };
+    native.request.mockResolvedValue({
+      status: 200,
+      headers: { "set-cookie": "MUSIC_U=renewed-account; Path=/" },
+      body: '{"code":200}',
+    });
+    const { request } = await import("./transport");
+    const session = await import("./session");
+    await expect(request("/api/test", {})).resolves.toMatchObject({ status: 200 });
+    expect(session.getCookie("MUSIC_U")).toBe("renewed-account");
+  });
+
+  it("原生会话持久化失败不会被报告为登出成功", async () => {
+    native.switchNeteaseSession.mockRejectedValue(new Error("Cookie 加密持久化失败"));
+    const session = await import("./session");
+    await expect(session.switchNeteaseSession(true)).rejects.toThrow("Cookie 加密持久化失败");
   });
 
   it("普通旧账号请求在同代次凭据更新后也不能覆盖镜像", async () => {

@@ -135,9 +135,10 @@ class SplayerHttpPlugin : Plugin() {
             }
             val parsedUrl = url.toHttpUrlOrNull()
             if (parsedUrl != null && isNeteaseHost(parsedUrl.host)) {
-                val generation = call.getLong("neteaseGeneration") ?: cookieJar.neteaseSnapshot().generation
+                val snapshot = cookieJar.neteaseSnapshot()
+                val generation = call.getLong("neteaseGeneration") ?: snapshot.generation
                 cookieJar.requireNeteaseGeneration(generation)
-                requestBuilder.tag(NeteaseSessionGeneration::class.java, NeteaseSessionGeneration(generation))
+                requestBuilder.tag(NeteaseSessionGeneration::class.java, NeteaseSessionGeneration(generation, snapshot.cookies["MUSIC_U"] ?: ""))
             }
             request = requestBuilder.method(method, requestBody).build()
             saveTarget = resolveSaveTarget(call.getObject("saveTo"))
@@ -211,7 +212,7 @@ class SplayerHttpPlugin : Plugin() {
                             payload.put("savedBytes", savedFile?.bytes ?: 0L)
                             payload.put("finalUrl", result.request.url.toString())
                             request.tag(NeteaseSessionGeneration::class.java)?.let {
-                                cookieJar.requireNeteaseGeneration(it.value)
+                                cookieJar.requireNeteaseOwner(it)
                             }
                             call.resolve(payload)
                         } catch (error: BoundedRead.LimitExceededException) {
@@ -261,7 +262,11 @@ class SplayerHttpPlugin : Plugin() {
      */
     @PluginMethod
     fun switchNeteaseSession(call: PluginCall) {
-        call.resolve(sessionPayload(cookieJar.switchNeteaseSession(call.getBoolean("keepGuest") == true)))
+        try {
+            call.resolve(sessionPayload(cookieJar.switchNeteaseSession(call.getBoolean("keepGuest") == true)))
+        } catch (error: IOException) {
+            call.reject(error.message ?: "网易云会话切换失败", error)
+        }
     }
 
     /**

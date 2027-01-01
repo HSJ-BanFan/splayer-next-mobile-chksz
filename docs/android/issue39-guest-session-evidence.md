@@ -63,7 +63,17 @@ bash gradlew :app:testDebugUnitTest --no-daemon --console=plain
 
 修改 TS 文件通过 ESLint；Markdown、JSON 与 TS 通过 Prettier；Kotlin 采用既有缩进，通过真实 Gradle 编译与 `git diff --check`，不把 `--ignore-unknown` 描述为 Kotlin 格式检查
 
-最终结果：完整 Android online 测试 `23 files / 275 passed`，完整 `pnpm typecheck` 通过，Android web 构建 `built in 17.16s`，修改文件 ESLint、Prettier 与 diff 检查通过。JVM 为 `49 suites / 412 tests`，失败、错误、跳过均为 0，`BUILD SUCCESSFUL in 3m 50s`，含 #38 原生写操作断连矩阵、共享 CookieJar 与连接池回归以及本次 6 项代次与持久化测试
+最终结果：完整 Android online 测试 `23 files / 279 passed`，完整 `pnpm typecheck` 通过，Android web 构建 `built in 16.05s`，修改文件 ESLint、Prettier 与 diff 检查通过。JVM 为 `49 suites / 416 tests`，失败、错误、跳过均为 0，`BUILD SUCCESSFUL in 4m 5s`，含 #38 原生写操作断连矩阵、共享 CookieJar 与连接池回归以及本次 10 项代次与持久化测试
+
+## 独立审查后的补充验证
+
+无 Set-Cookie 的响应也必须核验账号归属。原生请求 tag 现在保存已接受的 MUSIC_U，应用拦截器返回响应时和插件读取正文完成时均核验；本请求合法续期 Cookie 成功持久化后更新自身归属，避免误拒绝正常续期。JS 在异步解析完成后也核验响应自身已接受的账号身份
+
+新增真实 TLS 无 Set-Cookie 与正文延迟实验，后者通过 OkHttp `responseBodyStart` 明确确认生产插件已开始读正文，再在同代次写入新账号并释放剩余正文。两种旧结果均应 reject；当前请求自身合法续期保持 resolve。Cookie 加密故障现在抛出明确错误，原生 bridge 不会把切换失败包装为成功，原持久数据仍可读取
+
+TS 新增无 Cookie、异步解析期间账号变化、自身续期与切换持久化失败测试，结果计入上面的最终记录
+
+加上正文开始门闩后，单独复跑 `:app:testDebugUnitTest --tests com.splayer.next.plugins.NeteaseSessionGenerationTest`，10 项全部通过，无失败、错误或跳过，`BUILD SUCCESSFUL in 1m 49s`
 
 ## Merge Danger 与回退
 

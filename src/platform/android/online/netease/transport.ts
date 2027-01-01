@@ -306,9 +306,11 @@ export const request: RequestFn = async (
   if (account !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
   const setCookie = splitSetCookie(response.headers["set-cookie"]);
   syncCookieMirror(setCookie, owner);
+  const responseAccount = getCookie("MUSIC_U");
 
   const parsed = await parseResponse(response.body, response.headers["x-aeapi-gzip"]);
   assertSessionOwner(owner);
+  if (responseAccount !== getCookie("MUSIC_U")) throw new Error("网易云账号凭据已更新");
   const body = parsed ? upgradeMediaUrls(parsed) : null;
   if (!body) {
     const status = response.status >= 400 ? response.status : 502;

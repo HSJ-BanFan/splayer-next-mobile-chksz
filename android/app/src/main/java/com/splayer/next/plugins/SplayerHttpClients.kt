@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.io.IOException
 
 /** 网易云请求在桥接入口捕获的账号代次 */
-internal data class NeteaseSessionGeneration(val value: Long)
+internal data class NeteaseSessionGeneration(val value: Long, var musicU: String? = null)
 
 /** 原生凭据快照，代次只用于当前进程的在途请求隔离 */
 internal data class NeteaseSessionSnapshot(val generation: Long, val cookies: Map<String, String>)
@@ -181,6 +181,7 @@ internal class PersistentCookieJar(
     private val requestGeneration = ThreadLocal<Long>()
     private val requestMusicU = ThreadLocal<String>()
     private val staleCookieResponse = ThreadLocal<Boolean>()
+    private val requestOwner = ThreadLocal<NeteaseSessionGeneration>()
 
     /**
      * 捕获网易云请求归属，阻止旧账号响应进入持久化 Cookie 仓库
@@ -192,16 +193,18 @@ internal class PersistentCookieJar(
             return@Interceptor chain.proceed(request)
         }
         val snapshot = neteaseSnapshot()
-        val generation = request.tag(NeteaseSessionGeneration::class.java)?.value
-            ?: snapshot.generation
-        requireNeteaseGeneration(generation)
-        requestGeneration.set(generation)
-        requestMusicU.set(snapshot.cookies["MUSIC_U"] ?: "")
+        val owner = request.tag(NeteaseSessionGeneration::class.java)
+            ?: NeteaseSessionGeneration(snapshot.generation)
+        if (owner.musicU == null) owner.musicU = snapshot.cookies["MUSIC_U"] ?: ""
+        requireNeteaseOwner(owner)
+        requestGeneration.set(owner.value)
+        requestMusicU.set(owner.musicU)
+        requestOwner.set(owner)
         staleCookieResponse.set(false)
         try {
             val response = chain.proceed(request)
             try {
-                requireNeteaseGeneration(generation)
+                requireNeteaseOwner(owner)
                 if (staleCookieResponse.get() == true) throw IOException("网易云账号凭据已更新")
             } catch (error: IOException) {
                 response.close()
@@ -212,6 +215,7 @@ internal class PersistentCookieJar(
             requestGeneration.remove()
             requestMusicU.remove()
             staleCookieResponse.remove()
+            requestOwner.remove()
         }
     }
 
@@ -222,6 +226,17 @@ internal class PersistentCookieJar(
     fun requireNeteaseGeneration(generation: Long) {
         synchronized(this) {
             if (generation != neteaseGeneration) throw IOException("网易云会话已切换")
+        }
+    }
+
+    /**
+     * 在返回响应或读取正文后校验账号归属，允许本请求自身成功续期凭据
+     * @param owner - 请求归属与已接受的账号凭据
+     */
+    fun requireNeteaseOwner(owner: NeteaseSessionGeneration) = synchronized(this) {
+        requireNeteaseGeneration(owner.value)
+        if (owner.musicU != (neteaseSnapshot().cookies["MUSIC_U"] ?: "")) {
+            throw IOException("网易云账号凭据已更新")
         }
     }
 
@@ -302,7 +317,10 @@ internal class PersistentCookieJar(
         return migration.cookies.toMutableList()
     }
 
-    /** 写回全部 Cookie，同时清理已过期条目 */
+    /**
+     * 写回有效 Cookie，持久化加密失败时向调用方保留错误
+     * @param cookies - 待保存的 Cookie 列表
+     */
     private fun saveAll(cookies: List<StoredCookie>) {
         val now = clock()
         val array = JSONArray()
@@ -313,8 +331,7 @@ internal class PersistentCookieJar(
         val encrypted = try {
             codec.encrypt(array.toString())
         } catch (error: Exception) {
-            logCookieWarning("Cookie 加密失败，已跳过本次持久化：${error.javaClass.simpleName}")
-            return
+            throw IOException("Cookie 加密持久化失败", error)
         }
         prefs.edit().putString(KEY_COOKIES, encrypted).apply()
     }
@@ -355,6 +372,10 @@ internal class PersistentCookieJar(
                 if (replacement.expiresAt > now) stored.add(replacement)
             }
             saveAll(stored)
+            if (isNeteaseHost(url.host)) requestOwner.get()?.let { owner ->
+                owner.musicU = neteaseSnapshot().cookies["MUSIC_U"] ?: ""
+                requestMusicU.set(owner.musicU)
+            }
         }
     }
 
