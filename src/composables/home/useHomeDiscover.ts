@@ -66,7 +66,7 @@ export const useHomeDiscover = () => {
     newAlbums.value = data.albums;
   };
 
-  /** 拉取首页推荐内容 */
+  /** 拉取首页推荐内容，仅缓存至少一个区块非空的结果 */
   const load = async (): Promise<void> => {
     const loggedIn = user.isLoggedIn;
     if (cache && cache.loggedIn === loggedIn && Date.now() - cache.at < CACHE_TTL) {
@@ -79,8 +79,18 @@ export const useHomeDiscover = () => {
       safe("artists", fetchArtists()),
       safe("new albums", fetchNewAlbums()),
     ]);
-    cache = { at: Date.now(), loggedIn, recommend, radar, artists: artistList, albums };
-    apply(cache);
+    const next: DiscoverCache = {
+      at: Date.now(),
+      loggedIn,
+      recommend,
+      radar,
+      artists: artistList,
+      albums,
+    };
+    if (recommend.length || radar.length || artistList.length || albums.length) {
+      cache = next;
+    }
+    apply(next);
   };
 
   // 登录态变化
