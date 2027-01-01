@@ -55,6 +55,8 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
         private set
     var hardInterruptions: Set<HardInterruption> = emptySet()
         private set
+    var preview: PlaybackPreviewLease? = null
+        private set
 
     val ducked: Boolean get() = authority == FocusAuthority.DUCKED
     val waitingForFocus: Boolean get() = authority != FocusAuthority.HELD && authority != FocusAuthority.UNREQUESTED
@@ -64,10 +66,41 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
     val coexistWithoutFocus: Boolean get() = policy == AudioFocusMode.COEXIST && !held
     val mayResumeAfterHard: Boolean get() = intent.desiredPlay && (held || policy == AudioFocusMode.COEXIST)
     val mayStartPlayback: Boolean get() = intent.desiredPlay &&
-        suppression == OutputSuppression.NONE && hardInterruptions.isEmpty() &&
+        preview == null && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty() &&
         (held || policy == AudioFocusMode.COEXIST)
     val mayContinuePlayback: Boolean get() = mayStartPlayback ||
-        (intent.desiredPlay && ducked && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty())
+        (preview == null && intent.desiredPlay && ducked && suppression == OutputSuppression.NONE && hardInterruptions.isEmpty())
+    /** 语音复用已有焦点，duck 仍可输出，硬中断与临时失焦继续压制 */
+    val mayPlayPreview: Boolean get() = preview != null && suppression == OutputSuppression.NONE &&
+        hardInterruptions.isEmpty() && (held || ducked || policy == AudioFocusMode.COEXIST)
+
+    /**
+     * 建立同一媒体项的临时预览归属，保留已有焦点与意图
+     * @param token - 预览代次
+     * @param mediaToken - 主播放媒体项代次
+     * @param playing - 主播放当前是否实际输出
+     * @returns 是否接受预览
+     */
+    fun beginPreview(token: String, mediaToken: String, playing: Boolean): Boolean {
+        if (token.isEmpty() || preview != null || hardInterruptions.isNotEmpty()) return false
+        preview = PlaybackPreviewLease(token, mediaToken, intent, policyGeneration, playing && intent.desiredPlay)
+        return true
+    }
+
+    /**
+     * 消费仍有效的预览归属，仅使用现有播放权限恢复
+     * @param token - 结束的预览代次
+     * @param mediaToken - 当前主播放媒体项代次
+     * @param resume - 是否允许恢复由预览暂停的输出
+     * @returns 是否可以恢复主播放
+     */
+    fun endPreview(token: String, mediaToken: String, resume: Boolean): Boolean {
+        val owner = preview ?: return false
+        if (owner.token != token) return false
+        preview = null
+        return resume && owner.ownsPause && owner.mediaToken == mediaToken &&
+            owner.intent == intent && owner.policyGeneration == policyGeneration && mayStartPlayback
+    }
 
     /**
      * 判断本次起播是否可请求、复用焦点或保持无焦点共存
@@ -100,11 +133,13 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
         val effects = mutableListOf<AudioPolicyEffect>()
         when (event) {
             is AudioPolicyEvent.IntentChanged -> {
+                preview = null
                 intent = PlaybackIntent(event.desiredPlay, intent.generation + 1L)
                 effects += AudioPolicyEffect.CANCEL_COMPENSATION
                 effects += AudioPolicyEffect.CANCEL_WATCH
             }
             is AudioPolicyEvent.PolicyChanged -> if (event.mode != policy) {
+                preview = null
                 val previous = policy
                 val restore = ducked
                 policy = event.mode
@@ -155,10 +190,12 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
                 effects += AudioPolicyEffect.RESTORE_VOLUME
             }
             is AudioPolicyEvent.FocusLost -> {
+                if (event.permanent) preview = null
                 val keepPlaying = shouldKeepPlayingOnFocusLoss(policy, event.permanent, event.playing, intent.desiredPlay)
                 authority = if (event.permanent) FocusAuthority.LOST else FocusAuthority.TRANSIENT
                 suppression = when {
                     keepPlaying && hardInterruptions.isNotEmpty() -> OutputSuppression.HARD
+                    preview != null && !event.permanent -> OutputSuppression.FOCUS
                     keepPlaying || !intent.desiredPlay -> OutputSuppression.NONE
                     else -> OutputSuppression.FOCUS
                 }
@@ -174,6 +211,7 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
                 effects += AudioPolicyEffect.PAUSE
             }
             is AudioPolicyEvent.HardObserved -> {
+                if (event.causes.isNotEmpty()) preview = null
                 hardInterruptions = event.causes
                 if (event.causes.isNotEmpty() && intent.desiredPlay) {
                     val alreadyPaused = pausedForHard

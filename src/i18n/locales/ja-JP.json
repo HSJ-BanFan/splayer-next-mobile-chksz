@@ -252,6 +252,7 @@
     },
     "creator": "制作者のコメント",
     "voice": "音声コメント",
+    "voiceFailed": "音声の再生に失敗しました。再試行してください",
     "expandTranscript": "文字起こしを展開",
     "collapseTranscript": "文字起こしを閉じる",
     "expandReplies": "{count} 件の返信を表示",

@@ -468,6 +468,17 @@ export interface PlayerApi {
   play: (options?: { userInitiated?: boolean }) => Promise<IpcResponse<{ state: PlayerState }>>;
   /** 暂停播放 */
   pause: () => Promise<IpcResponse>;
+  /** 建立当前主播放的临时预览归属，Android 不改变用户意图 */
+  beginPreview?: (
+    previewToken: string,
+  ) => Promise<IpcResponse<{ accepted: boolean; ownsPause: boolean; state: PlayerState }>>;
+  /** 消费当前预览归属，恢复仍须通过原有音频策略 */
+  endPreview?: (
+    previewToken: string,
+    resume: boolean,
+  ) => Promise<IpcResponse<{ state: PlayerState }>>;
+  /** 订阅原生手动命令、切歌或硬中断导致的预览失效 */
+  onPreviewInvalidated?: (callback: (previewToken: string) => void) => () => void;
   /** 停止播放 */
   stop: () => Promise<IpcResponse>;
   /**

@@ -252,6 +252,7 @@
     },
     "creator": "主创说",
     "voice": "语音评论",
+    "voiceFailed": "语音播放失败，请重试",
     "expandTranscript": "展开转写",
     "collapseTranscript": "收起转写",
     "expandReplies": "展开 {count} 条回复",
