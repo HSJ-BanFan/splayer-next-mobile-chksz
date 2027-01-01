@@ -1,17 +1,20 @@
 /**
  * Android 网易云评论
  *
- * 走渲染层已有的 eapi 通道，策略与桌面端 services/comments 一致：曲目本身来自网易云时
- * 直接用它的 id，其余来源（QQ / 酷狗 / 本地 / 流媒体 / 插件）按歌名与歌手搜索一次再匹配，
- * 匹配不到就如实报错，不让面板空转
+ * 走渲染层 eapi 通道，已知平台只接受网易云曲目，本地或未知来源沿用同曲匹配
  */
 
-import type { MusicCommentPage } from "@shared/types/comment";
+import type {
+  MusicCommentPage,
+  MusicCommentRepliesPage,
+  MusicCommentRepliesQuery,
+} from "@shared/types/comment";
+import { resolveCommentTrackPlatform } from "@shared/utils/comment";
 import type { Track } from "@shared/types/player";
 import i18n from "@/i18n";
 import { buildLyricSearchKeyword, pickBestCandidate, type LyricCandidate } from "../lyrics/match";
 import { callNetease } from "../online/netease/api";
-import { normalizeNeteaseCommentPage } from "./normalize";
+import { normalizeNeteaseCommentPage, normalizeNeteaseCommentReplies } from "./normalize";
 import type { CommentQueryPlan } from "./query";
 
 /** 搜索单页条数，与歌词匹配保持一致 */
@@ -76,6 +79,8 @@ const toCandidate = (song: SearchSong): LyricCandidate<string> | null => {
  * @returns 网易云歌曲 id，匹配不到时为 null
  */
 export const resolveNeteaseSongId = async (track: Track): Promise<string | null> => {
+  const platform = resolveCommentTrackPlatform(track);
+  if (platform && platform !== "netease") throw new Error(i18n.global.t("comments.unsupported"));
   const own = ownSongId(track);
   if (own) return own;
 
@@ -107,11 +112,42 @@ export const fetchNeteaseComments = async (
   const id = await resolveNeteaseSongId(track);
   if (!id) throw new Error(i18n.global.t("comments.noMatch"));
 
-  const { body } = await callNetease(plan.type === "hot" ? "comment_hot" : "comment_music", {
+  const { body } = await callNetease("comment_music", {
     id,
     type: SONG_RESOURCE_TYPE,
-    limit: plan.limit,
-    offset: plan.offset,
+    sortType: plan.sort === "recommended" ? 99 : plan.sort === "hot" ? 2 : 3,
+    pageNo: plan.page,
+    pageSize: plan.limit,
+    cursor: plan.cursor || "-1",
   });
-  return normalizeNeteaseCommentPage(body, plan.type, plan.page, plan.limit);
+  if (body.code !== 200) throw new Error(String(body.message || body.msg || "网易云评论请求失败"));
+  return normalizeNeteaseCommentPage(body, SONG_RESOURCE_TYPE + id, plan.page, plan.limit);
+};
+
+/**
+ * 获取父评论所属线程的回复，时间游标只使用服务端返回值
+ * @param query - 父评论、实际线程与分页游标
+ * @returns 楼中楼回复分页
+ */
+export const fetchNeteaseCommentReplies = async (
+  query: MusicCommentRepliesQuery,
+): Promise<MusicCommentRepliesPage> => {
+  const platform = resolveCommentTrackPlatform(query.track);
+  if (platform && platform !== "netease") throw new Error(i18n.global.t("comments.unsupported"));
+  const threadId =
+    query.threadId || SONG_RESOURCE_TYPE + ((await resolveNeteaseSongId(query.track)) ?? "");
+  if (!query.commentId || !/^R_SO_4_\d+$/.test(threadId))
+    throw new Error(i18n.global.t("comments.noMatch"));
+  const time = Number(query.cursor);
+  const { body } = await callNetease("comment_floor", {
+    threadId,
+    parentCommentId: query.commentId,
+    time: Number.isFinite(time) && time > 0 ? time : -1,
+    limit: Math.min(50, Math.max(1, Math.trunc(query.limit ?? 20) || 20)),
+  });
+  if (body.code !== 200)
+    throw new Error(String(body.message || body.msg || "网易云楼中楼请求失败"));
+  const page = normalizeNeteaseCommentReplies(body);
+  for (const item of page.list) item.threadId ??= threadId;
+  return page;
 };

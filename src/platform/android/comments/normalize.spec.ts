@@ -1,7 +1,105 @@
 import { describe, expect, it } from "vitest";
-import { normalizeNeteaseComment, normalizeNeteaseCommentPage } from "./normalize";
+import {
+  normalizeNeteaseComment,
+  normalizeNeteaseCommentPage,
+  normalizeNeteaseCommentReplies,
+} from "./normalize";
 
 describe("网易云评论归一化", () => {
+  it("秒时长转毫秒，未完成转写不暴露文本，只有图片的评论仍保留", () => {
+    const voice = normalizeNeteaseComment({
+      commentId: 1,
+      contentResource: { resourceType: 1014, url: "https://voice", duration: 2.5 },
+      voiceExt: { asrText: "未完成", asrFinished: false },
+    });
+    expect(voice?.voice).toEqual({ url: "https://voice", duration: 2500 });
+    expect(normalizeNeteaseComment({ commentId: 2, contentPicUrl: "https://image" })).toMatchObject(
+      { text: "", images: ["https://image"] },
+    );
+  });
+
+  it("hasMore=false 与空页结束，楼层缺少时间游标时不继续翻页", () => {
+    expect(
+      normalizeNeteaseCommentPage(
+        {
+          data: { hasMore: false, cursor: "stale", comments: [{ commentId: 1, content: "末页" }] },
+        },
+        "R_SO_4_1",
+        2,
+        20,
+      ),
+    ).not.toHaveProperty("nextCursor");
+    expect(
+      normalizeNeteaseCommentPage(
+        { data: { hasMore: true, cursor: "stale", comments: [] } },
+        "R_SO_4_1",
+        2,
+        20,
+      ).hasMore,
+    ).toBe(false);
+    expect(
+      normalizeNeteaseCommentReplies({ data: { hasMore: true, time: 0, comments: [] } }),
+    ).toEqual({ list: [], total: 0, hasMore: false });
+  });
+  it("保留没有正文的语音、毫秒时长、完成转写与主创标签", () => {
+    const item = normalizeNeteaseComment({
+      commentId: 99,
+      content: "",
+      threadId: "R_SO_4_1",
+      contentResource: { resourceType: 1014, url: "http://voice/a.mp3", duration: 3 },
+      voiceDurationMillSecond: 2500,
+      voiceExt: { asrText: "转写", asrFinished: true, tagDisplayText: "🎧 12人听过" },
+      tag: { extDatas: [{ type: 4, text: "主创说" }] },
+    } as Parameters<typeof normalizeNeteaseComment>[0]);
+    expect(item).toMatchObject({
+      id: "99",
+      text: "",
+      threadId: "R_SO_4_1",
+      isCreator: true,
+      badges: ["主创说"],
+      voice: { url: "https://voice/a.mp3", duration: 2500, transcript: "转写" },
+    });
+  });
+
+  it("推荐排除其他歌曲活动线程并保留服务端游标与分页状态", () => {
+    const page = normalizeNeteaseCommentPage(
+      {
+        data: {
+          totalCount: 88,
+          hasMore: true,
+          cursor: "next",
+          comments: [
+            { commentId: 1, content: "当前曲目", threadId: "R_SO_4_1" },
+            { commentId: 2, content: "别首曲目", threadId: "R_SO_4_2" },
+          ],
+        },
+      } as Parameters<typeof normalizeNeteaseCommentPage>[0],
+      "R_SO_4_1" as Parameters<typeof normalizeNeteaseCommentPage>[1],
+      1,
+      20,
+    );
+    expect(page.list.map((item) => item.id)).toEqual(["1"]);
+    expect(page).toMatchObject({ total: 88, hasMore: true, nextCursor: "next" });
+  });
+
+  it("内嵌楼层保留主创、图片与更多回复提示", () => {
+    const item = normalizeNeteaseComment({
+      commentId: 1,
+      content: "父评论",
+      contentPicUrl: "http://image/a.jpg",
+      showFloorComment: {
+        replyCount: 3,
+        showReplyCount: true,
+        comments: [{ commentId: 2, content: "楼层", owner: true }],
+      },
+    } as Parameters<typeof normalizeNeteaseComment>[0]);
+    expect(item).toMatchObject({
+      images: ["https://image/a.jpg"],
+      replyTotal: 3,
+      hasMoreReply: true,
+      reply: [{ id: "2", isCreator: true }],
+    });
+  });
   it("映射用户、时间、位置与点赞数", () => {
     expect(
       normalizeNeteaseComment({
@@ -42,7 +140,7 @@ describe("网易云评论归一化", () => {
   it("热门评论读 hotComments，总数取接口给出的 total", () => {
     const page = normalizeNeteaseCommentPage(
       { total: 88, hotComments: [{ commentId: 1, content: "热门" }] },
-      "hot",
+      "R_SO_4_1",
       1,
       20,
     );
@@ -53,7 +151,7 @@ describe("网易云评论归一化", () => {
   it("最新评论读 comments，总数回落到列表长度", () => {
     const page = normalizeNeteaseCommentPage(
       { comments: [{ commentId: 1, content: "最新" }, { content: "缺 id" }] },
-      "new",
+      "R_SO_4_1",
       2,
       20,
     );
@@ -64,7 +162,7 @@ describe("网易云评论归一化", () => {
   it("结果被 data 包裹时仍能取出列表与总数", () => {
     const page = normalizeNeteaseCommentPage(
       { data: { totalCount: 12, comments: [{ commentId: 3, content: "包裹" }] } },
-      "new",
+      "R_SO_4_1",
       1,
       20,
     );
@@ -73,11 +171,12 @@ describe("网易云评论归一化", () => {
   });
 
   it("空响应返回空列表而不是报错", () => {
-    expect(normalizeNeteaseCommentPage({}, "hot", 1, 20)).toEqual({
+    expect(normalizeNeteaseCommentPage({}, "R_SO_4_1", 1, 20)).toEqual({
       list: [],
       total: 0,
       page: 1,
       limit: 20,
+      hasMore: false,
     });
   });
 });

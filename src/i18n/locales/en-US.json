@@ -244,7 +244,24 @@
     "noMatch": "No matching NetEase song, comments unavailable",
     "refresh": "Refresh comments",
     "location": "From {location}",
-    "page": "Page {page} / {total}"
+    "page": "Page {page} / {total}",
+    "sort": {
+      "recommended": "Recommended",
+      "hot": "Popular",
+      "new": "Latest"
+    },
+    "creator": "Creator",
+    "voice": "Voice comment",
+    "expandTranscript": "Expand transcript",
+    "collapseTranscript": "Collapse transcript",
+    "expandReplies": "Show {count} replies",
+    "collapseReplies": "Collapse replies",
+    "loadMoreReplies": "More replies",
+    "noMoreReplies": "No more replies",
+    "unsupportedReplies": "Replies are unavailable for this source",
+    "loadingMore": "Loading more comments",
+    "noMore": "No more comments",
+    "errorTitle": "Failed to load comments"
   },
   "equalizer": {
     "title": "Equalizer",

@@ -69,6 +69,7 @@ export const getPluginCommentSources = (): CommentSource[] => {
         id: `plugin:${runtime.manifest.id}:${pluginSource}`,
         name: name || pluginSource,
         kind: "plugin",
+        sorts: ["hot", "new"],
         platform,
         pluginId: runtime.manifest.id,
         pluginSource,
@@ -227,12 +228,20 @@ const boundedList = (
   return list.length ? list : undefined;
 };
 
-/** 递归规整不可信插件返回的评论条目并限制体积与深度 */
+/**
+ * 规整插件评论及富媒体元数据并限制体积与深度
+ * @param raw - 插件返回的原始条目
+ * @param depth - 当前嵌套深度
+ * @returns 有效评论，缺少 ID 或内容时为 null
+ */
 const normalizeComment = (raw: unknown, depth: number): MusicCommentItem | null => {
   if (!isRecord(raw)) return null;
   const id = boundedId(raw.id ?? raw.commentId ?? raw.comment_id);
-  const text = boundedText(raw.text ?? raw.content, MAX_COMMENT_TEXT);
-  if (!id || !text) return null;
+  const rawVoice = isRecord(raw.voice) ? raw.voice : undefined;
+  const voiceUrl = boundedText(rawVoice?.url, 2048);
+  const text =
+    boundedText(raw.text ?? raw.content, MAX_COMMENT_TEXT) ?? (voiceUrl ? "" : undefined);
+  if (!id || text === undefined) return null;
   const user = isRecord(raw.user) ? raw.user : undefined;
   const userName =
     boundedText(raw.userName ?? raw.nickname ?? raw.nick ?? user?.nickname, 256) ?? "未知用户";
@@ -243,6 +252,20 @@ const normalizeComment = (raw: unknown, depth: number): MusicCommentItem | null 
     (item) => boundedText(isRecord(item) ? item.url : item, 2048) ?? null,
   );
   const result: MusicCommentItem = { id, userName, text };
+  if (voiceUrl) {
+    result.voice = { url: voiceUrl };
+    const transcript = boundedText(rawVoice?.transcript, MAX_COMMENT_TEXT);
+    const tag = boundedText(rawVoice?.tag, 256);
+    const duration = boundedCount(rawVoice?.duration);
+    if (transcript) result.voice.transcript = transcript;
+    if (tag) result.voice.tag = tag;
+    if (duration) result.voice.duration = duration;
+  }
+  const threadId = boundedId(raw.threadId);
+  if (threadId) result.threadId = threadId;
+  if (raw.isCreator === true) result.isCreator = true;
+  const badges = boundedList(raw.badges, 5, (value) => boundedText(value, 256) ?? null);
+  if (badges) result.badges = badges;
   if (avatar) result.avatar = avatar;
   const userId = boundedId(raw.userId ?? user?.userId ?? user?.id);
   if (userId) result.userId = userId;
@@ -271,10 +294,14 @@ const normalizeComment = (raw: unknown, depth: number): MusicCommentItem | null 
   return result;
 };
 
-/** 从插件返回值提取列表与总数，兼容 data 包装及常见历史字段 */
+/**
+ * 提取插件列表、总数与分页状态，兼容历史包装
+ * @param raw - 插件原始响应
+ * @returns 评论列表和分页字段
+ */
 const extractPluginPage = (
   raw: unknown,
-): { list: unknown[]; total?: unknown; nextCursor?: unknown } => {
+): { list: unknown[]; total?: unknown; nextCursor?: unknown; hasMore?: unknown } => {
   if (Array.isArray(raw)) return { list: raw };
   if (!isRecord(raw)) throw pluginError(PluginErrorCodes.HANDLER_ERROR, "插件返回了无效的评论数据");
   let payload = raw;
@@ -291,6 +318,7 @@ const extractPluginPage = (
     list,
     total: payload.total ?? raw.total,
     nextCursor: payload.nextCursor ?? raw.nextCursor,
+    hasMore: payload.hasMore ?? raw.hasMore,
   };
 };
 
@@ -324,6 +352,11 @@ export const normalizePluginCommentPage = (
   };
   const nextCursor = boundedText(extracted.nextCursor, 2048);
   if (nextCursor) result.nextCursor = nextCursor;
+  result.hasMore =
+    list.length > 0 &&
+    (typeof extracted.hasMore === "boolean"
+      ? extracted.hasMore
+      : list.length >= limit && minimumTotal < result.total);
   return result;
 };
 
@@ -359,7 +392,9 @@ export const fetchPluginComments = async (
     Math.max(Number.isFinite(query.limit) ? Math.trunc(query.limit) : 20, 1),
     50,
   );
-  const type = query.type === "new" ? "new" : "hot";
+  if (query.sort === "recommended")
+    throw pluginError(PluginErrorCodes.ACTION_UNSUPPORTED, "插件评论不支持推荐排序");
+  const type = query.sort === "new" ? "new" : "hot";
 
   let musicInfo: MusicSearchCandidate;
   const samePluginSource =
@@ -399,5 +434,8 @@ export const fetchPluginComments = async (
     page,
     limit,
   } satisfies MusicCommentReq);
+  if (activePluginSource(pluginId, pluginSource).runtime !== active.runtime) {
+    throw pluginError(PluginErrorCodes.NOT_READY, "评论插件源已更换");
+  }
   return normalizePluginCommentPage(result, page, limit);
 };

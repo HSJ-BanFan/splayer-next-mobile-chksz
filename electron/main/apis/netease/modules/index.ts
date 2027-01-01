@@ -49,6 +49,7 @@ import lyric_new from "./lyric_new";
 import cloud_lyric_get from "./cloud_lyric_get";
 
 import comment_music from "./comment_music";
+import comment_floor from "./comment_floor";
 import comment_hot from "./comment_hot";
 
 import song_detail from "./song_detail";
@@ -141,6 +142,8 @@ export const modules: Record<string, NeteaseModule> = {
   cloud_lyric_get,
 
   comment_music,
+  comment_new: comment_music,
+  comment_floor,
   comment_hot,
 
   song_detail,

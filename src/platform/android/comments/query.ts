@@ -5,7 +5,7 @@
  * 取值规则与主进程评论服务保持一致
  */
 
-import type { CommentTab, MusicCommentQuery } from "@shared/types/comment";
+import type { CommentSort, MusicCommentQuery } from "@shared/types/comment";
 
 /** 网易云内置评论源标识 */
 export const NETEASE_COMMENT_SOURCE_ID = "builtin:netease";
@@ -19,13 +19,13 @@ const MAX_LIMIT = 50;
 /** 归一化后的查询计划 */
 export interface CommentQueryPlan {
   /** 评论分类 */
-  type: CommentTab;
+  sort: CommentSort;
   /** 页码，从 1 开始 */
   page: number;
   /** 每页条数 */
   limit: number;
-  /** 网易云接口需要的偏移量 */
-  offset: number;
+  /** 服务端提供的下一页游标 */
+  cursor?: string;
 }
 
 /**
@@ -37,5 +37,5 @@ export const planCommentQuery = (query: MusicCommentQuery): CommentQueryPlan => 
   const page = Number.isFinite(query.page) ? Math.max(1, Math.trunc(query.page)) : 1;
   const rawLimit = Number.isFinite(query.limit) ? Math.trunc(query.limit) : DEFAULT_LIMIT;
   const limit = Math.min(MAX_LIMIT, Math.max(1, rawLimit));
-  return { type: query.type, page, limit, offset: (page - 1) * limit };
+  return { sort: query.sort, page, limit, ...(query.cursor ? { cursor: query.cursor } : {}) };
 };

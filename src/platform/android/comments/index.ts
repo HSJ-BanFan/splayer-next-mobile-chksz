@@ -10,6 +10,7 @@ import type {
   MusicCommentPage,
   MusicCommentQuery,
   MusicCommentResponse,
+  MusicCommentRepliesResponse,
 } from "@shared/types/comment";
 import type { Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
@@ -19,7 +20,7 @@ import {
   getPluginCommentSources,
   resolveCommentPlatform,
 } from "../plugin-host/comments";
-import { fetchNeteaseComments } from "./netease";
+import { fetchNeteaseComments, fetchNeteaseCommentReplies } from "./netease";
 import { NETEASE_COMMENT_SOURCE_ID, planCommentQuery } from "./query";
 
 /** 插件评论宿主桥接，插件通道尚未迁移时不提供任何来源 */
@@ -51,6 +52,7 @@ const BUILTIN_SOURCES: readonly CommentSource[] = [
     name: PLATFORM_SHORT_NAME.netease,
     kind: "builtin",
     platform: "netease",
+    sorts: ["recommended", "hot", "new"],
   },
 ];
 
@@ -98,6 +100,8 @@ export const createCommentsApi = (
   get: async (query: MusicCommentQuery): Promise<MusicCommentResponse> => {
     const source = listCommentSources(bridge).find((item) => item.id === query.sourceId);
     if (!source) return { ok: false, error: i18n.global.t("comments.unsupported") };
+    if (!source.sorts.includes(query.sort))
+      return { ok: false, error: i18n.global.t("comments.unsupported") };
     const trackPlatform = (bridge.resolveCommentPlatform ?? resolveTrackPlatform)(query.track);
     if (trackPlatform && source.platform !== trackPlatform) {
       return { ok: false, error: i18n.global.t("comments.unsupported") };
@@ -107,12 +111,31 @@ export const createCommentsApi = (
         if (!bridge.fetchPluginComments) {
           return { ok: false, error: i18n.global.t("comments.unsupported") };
         }
-        return { ok: true, data: await bridge.fetchPluginComments(query, source) };
+        const data = await bridge.fetchPluginComments(query, source);
+        if (!listCommentSources(bridge).some((item) => item.id === source.id)) {
+          return { ok: false, error: i18n.global.t("comments.unsupported") };
+        }
+        return { ok: true, data };
       }
       if (source.id !== NETEASE_COMMENT_SOURCE_ID) {
         return { ok: false, error: i18n.global.t("comments.unsupported") };
       }
       return { ok: true, data: await fetchNeteaseComments(query.track, planCommentQuery(query)) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  replies: async (query): Promise<MusicCommentRepliesResponse> => {
+    const source = listCommentSources(bridge).find((item) => item.id === query.sourceId);
+    const trackPlatform = (bridge.resolveCommentPlatform ?? resolveTrackPlatform)(query.track);
+    if (
+      source?.id !== NETEASE_COMMENT_SOURCE_ID ||
+      (trackPlatform && source.platform !== trackPlatform)
+    ) {
+      return { ok: false, error: i18n.global.t("comments.unsupportedReplies") };
+    }
+    try {
+      return { ok: true, data: await fetchNeteaseCommentReplies(query) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }

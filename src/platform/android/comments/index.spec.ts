@@ -4,12 +4,16 @@ import type { Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
   fetchNeteaseComments: vi.fn(),
+  fetchNeteaseCommentReplies: vi.fn(),
 }));
 
 vi.mock("@/i18n", () => ({
   default: { global: { t: (key: string) => key } },
 }));
-vi.mock("./netease", () => ({ fetchNeteaseComments: mocks.fetchNeteaseComments }));
+vi.mock("./netease", () => ({
+  fetchNeteaseComments: mocks.fetchNeteaseComments,
+  fetchNeteaseCommentReplies: mocks.fetchNeteaseCommentReplies,
+}));
 
 import { createCommentsApi, listCommentSources } from "./index";
 
@@ -34,7 +38,7 @@ const track = (source: Track["source"], pluginSource?: string): Track => ({
 const query = (sourceId: string, platformTrack: Track): MusicCommentQuery => ({
   sourceId,
   track: platformTrack,
-  type: "hot",
+  sort: "hot",
   page: 1,
   limit: 20,
 });
@@ -43,6 +47,7 @@ const pluginSource = (platform: CommentSource["platform"]): CommentSource => ({
   id: `plugin:comments-plugin:${platform}`,
   name: "插件评论源",
   kind: "plugin",
+  sorts: ["hot", "new"],
   platform,
   pluginId: "comments-plugin",
   pluginSource: String(platform),
@@ -54,6 +59,42 @@ beforeEach(() => {
 });
 
 describe("Android 评论来源路由", () => {
+  it("来源准确声明排序，推荐不执行插件，楼层只执行内置网易云", async () => {
+    const source = pluginSource("netease");
+    const fetch = vi.fn();
+    const api = createCommentsApi({
+      getPluginCommentSources: () => [source],
+      fetchPluginComments: fetch,
+    });
+    expect((await api.sources())[0].sorts).toEqual(["recommended", "hot", "new"]);
+    await expect(
+      api.get({ ...query(source.id, track("netease")), sort: "recommended" }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      api.replies({ sourceId: source.id, track: track("netease"), commentId: "parent" }),
+    ).resolves.toMatchObject({ ok: false });
+    mocks.fetchNeteaseCommentReplies.mockResolvedValue({ list: [], total: 0, hasMore: false });
+    await expect(
+      api.replies({ sourceId: "builtin:netease", track: track("netease"), commentId: "parent" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("插件在请求中途被移除时结果不可作为成功返回", async () => {
+    let available = [pluginSource("qqmusic")];
+    let resolve!: (page: { list: never[]; total: number; page: number; limit: number }) => void;
+    const api = createCommentsApi({
+      getPluginCommentSources: () => available,
+      fetchPluginComments: () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    });
+    const pending = api.get(query(available[0].id, track("qqmusic")));
+    available = [];
+    resolve({ list: [], total: 0, page: 1, limit: 20 });
+    await expect(pending).resolves.toMatchObject({ ok: false });
+  });
   it("未注入插件宿主时只列出网易云内置源", () => {
     expect(listCommentSources().map((source) => source.id)).toEqual(["builtin:netease"]);
   });
