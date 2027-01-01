@@ -68,6 +68,37 @@ JVM 完整单测执行成功，新增 PlaybackPreviewPolicyTest 五项验证三�
 临时 fixture 在独立 .probe 下构建，使用真实 core、Android bridge 和语音工具，暴露主歌/语音操作与原生状态供集中 PCM 验证
 设备声音、外部打断与内存样本由集中 QA 提供，本记录不将 JVM/状态日志作为实际声音证据
 
+### 实验模式预览暂停后的永久失焦恢复
+
+集中 QA 的固定音调实测暴露了补偿资格遗漏：主歌正在播放时开始语音，原生预览暂停主歌，外部 MEDIA 持续 120 秒后结束，主歌在随后 25 秒仍暂停且 PCM 静音，没有建立补偿账户
+`handleFocusLoss` 仅检查 `exo.isPlaying`，预览主动暂停后的有效主歌归属因此被漏掉
+
+修正先认领仍匹配当前媒体项、播放意图、策略代次且没有硬中断的 `ownsPause` 预览，再执行永久失焦撤销
+实验模式把这份有效归属纳入原主歌补偿资格，继续使用既有静默观察、同代账户和最多三次真实焦点申请
+原主歌预暂停、手动暂停/停止/换歌或已被硬中断撤销的预览不能据此新建账户
+
+```text
+当前主歌正在播放 → 预览 ownsPause → 主歌临时暂停
+永久 LOSS 前认领有效归属 → 撤销语音 → 原补偿账户等待对端安静
+静默满足原门禁 → 有限申请焦点 → 仅恢复仍有效的主歌意图
+```
+
+服务级红测使用真实 SplayerPlaybackService、ExoPlayer 和系统焦点影子边界：105 项中 3 项失败，分别为有效预览后的两分钟等待恢复、旧重复 LOSS 保留账户和等待、重复预览不续充三次预算
+其余 102 项通过，原主歌预暂停及手动/硬中断撤销回归均未出现新补偿
+修后 JVM 全集 440 项全部通过，新增回归同时确认账户建立后的手动暂停/停止/换歌立即撤销、旧重复 LOSS 不替换等待、成功恢复和后续预览永久 LOSS 不续充三次申请额度
+`pnpm typecheck`、`pnpm android:build`、`pnpm lint` 与 `git diff --check` 均通过
+Markdown 的 Prettier 检查通过；仓库 Prettier 无 Kotlin 解析器，Kotlin 改动沿用已有格式并通过原生编译与完整 JVM 验证
+
+```sh
+bash gradlew :app:testDebugUnitTest --tests com.splayer.next.plugins.FocusRecoveryServiceTest --max-workers=2 --no-daemon --console=plain
+bash gradlew :app:testDebugUnitTest --max-workers=2 --no-daemon --console=plain
+pnpm typecheck
+pnpm android:build
+pnpm lint
+```
+
+本次最终修正的设备 PCM 与真实 120 秒恢复、视频回归由集中 QA 换最终包后复测，旧包的 experimental 失败保留为改前证据，不能作为修后通过依据
+
 ## Merge Danger
 
 影响范围为语音评论 UI、主播放的可撤销临时压制及独立 Android 语音解码器

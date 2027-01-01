@@ -1482,13 +1482,19 @@ class SplayerPlaybackService : MediaSessionService() {
     }
 
     /**
-     * 处理失焦并保留续播意愿，实验模式的真实永久打断开启有限补偿
+     * 处理失焦并保留有效预览暂停的主歌资格，实验模式永久打断开启有限补偿
      * @param exo - 当前播放器
      * @param permanent - 是否永久丢失
      */
     private fun handleFocusLoss(exo: ExoPlayer, permanent: Boolean) {
-        traceRecovery("focus_loss") { "lossPermanent=$permanent" }
-        val compensate = permanent && exo.isPlaying && wantsPlay && activeAudioMode == AudioFocusMode.EXPERIMENTAL_RESUME
+        val preview = audioPolicy.preview
+        val previewOwnsPause = preview?.let {
+            it.ownsPause && it.mediaToken == currentToken && it.intent == playbackIntent &&
+                it.policyGeneration == audioPolicy.policyGeneration && audioPolicy.hardInterruptions.isEmpty()
+        } == true
+        traceRecovery("focus_loss") { "lossPermanent=$permanent previewOwnsPause=$previewOwnsPause" }
+        val compensate = permanent && (exo.isPlaying || previewOwnsPause) && wantsPlay &&
+            activeAudioMode == AudioFocusMode.EXPERIMENTAL_RESUME
         val playing = exo.playWhenReady
         val wasDucked = audioPolicy.ducked
         clearFocusObservationState("focus_loss")
