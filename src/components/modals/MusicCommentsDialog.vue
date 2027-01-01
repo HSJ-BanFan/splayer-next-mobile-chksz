@@ -19,6 +19,7 @@ interface FloorReplyState {
 
 const PAGE_LIMIT = 20;
 const REPLY_LIMIT = 5;
+const MAX_EMPTY_PAGE_ADVANCES = 3;
 const { t } = useI18n();
 const status = useStatusStore();
 const sources = shallowRef<CommentSource[]>([]);
@@ -39,6 +40,7 @@ const expandedTranscripts = reactive(new Set<string>());
 let requestToken = 0;
 let sourcesToken = 0;
 let suppressSourceRefresh = false;
+const consumedCursors = new Set<string>();
 
 const availableSources = computed(() =>
   status.commentsTrack ? filterCommentSources(sources.value, status.commentsTrack) : [],
@@ -73,6 +75,7 @@ const makeContextKey = (track: Track, source: string): string =>
 /** 清空评论、楼层及转写状态，使旧请求无法写回 */
 const resetList = (): void => {
   requestToken++;
+  consumedCursors.clear();
   expandedTranscripts.clear();
   for (const key of Object.keys(floorReplies)) delete floorReplies[key];
   items.value = [];
@@ -220,7 +223,7 @@ const handleExpandReplies = (item: MusicCommentItem): void => {
 };
 
 /**
- * 获取评论分页，隔离歌曲、来源、排序及重新打开后的迟到响应
+ * 获取评论分页，有界推进过滤空页并隔离旧上下文响应
  * @param pageNo - 页码，从 1 开始
  */
 const fetchPage = async (pageNo: number): Promise<void> => {
@@ -240,37 +243,47 @@ const fetchPage = async (pageNo: number): Promise<void> => {
     loadMoreError.value = "";
   }
   try {
-    const result = await window.api.comments.get({
-      sort,
-      sourceId: sourceId.value,
-      track: toRaw(track),
-      page: pageNo,
-      limit: PAGE_LIMIT,
-      cursor: first ? undefined : previousCursor,
-    });
-    if (
-      token !== requestToken ||
-      !status.commentsOpen ||
-      !status.commentsTrack ||
-      makeContextKey(status.commentsTrack, sourceId.value) !== context ||
-      currentSort.value !== sort
-    )
-      return;
-    if (!result.ok) throw new Error(result.error);
-    const data = result.data;
-    const seen = new Set((first ? [] : items.value).map((item) => item.id));
-    const added = data.list.filter((item) => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    });
-    items.value = first ? added : [...items.value, ...added];
-    currentPage.value = pageNo;
-    nextCursor.value = data.nextCursor;
-    hasMore.value =
-      data.list.length > 0 &&
-      (data.hasMore ?? (data.list.length >= PAGE_LIMIT && items.value.length < data.total));
-    if (!first && data.nextCursor && data.nextCursor === previousCursor) hasMore.value = false;
+    let cursor = first ? undefined : previousCursor;
+    for (let advance = 0; advance < MAX_EMPTY_PAGE_ADVANCES; advance++) {
+      const result = await window.api.comments.get({
+        sort,
+        sourceId: sourceId.value,
+        track: toRaw(track),
+        page: pageNo + advance,
+        limit: PAGE_LIMIT,
+        cursor,
+      });
+      if (
+        token !== requestToken ||
+        !status.commentsOpen ||
+        !status.commentsTrack ||
+        makeContextKey(status.commentsTrack, sourceId.value) !== context ||
+        currentSort.value !== sort
+      )
+        return;
+      if (!result.ok) throw new Error(result.error);
+      const data = result.data;
+      const seen = new Set((first && advance === 0 ? [] : items.value).map((item) => item.id));
+      const added = data.list.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      items.value = first && advance === 0 ? added : [...items.value, ...added];
+      currentPage.value = pageNo + advance;
+      nextCursor.value = data.nextCursor;
+      hasMore.value =
+        data.hasMore ?? (data.list.length >= PAGE_LIMIT && items.value.length < data.total);
+      if (data.nextCursor) {
+        if (data.nextCursor === cursor || consumedCursors.has(data.nextCursor))
+          hasMore.value = false;
+        consumedCursors.add(data.nextCursor);
+      }
+      // 原始空页由适配器标记结束，过滤空页只在服务端提供有效游标时继续
+      if (data.list.length === 0 && !data.nextCursor) hasMore.value = false;
+      if (data.list.length > 0 || !hasMore.value) break;
+      cursor = data.nextCursor;
+    }
   } catch (err) {
     if (
       token !== requestToken ||
@@ -354,9 +367,17 @@ watch(sourceId, (next, previous) => {
 });
 
 const unsubscribePluginStatus = window.api.plugins.onStatus((info) => {
-  if (!status.commentsOpen || (selectedSource.value?.pluginId !== info.manifest.id && info.enabled))
-    return;
-  void initializeContext();
+  if (!status.commentsOpen) return;
+  const previousSource = sourceId.value;
+  const affectsSelected = selectedSource.value?.pluginId === info.manifest.id;
+  if (affectsSelected) resetList();
+  void loadSources()
+    .then(async (current) => {
+      if (current && (affectsSelected || sourceId.value !== previousSource)) await refresh();
+    })
+    .catch((err) => {
+      if (status.commentsOpen) error.value = err instanceof Error ? err.message : String(err);
+    });
 });
 
 onBeforeUnmount(() => {
@@ -460,10 +481,13 @@ onBeforeUnmount(() => {
         v-if="!availableSources.length || (items.length === 0 && !error)"
         class="flex flex-1 items-center justify-center px-5 text-center text-on-surface-variant/60"
       >
-        <div v-if="loading && availableSources.length">
+        <div v-if="(loading || loadingMore) && availableSources.length">
           <SLoading class="mx-auto mb-3 block text-4xl text-primary/70" />
           <div class="text-sm">{{ t("comments.loading") }}</div>
         </div>
+        <SButton v-else-if="hasMore" variant="secondary" @click="loadMore">
+          {{ t("common.next") }}
+        </SButton>
         <div v-else>
           <IconLucideMessageCircleOff class="mx-auto mb-3 size-12 opacity-30" />
           <div class="text-sm">

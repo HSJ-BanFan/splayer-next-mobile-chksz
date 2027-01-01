@@ -16,7 +16,9 @@
 
 验证命令：pnpm install --frozen-lockfile --ignore-scripts；pnpm test:web src/platform/android/comments src/platform/android/plugin-host/comments.spec.ts electron/main/services/comments/index.spec.ts src/components/modals/MusicCommentsDialog.spec.ts；pnpm typecheck；pnpm android:build
 
-评论行为检查为 7 files / 62 passed，涵盖真实端点参数、99/2/3、floor 线程和时间游标、业务错误、空页结束、插件旧协议及停用后的迟到结果。界面测试使用实际 MusicCommentsDialog，边界替身只替换状态/API与基础展示组件，验证来源/排序切换、转写、图片、楼层与重试、同 ID 平台切换和停用插件隔离
+评论行为检查为 7 files / 66 passed，连同 i18n 检查为 8 files / 81 passed，涵盖真实端点参数、99/2/3、floor 线程和时间游标、业务错误、空页结束、插件旧协议及停用后的迟到结果。界面测试使用实际 MusicCommentsDialog，边界替身只替换状态/API与基础展示组件，验证来源/排序切换、转写、图片、楼层与重试、同 ID 平台切换和停用插件隔离
+
+独立审查补充的四项 UI 检查在 9a578736 上为 4 failed / 7 passed，修复后 11 passed：过滤后空列表仍按服务端 hasMore 与有效游标继续，一次最多自动消费三页，仍有游标时提供继续加载入口；重复或循环游标停止，原始空页不继续请求。新启用就绪的插件刷新来源，当前来源仍有效时保留选择、排序与已有评论
 
 完整 Node/Web 类型检查与 Android web 构建通过；修改 TS/Vue 的 ESLint、全部修改文件 Prettier 与 git diff --check 通过。原生网络账号行为和 Android 运行时截图、动态行高与 60 秒/10 分钟内存样本由父任务执行集成验收，不计为本地单元测试证据
 

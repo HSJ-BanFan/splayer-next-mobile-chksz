@@ -1,6 +1,6 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, reactive, nextTick } from "vue";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommentSource, MusicCommentPage, MusicCommentResponse } from "@shared/types/comment";
 import type { Track } from "@shared/types/player";
 
@@ -15,6 +15,8 @@ vi.mock("@/stores/status", () => ({ useStatusStore: () => status }));
 vi.mock("@/composables/useToast", () => ({ toast: { error: mocks.toast } }));
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 import MusicCommentsDialog from "./MusicCommentsDialog.vue";
+
+enableAutoUnmount(afterEach);
 
 const track: Track = { id: "same", source: "netease", title: "歌曲", artists: [], duration: 1000 };
 const status = reactive({ commentsOpen: false, commentsTrack: track as Track | null });
@@ -98,7 +100,7 @@ const openDialog = async () => {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   status.commentsOpen = false;
   status.commentsTrack = { ...track };
   mocks.sources.mockResolvedValue([builtin, plugin]);
@@ -112,6 +114,97 @@ beforeEach(() => {
 });
 
 describe("MusicCommentsDialog 富评论行为", () => {
+  it("过滤后空页仍消费有效游标，直到取得本歌曲评论", async () => {
+    mocks.get
+      .mockResolvedValueOnce(response([], { hasMore: true, nextCursor: "next-1" }))
+      .mockResolvedValueOnce(response([], { page: 2, hasMore: true, nextCursor: "next-2" }))
+      .mockResolvedValueOnce(
+        response([{ id: "own", userName: "用户", text: "本歌曲后续评论" }], {
+          page: 3,
+          hasMore: false,
+        }),
+      );
+    const wrapper = await openDialog();
+    expect(
+      mocks.get.mock.calls.map(([query]) => ({ page: query.page, cursor: query.cursor })),
+    ).toEqual([
+      { page: 1, cursor: undefined },
+      { page: 2, cursor: "next-1" },
+      { page: 3, cursor: "next-2" },
+    ]);
+    expect(wrapper.text()).toContain("本歌曲后续评论");
+    expect(wrapper.text()).not.toContain("comments.empty");
+    wrapper.unmount();
+  });
+
+  it("空页自动推进有界，仍有有效游标时提供继续加载入口", async () => {
+    mocks.get
+      .mockResolvedValueOnce(response([], { hasMore: true, nextCursor: "next-1" }))
+      .mockResolvedValueOnce(response([], { page: 2, hasMore: true, nextCursor: "next-2" }))
+      .mockResolvedValueOnce(response([], { page: 3, hasMore: true, nextCursor: "next-3" }))
+      .mockResolvedValueOnce(
+        response([{ id: "own", userName: "用户", text: "第四页本歌曲评论" }], {
+          page: 4,
+          hasMore: false,
+        }),
+      );
+    const wrapper = await openDialog();
+    expect(mocks.get).toHaveBeenCalledTimes(3);
+    expect(wrapper.text()).not.toContain("comments.empty");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "common.next")!
+      .trigger("click");
+    await flushPromises();
+    expect(mocks.get.mock.lastCall![0]).toMatchObject({ page: 4, cursor: "next-3" });
+    expect(wrapper.text()).toContain("第四页本歌曲评论");
+    wrapper.unmount();
+  });
+
+  it("过滤空页遇到不前进或循环游标停止，原始空页结束不额外请求", async () => {
+    mocks.get
+      .mockResolvedValueOnce(response([], { hasMore: true, nextCursor: "next-1" }))
+      .mockResolvedValueOnce(response([], { page: 2, hasMore: true, nextCursor: "next-1" }));
+    const wrapper = await openDialog();
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("comments.empty");
+    wrapper.unmount();
+    mocks.get
+      .mockClear()
+      .mockResolvedValueOnce(response([], { hasMore: true, nextCursor: "cycle-1" }))
+      .mockResolvedValueOnce(response([], { page: 2, hasMore: true, nextCursor: "cycle-2" }))
+      .mockResolvedValueOnce(response([], { page: 3, hasMore: true, nextCursor: "cycle-1" }));
+    const cycle = await openDialog();
+    expect(mocks.get).toHaveBeenCalledTimes(3);
+    expect(cycle.text()).toContain("comments.empty");
+    cycle.unmount();
+    mocks.get.mockClear().mockResolvedValue(response([], { hasMore: false }));
+    const empty = await openDialog();
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(empty.text()).toContain("comments.empty");
+    empty.unmount();
+  });
+
+  it("新启用就绪插件更新来源，同时保留有效选择、排序和评论", async () => {
+    mocks.sources.mockResolvedValueOnce([builtin]);
+    const wrapper = await openDialog();
+    expect(wrapper.findComponent(Tabs).props("tabs")).toHaveLength(1);
+    mocks.sources.mockResolvedValue([builtin, plugin]);
+    mocks.onStatus.mock.lastCall![0]({
+      manifest: { id: "demo" },
+      enabled: true,
+      status: { state: "ready" },
+    });
+    await flushPromises();
+    expect(wrapper.findComponent(Tabs).props("tabs")).toHaveLength(2);
+    expect(wrapper.findComponent(Tabs).props("modelValue")).toBe(builtin.id);
+    expect(wrapper.text()).toContain("正文");
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    await wrapper.findComponent(Tabs).findAll("button")[1].trigger("click");
+    await flushPromises();
+    expect(mocks.get.mock.lastCall![0]).toMatchObject({ sourceId: plugin.id, sort: "hot" });
+    wrapper.unmount();
+  });
   it("只请求来源的默认排序，切换热门/最新并按游标连续加载、去重和结束", async () => {
     const wrapper = await openDialog();
     expect(mocks.get).toHaveBeenCalledTimes(1);
