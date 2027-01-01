@@ -62,6 +62,9 @@ JVM 完整单测执行成功，新增 PlaybackPreviewPolicyTest 五项验证三�
 覆盖合法跨公网域 HTTPS 两跳、私网重定向、HTTPS 降级、URL 凭据以及私网 DNS 解析；测试路由不会进入产品
 实际 VoicePreviewNetworkTest 六项和 PlaybackPreviewPolicyTest 六项均通过，安全客户端合法跳转实际收到两次请求且无 Cookie，三个非法重定向均只收到首跳请求且无 Cookie
 准备期间 HELD → DUCKED → 临时失焦 → GAIN 的语音权限保持与恢复检查通过，主歌在有效预览期间仍被压制
+
+补充原音乐已暂停时的 HELD → 临时 LOSS → DUCK 回归，旧策略在全套 433 项 JVM 单测中仅该项失败：DUCK 错误恢复了预览权限
+修正让有效预览的临时失焦始终保持 FOCUS 压制，真实 GAIN 才解除；不改变普通 HELD → DUCK 的合法压低输出
 临时 fixture 在独立 .probe 下构建，使用真实 core、Android bridge 和语音工具，暴露主歌/语音操作与原生状态供集中 PCM 验证
 设备声音、外部打断与内存样本由集中 QA 提供，本记录不将 JVM/状态日志作为实际声音证据
 

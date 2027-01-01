@@ -195,6 +195,7 @@ internal class AudioPolicyStateMachine(mode: AudioFocusMode = AudioFocusMode.SYS
                 authority = if (event.permanent) FocusAuthority.LOST else FocusAuthority.TRANSIENT
                 suppression = when {
                     keepPlaying && hardInterruptions.isNotEmpty() -> OutputSuppression.HARD
+                    preview != null && !event.permanent -> OutputSuppression.FOCUS
                     keepPlaying || !intent.desiredPlay -> OutputSuppression.NONE
                     else -> OutputSuppression.FOCUS
                 }

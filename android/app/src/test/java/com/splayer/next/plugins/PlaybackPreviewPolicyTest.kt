@@ -7,6 +7,26 @@ import org.junit.Test
 
 /** 预览归属与原音频策略共用意图、焦点和恢复权限 */
 class PlaybackPreviewPolicyTest {
+    /** 原音乐暂停的预览在临时失焦后收到 DUCK，必须等待真实 GAIN */
+    @Test
+    fun prePausedVoiceCannotRestartOnDuckAfterTransientLoss() {
+        for (mode in listOf(AudioFocusMode.SYSTEM, AudioFocusMode.EXPERIMENTAL_RESUME)) {
+            val policy = AudioPolicyStateMachine(mode)
+            policy.transition(AudioPolicyEvent.FocusGranted)
+            assertTrue(policy.beginPreview("voice-paused", "track", false))
+            assertTrue(policy.mayPlayPreview)
+            policy.transition(AudioPolicyEvent.FocusLost(false, false))
+            assertFalse(policy.mayPlayPreview)
+            policy.transition(AudioPolicyEvent.FocusDucked)
+            assertFalse("原音乐暂停时，DUCK 不能代替 GAIN 恢复语音", policy.mayPlayPreview)
+            assertFalse(policy.intent.desiredPlay)
+            policy.transition(AudioPolicyEvent.FocusGranted)
+            assertTrue(policy.mayPlayPreview)
+            assertFalse(policy.endPreview("voice-paused", "track", true))
+            assertFalse(policy.mayStartPlayback)
+        }
+    }
+
     /** 准备期间变为 duck 时保留语音输出许可，不恢复被压制的主歌曲 */
     @Test
     fun preparingVoiceMayStartDuckedAndResumeWithoutFocusRequest() {
