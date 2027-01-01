@@ -1,198 +1,440 @@
 <script setup lang="ts">
-import type { CommentSource, CommentTab, MusicCommentPage } from "@shared/types/comment";
-import { ALL_PLATFORMS, type Platform } from "@shared/types/platform";
+import type { CommentSort, CommentSource, MusicCommentItem } from "@shared/types/comment";
+import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
+import type { Track } from "@shared/types/player";
+import { filterCommentSources } from "@shared/utils/comment";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
-import { formatDate } from "@/utils/time";
-import IconLucideThumbsUp from "~icons/lucide/thumbs-up";
+import { formatDate, formatTime } from "@/utils/time";
 
+interface FloorReplyState {
+  list: MusicCommentItem[];
+  hasMore: boolean;
+  nextCursor?: string;
+  loadingInitial: boolean;
+  loadingMore: boolean;
+  expanded: boolean;
+  error: string;
+}
+
+const PAGE_LIMIT = 20;
+const REPLY_LIMIT = 5;
+const MAX_EMPTY_PAGE_ADVANCES = 3;
 const { t } = useI18n();
 const status = useStatusStore();
-
 const sources = shallowRef<CommentSource[]>([]);
 const sourceId = ref("");
-const activeTab = ref<"hot" | "new">("hot");
-const loadingCount = ref(0);
+const sortBySource = reactive(new Map<string, CommentSort>());
+const items = shallowRef<MusicCommentItem[]>([]);
+const currentPage = ref(0);
+const nextCursor = ref<string>();
+const hasMore = ref(false);
+const loading = ref(false);
+const loadingMore = ref(false);
 const error = ref("");
-const listScrollRef = ref<HTMLElement | null>(null);
-let loadingEpoch = 0;
+const loadMoreError = ref("");
+const virtualListRef = ref<SVirtualListExposed | null>(null);
+const floorReplies = reactive<Record<string, FloorReplyState>>({});
+const [DefineVoice, CommentVoice] = createReusableTemplate<{ item: MusicCommentItem }>();
+const expandedTranscripts = reactive(new Set<string>());
+let requestToken = 0;
+let sourcesToken = 0;
 let suppressSourceRefresh = false;
-const pages = reactive<Record<"hot" | "new", MusicCommentPage>>({
-  hot: { list: [], total: 0, page: 1, limit: 20 },
-  new: { list: [], total: 0, page: 1, limit: 20 },
-});
-const pageCursors = reactive<Record<"hot" | "new", Record<number, string>>>({
-  hot: { 1: "" },
-  new: { 1: "" },
-});
-const requestTokens = reactive<Record<"hot" | "new", number>>({
-  hot: 0,
-  new: 0,
-});
+const consumedCursors = new Set<string>();
 
-const SOURCE_PLATFORM_ALIASES: Readonly<Record<Platform, readonly string[]>> = {
-  netease: ["netease", "wy", "163"],
-  qqmusic: ["qqmusic", "qq", "tx"],
-  kugou: ["kugou", "kg"],
-  kuwo: ["kuwo", "kw"],
-  migu: ["migu", "mg"],
-};
-
-/** 从曲目来源推导平台，未知插件源保持为空以避免错误匹配其他平台 */
-const trackPlatform = computed<Platform | null>(() => {
-  const track = status.commentsTrack;
-  if (!track) return null;
-  const direct = ALL_PLATFORMS.find((platform) => platform === track.source);
-  if (direct) return direct;
-  if (track.source !== "plugin") return null;
-  const pluginSource = String(track.plugin?.source ?? "").toLowerCase();
-  return (
-    ALL_PLATFORMS.find((platform) => SOURCE_PLATFORM_ALIASES[platform].includes(pluginSource)) ??
-    null
-  );
-});
-
-const availableSources = computed(() => {
-  const track = status.commentsTrack;
-  if (!track) return sources.value;
-  if (track.source === "plugin") {
-    if (trackPlatform.value) {
-      return sources.value.filter((source) => source.platform === trackPlatform.value);
-    }
-    return sources.value.filter(
-      (source) =>
-        source.kind === "plugin" &&
-        source.pluginId === track.plugin?.pluginId &&
-        source.pluginSource === track.plugin?.source,
-    );
-  }
-  return trackPlatform.value
-    ? sources.value.filter((source) => source.platform === trackPlatform.value)
-    : sources.value;
-});
-const sourceOptions = computed(() =>
-  availableSources.value.map((source) => ({ value: source.id, label: source.name })),
+const availableSources = computed(() =>
+  status.commentsTrack ? filterCommentSources(sources.value, status.commentsTrack) : [],
 );
-const selectedSource = computed(() => sources.value.find((source) => source.id === sourceId.value));
-const supportedTabs = computed<CommentTab[]>(() => selectedSource.value?.tabs ?? ["hot", "new"]);
-const tabs = computed(() =>
-  supportedTabs.value.map((key) => ({
-    key,
-    label: `${t(`comments.${key}`)} (${pages[key].total})`,
+const sourceTabs = computed(() =>
+  availableSources.value.map((source) => ({ key: source.id, label: source.name })),
+);
+const selectedSource = computed(() =>
+  availableSources.value.find((source) => source.id === sourceId.value),
+);
+const currentSort = computed(
+  () => sortBySource.get(sourceId.value) ?? selectedSource.value?.sorts[0],
+);
+const sortOptions = computed(() =>
+  (selectedSource.value?.sorts ?? []).map((key) => ({
+    value: key,
+    label: t("comments.sort." + key),
   })),
 );
 
-const loading = computed(() => loadingCount.value > 0);
-const page = computed(() => pages[activeTab.value]);
-const maxPage = computed(() =>
-  Math.max(1, Math.ceil(page.value.total / Math.max(1, page.value.limit))),
-);
+/**
+ * 组合曲目、插件与评论来源身份，隔离相同 ID 的不同平台
+ * @param track - 当前曲目
+ * @param source - 评论来源
+ * @returns 请求上下文键
+ */
+const makeContextKey = (track: Track, source: string): string =>
+  [track.source, track.id, track.extId, track.plugin?.pluginId, track.plugin?.source, source].join(
+    "\n",
+  );
 
-const makeContextKey = (track: { id: string; extId?: string; source: string }, source: string) =>
-  `${track.source}\n${track.id}\n${track.extId ?? ""}\n${source}`;
+/** 清空评论、楼层及转写状态，使旧请求无法写回 */
+const resetList = (): void => {
+  requestToken++;
+  consumedCursors.clear();
+  expandedTranscripts.clear();
+  for (const key of Object.keys(floorReplies)) delete floorReplies[key];
+  items.value = [];
+  currentPage.value = 0;
+  nextCursor.value = undefined;
+  hasMore.value = false;
+  loading.value = false;
+  loadingMore.value = false;
+  error.value = "";
+  loadMoreError.value = "";
+};
 
-const loadSources = async (): Promise<void> => {
-  sources.value = await window.api.comments.sources();
-  const preferred = availableSources.value.find((source) => source.id === sourceId.value);
-  const nextSource = preferred?.id || availableSources.value[0]?.id || "";
-  error.value = nextSource
-    ? ""
-    : sources.value.length > 0
-      ? t("comments.unsupported")
-      : t("comments.noSource");
+/**
+ * 获取当前曲目可执行来源并拒绝迟到的来源列表
+ * @returns 是否仍属于当前上下文
+ */
+const loadSources = async (): Promise<boolean> => {
+  const track = status.commentsTrack;
+  if (!track || !status.commentsOpen) return false;
+  const token = ++sourcesToken;
+  const context = makeContextKey(track, "");
+  const loaded = await window.api.comments.sources();
+  if (
+    token !== sourcesToken ||
+    !status.commentsOpen ||
+    !status.commentsTrack ||
+    makeContextKey(status.commentsTrack, "") !== context
+  )
+    return false;
+  sources.value = loaded;
   suppressSourceRefresh = true;
-  sourceId.value = nextSource;
+  sourceId.value =
+    availableSources.value.find((source) => source.id === sourceId.value)?.id ??
+    availableSources.value[0]?.id ??
+    "";
   await nextTick();
   suppressSourceRefresh = false;
+  return true;
 };
 
-const resetPages = (): void => {
-  requestTokens.hot += 1;
-  requestTokens.new += 1;
-  pages.hot = { list: [], total: 0, page: 1, limit: 20 };
-  pages.new = { list: [], total: 0, page: 1, limit: 20 };
-  pageCursors.hot = { 1: "" };
-  pageCursors.new = { 1: "" };
+// 仅观察挂载的转写段落，短文本无需展开入口
+const transcriptObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    target.toggleAttribute("data-overflow", target.scrollHeight > target.clientHeight);
+  }
+});
+const vTranscript = {
+  /**
+   * 观察转写尺寸以决定展开按钮是否可见
+   * @param el - 转写段落
+   */
+  mounted(el: HTMLElement) {
+    transcriptObserver.observe(el);
+  },
+  /**
+   * 回收虚拟行时移除转写观察
+   * @param el - 转写段落
+   */
+  beforeUnmount(el: HTMLElement) {
+    transcriptObserver.unobserve(el);
+  },
 };
 
-const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
+/**
+ * 判断当前来源是否支持可执行楼中楼
+ * @param item - 父评论
+ * @returns 是否显示楼层入口
+ */
+const canExpandReplies = (item: MusicCommentItem): boolean =>
+  selectedSource.value?.id === "builtin:netease" && Boolean(item.hasMoreReply && item.replyTotal);
+
+/**
+ * 拉取父评论实际线程的回复，首批替换、后续按 ID 去重
+ * @param item - 父评论
+ * @param append - 是否追加下一批
+ */
+const fetchReplies = async (item: MusicCommentItem, append: boolean): Promise<void> => {
   const track = status.commentsTrack;
-  if (!track || !sourceId.value) return;
-  const token = requestTokens[type] + 1;
-  requestTokens[type] = token;
-  const contextKey = makeContextKey(track, sourceId.value);
-  const epoch = loadingEpoch;
-  loadingCount.value += 1;
-  error.value = "";
+  if (!track || !canExpandReplies(item) || !status.commentsOpen) return;
+  const state = (floorReplies[item.id] ??= reactive<FloorReplyState>({
+    list: [],
+    hasMore: true,
+    loadingInitial: false,
+    loadingMore: false,
+    expanded: false,
+    error: "",
+  }));
+  if (state.loadingInitial || state.loadingMore || (append && !state.hasMore)) return;
+  if (append) state.loadingMore = true;
+  else state.loadingInitial = true;
+  state.error = "";
+  const token = requestToken;
+  const context = makeContextKey(track, sourceId.value);
   try {
-    const result = await window.api.comments.get({
+    const result = await window.api.comments.replies({
       sourceId: sourceId.value,
       track: toRaw(track),
-      type,
-      page: pageNo,
-      limit: pages[type].limit,
-      cursor: pageCursors[type][pageNo],
+      commentId: item.id,
+      threadId: item.threadId,
+      limit: REPLY_LIMIT,
+      cursor: append ? state.nextCursor : undefined,
     });
+    if (
+      token !== requestToken ||
+      !status.commentsOpen ||
+      !status.commentsTrack ||
+      makeContextKey(status.commentsTrack, sourceId.value) !== context ||
+      floorReplies[item.id] !== state
+    )
+      return;
     if (!result.ok) throw new Error(result.error);
-    if (!status.commentsOpen || requestTokens[type] !== token) return;
-    const currentTrack = status.commentsTrack;
-    if (!currentTrack || makeContextKey(currentTrack, sourceId.value) !== contextKey) return;
-    pages[type] = result.data;
-    if (result.data.nextCursor) pageCursors[type][pageNo + 1] = result.data.nextCursor;
+    const seen = new Set((append ? state.list : []).map((reply) => reply.id));
+    const added = result.data.list.filter((reply) => {
+      if (seen.has(reply.id)) return false;
+      seen.add(reply.id);
+      return true;
+    });
+    state.list = append ? [...state.list, ...added] : added;
+    state.hasMore =
+      result.data.hasMore &&
+      result.data.list.length > 0 &&
+      result.data.nextCursor !== state.nextCursor;
+    state.nextCursor = result.data.nextCursor;
+    state.expanded = true;
   } catch (err) {
-    if (!status.commentsOpen || requestTokens[type] !== token) return;
-    error.value = err instanceof Error ? err.message : String(err);
-    toast.error(error.value);
+    if (token !== requestToken || !status.commentsOpen || floorReplies[item.id] !== state) return;
+    state.error = err instanceof Error ? err.message : String(err);
   } finally {
-    if (epoch === loadingEpoch) loadingCount.value = Math.max(0, loadingCount.value - 1);
+    state.loadingInitial = false;
+    state.loadingMore = false;
   }
 };
 
-const refresh = async (): Promise<void> => {
-  resetPages();
-  if (!sourceId.value) return;
-  if (!supportedTabs.value.includes(activeTab.value)) activeTab.value = supportedTabs.value[0];
-  await Promise.all(supportedTabs.value.map((type) => loadPage(type)));
-  await nextTick();
-  listScrollRef.value?.scrollTo({ top: 0 });
+/**
+ * 展开已有楼层缓存，首次展开则读取服务端
+ * @param item - 父评论
+ */
+const handleExpandReplies = (item: MusicCommentItem): void => {
+  const state = floorReplies[item.id];
+  if (state?.list.length) {
+    state.expanded = true;
+    return;
+  }
+  void fetchReplies(item, false);
 };
 
-const changePage = async (delta: number): Promise<void> => {
-  const next = Math.min(maxPage.value, Math.max(1, page.value.page + delta));
-  if (next === page.value.page) return;
-  await loadPage(activeTab.value, next);
+/**
+ * 获取评论分页，有界推进过滤空页并隔离旧上下文响应
+ * @param pageNo - 页码，从 1 开始
+ */
+const fetchPage = async (pageNo: number): Promise<void> => {
+  const track = status.commentsTrack;
+  const sort = currentSort.value;
+  if (!track || !sourceId.value || !sort || !status.commentsOpen) return;
+  const first = pageNo === 1;
+  if (!first && (loading.value || loadingMore.value || !hasMore.value)) return;
+  const token = first ? ++requestToken : requestToken;
+  const context = makeContextKey(track, sourceId.value);
+  const previousCursor = nextCursor.value;
+  if (first) {
+    loading.value = true;
+    error.value = "";
+  } else {
+    loadingMore.value = true;
+    loadMoreError.value = "";
+  }
+  try {
+    let cursor = first ? undefined : previousCursor;
+    for (let advance = 0; advance < MAX_EMPTY_PAGE_ADVANCES; advance++) {
+      const result = await window.api.comments.get({
+        sort,
+        sourceId: sourceId.value,
+        track: toRaw(track),
+        page: pageNo + advance,
+        limit: PAGE_LIMIT,
+        cursor,
+      });
+      if (
+        token !== requestToken ||
+        !status.commentsOpen ||
+        !status.commentsTrack ||
+        makeContextKey(status.commentsTrack, sourceId.value) !== context ||
+        currentSort.value !== sort
+      )
+        return;
+      if (!result.ok) throw new Error(result.error);
+      const data = result.data;
+      const seen = new Set((first && advance === 0 ? [] : items.value).map((item) => item.id));
+      const added = data.list.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      items.value = first && advance === 0 ? added : [...items.value, ...added];
+      currentPage.value = pageNo + advance;
+      nextCursor.value = data.nextCursor;
+      hasMore.value =
+        data.hasMore ?? (data.list.length >= PAGE_LIMIT && items.value.length < data.total);
+      if (data.nextCursor) {
+        if (data.nextCursor === cursor || consumedCursors.has(data.nextCursor))
+          hasMore.value = false;
+        consumedCursors.add(data.nextCursor);
+      }
+      // 原始空页由适配器标记结束，过滤空页只在服务端提供有效游标时继续
+      if (data.list.length === 0 && !data.nextCursor) hasMore.value = false;
+      if (data.list.length > 0 || !hasMore.value) break;
+      cursor = data.nextCursor;
+    }
+  } catch (err) {
+    if (
+      token !== requestToken ||
+      !status.commentsOpen ||
+      !status.commentsTrack ||
+      makeContextKey(status.commentsTrack, sourceId.value) !== context
+    )
+      return;
+    const message = err instanceof Error ? err.message : String(err);
+    if (first) {
+      error.value = message;
+      toast.error(message);
+    } else loadMoreError.value = message;
+  } finally {
+    if (token === requestToken) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
+  }
+};
+
+/** 刷新当前来源第一页并恢复列表顶部 */
+const refresh = async (): Promise<void> => {
+  resetList();
+  const token = requestToken;
+  await fetchPage(1);
   await nextTick();
-  listScrollRef.value?.scrollTo({ top: 0 });
+  if (token + 1 !== requestToken || !status.commentsOpen) return;
+  virtualListRef.value?.scrollTo(0);
+};
+
+/**
+ * 切换来源实际支持的排序，重新读取第一页
+ * @param key - 排序菜单的键
+ */
+const selectSort = (key: string | number | boolean): void => {
+  const sort = selectedSource.value?.sorts.find((value) => value === key);
+  if (!sort || sort === currentSort.value) return;
+  sortBySource.set(sourceId.value, sort);
+  void refresh();
+};
+
+/** 触底时连续加载，已有错误等待用户明确重试 */
+const loadMore = (): void => {
+  if (loading.value || loadingMore.value || !hasMore.value || loadMoreError.value) return;
+  void fetchPage(currentPage.value + 1);
+};
+
+/** 加载当前上下文来源与首页，错误只写入仍有效的上下文 */
+const initializeContext = async (): Promise<void> => {
+  const token = ++sourcesToken;
+  resetList();
+  try {
+    if (await loadSources()) await refresh();
+  } catch (err) {
+    if (token + 1 === sourcesToken && status.commentsOpen)
+      error.value = err instanceof Error ? err.message : String(err);
+  }
 };
 
 watch(
-  () => status.commentsOpen,
-  async (open) => {
+  [
+    () => status.commentsOpen,
+    () => (status.commentsTrack ? makeContextKey(status.commentsTrack, "") : ""),
+  ],
+  ([open]) => {
+    sourcesToken++;
+    resetList();
     if (!open) {
-      loadingEpoch += 1;
-      loadingCount.value = 0;
-      requestTokens.hot += 1;
-      requestTokens.new += 1;
+      sortBySource.clear();
       return;
     }
-    await loadSources();
-    await refresh();
+    void initializeContext();
   },
+  { immediate: true, flush: "sync" },
 );
 
-watch(sourceId, (next, prev) => {
-  if (suppressSourceRefresh || !status.commentsOpen || !next || next === prev) return;
-  refresh().catch(() => {});
+watch(sourceId, (next, previous) => {
+  if (suppressSourceRefresh || !status.commentsOpen || !next || next === previous) return;
+  void refresh();
 });
 
-watch(activeTab, async (next, prev) => {
-  if (!status.commentsOpen || next === prev) return;
-  await nextTick();
-  listScrollRef.value?.scrollTo({ top: 0 });
+const unsubscribePluginStatus = window.api.plugins.onStatus((info) => {
+  if (!status.commentsOpen) return;
+  const previousSource = sourceId.value;
+  const affectsSelected = selectedSource.value?.pluginId === info.manifest.id;
+  if (affectsSelected) resetList();
+  void loadSources()
+    .then(async (current) => {
+      if (current && (affectsSelected || sourceId.value !== previousSource)) await refresh();
+    })
+    .catch((err) => {
+      if (status.commentsOpen) error.value = err instanceof Error ? err.message : String(err);
+    });
+});
+
+onBeforeUnmount(() => {
+  sourcesToken++;
+  resetList();
+  transcriptObserver.disconnect();
+  unsubscribePluginStatus();
 });
 </script>
 
 <template>
+  <DefineVoice v-slot="{ item }">
+    <template v-if="item.voice">
+      <div class="mt-2 text-xs text-on-surface-variant">
+        {{ t("comments.voice") }}
+        <span v-if="item.voice.duration">· {{ formatTime(item.voice.duration) }}</span>
+      </div>
+      <div
+        v-if="item.voice.transcript || item.voice.tag"
+        class="mt-1.5 flow-root rounded-lg bg-on-surface/5 px-3 py-2 text-[13px] leading-5 text-on-surface-variant"
+      >
+        <template v-if="item.voice.transcript">
+          <p
+            v-transcript
+            class="select-text whitespace-pre-wrap break-words"
+            :class="{ 'line-clamp-2': !expandedTranscripts.has(item.id) }"
+          >
+            {{ item.voice.transcript }}
+          </p>
+          <button
+            class="transcript-toggle float-right ml-2 cursor-pointer border-none bg-transparent p-0 text-xs leading-5 text-on-surface-variant hover:text-primary"
+            :aria-expanded="expandedTranscripts.has(item.id)"
+            @click="
+              expandedTranscripts.has(item.id)
+                ? expandedTranscripts.delete(item.id)
+                : expandedTranscripts.add(item.id)
+            "
+          >
+            {{
+              t(
+                expandedTranscripts.has(item.id)
+                  ? "comments.collapseTranscript"
+                  : "comments.expandTranscript",
+              )
+            }}
+          </button>
+        </template>
+        <div
+          v-if="item.voice.tag"
+          class="flex items-center gap-1 text-xs leading-5 text-on-surface-variant/70"
+        >
+          <IconLucideHeadphones v-if="item.voice.tag.startsWith('🎧')" class="size-3.5 shrink-0" />
+          {{ item.voice.tag.replace(/^🎧️?\s*/u, "") }}
+        </div>
+      </div>
+    </template>
+  </DefineVoice>
   <SDialog
     v-model:open="status.commentsOpen"
     :title="
@@ -204,157 +446,362 @@ watch(activeTab, async (next, prev) => {
     height="min(720px, 84vh)"
     destroy-on-close
   >
-    <template #header-actions>
-      <SButton
-        variant="ghost"
-        circle
-        size="small"
-        :loading="loading"
-        :title="t('comments.refresh')"
-        :aria-label="t('comments.refresh')"
-        @click="refresh"
-      >
-        <template #icon><IconLucideRefreshCw /></template>
-      </SButton>
-    </template>
-    <div class="flex h-full min-h-0 flex-col gap-3 px-5 pb-4">
-      <div class="flex shrink-0 items-center gap-3">
-        <div class="min-w-0 flex-1">
-          <STabs v-model="activeTab" :tabs="tabs" type="bar" size="medium" />
-        </div>
-        <div v-if="sourceOptions.length > 1" class="w-28 shrink-0">
-          <SSelect
+    <div class="flex h-full min-h-0 flex-col overflow-hidden">
+      <div class="flex shrink-0 items-center justify-between gap-3 px-5 pb-2">
+        <div class="min-w-0 flex-1 overflow-x-auto">
+          <STabs
+            v-if="sourceTabs.length"
             v-model="sourceId"
-            :options="sourceOptions"
-            :disabled="availableSources.length === 0 || loading"
+            :tabs="sourceTabs"
+            type="bar"
+            size="medium"
           />
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <SPopselect
+            v-if="sortOptions.length > 1"
+            :model-value="currentSort"
+            :options="sortOptions"
+            align="end"
+            @update:model-value="selectSort"
+          >
+            <template #trigger>
+              <SButton variant="ghost" circle size="small">
+                <template #icon><IconLucideArrowUpDown /></template>
+              </SButton>
+            </template>
+          </SPopselect>
+          <SButton variant="ghost" circle size="small" :loading="loading" @click="refresh">
+            <template #icon><IconLucideRefreshCw /></template>
+          </SButton>
         </div>
       </div>
 
       <div
-        v-if="!availableSources.length"
-        class="flex flex-1 items-center justify-center text-on-surface-variant"
+        v-if="!availableSources.length || (items.length === 0 && !error)"
+        class="flex flex-1 items-center justify-center px-5 text-center text-on-surface-variant/60"
       >
-        <div class="text-center text-on-surface-variant/60">
-          <IconLucideMessageCircleOff class="mx-auto mb-4 size-14 opacity-30" />
-          <div class="text-sm">{{ error || t("comments.noSource") }}</div>
-        </div>
-      </div>
-      <div
-        v-else-if="error && page.list.length === 0"
-        class="flex flex-1 flex-col items-center justify-center gap-3"
-      >
-        <div class="text-sm text-on-surface-variant">{{ error }}</div>
-        <SButton variant="outline" @click="loadPage(activeTab, page.page)">
-          {{ t("common.retry") }}
-        </SButton>
-      </div>
-      <div
-        v-else-if="page.list.length === 0 && loading"
-        class="flex flex-1 items-center justify-center text-on-surface-variant"
-      >
-        <div class="text-center text-on-surface-variant/60">
-          <SLoading class="mx-auto mb-4 block text-4xl text-primary/70" />
+        <div v-if="(loading || loadingMore) && availableSources.length">
+          <SLoading class="mx-auto mb-3 block text-4xl text-primary/70" />
           <div class="text-sm">{{ t("comments.loading") }}</div>
         </div>
-      </div>
-      <div
-        v-else-if="page.list.length === 0"
-        class="flex flex-1 items-center justify-center text-on-surface-variant"
-      >
-        <div class="text-center text-on-surface-variant/60">
-          <IconLucideMessageCircleOff class="mx-auto mb-4 size-14 opacity-30" />
-          <div class="text-sm">{{ t("comments.empty") }}</div>
+        <SButton v-else-if="hasMore" variant="secondary" @click="loadMore">
+          {{ t("common.next") }}
+        </SButton>
+        <div v-else>
+          <IconLucideMessageCircleOff class="mx-auto mb-3 size-12 opacity-30" />
+          <div class="text-sm">
+            {{ t(availableSources.length ? "comments.empty" : "comments.noSource") }}
+          </div>
         </div>
       </div>
-      <div v-else ref="listScrollRef" class="min-h-0 flex-1 overflow-y-auto pr-1">
-        <div class="space-y-1.5">
-          <SCard v-for="item in page.list" :key="item.id" size="small" radius="lg">
-            <div class="flex gap-3">
+
+      <div
+        v-else-if="error && items.length === 0"
+        class="flex flex-1 items-center justify-center px-6"
+      >
+        <div class="flex flex-col items-center text-center">
+          <div class="mb-4 text-red-500/85">
+            <IconLucideTriangleAlert class="mx-auto mb-3 size-14 opacity-50" />
+            <div class="mb-1 text-sm font-medium">{{ t("comments.errorTitle") }}</div>
+            <div class="max-w-xs break-all text-xs opacity-80">{{ error }}</div>
+          </div>
+          <SButton variant="secondary" size="small" :loading="loading" @click="refresh">
+            <template #icon>
+              <IconLucideRotateCw class="size-3.5" />
+            </template>
+            {{ t("common.retry") }}
+          </SButton>
+        </div>
+      </div>
+
+      <div v-else class="min-h-0 flex-1">
+        <SVirtualList
+          ref="virtualListRef"
+          :items="items"
+          :item-height="112"
+          :padding-top="4"
+          :padding-bottom="12"
+          :get-item-key="(item) => item.id"
+          @reach-bottom="loadMore"
+        >
+          <template #default="{ item }">
+            <div class="flex gap-3.5 pl-5 pr-3.5 py-3.5">
               <SImg
                 v-if="item.avatar"
                 :src="item.avatar"
-                class="h-9 w-9 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
+                class="size-9 shrink-0 rounded-full ring-1 ring-on-surface/8"
                 alt=""
               />
-              <div v-else class="h-9 w-9 shrink-0 rounded-full bg-on-surface/8" />
+              <div v-else class="size-9 shrink-0 rounded-full bg-on-surface/10" />
+
               <div class="min-w-0 flex-1">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <div class="truncate text-sm font-medium">{{ item.userName }}</div>
-                    <div class="mt-0.5 flex gap-2 text-xs text-on-surface-variant">
+                    <div class="flex items-center gap-2">
+                      <span class="truncate text-[13px] font-semibold leading-snug text-on-surface">
+                        {{ item.userName }}
+                      </span>
+                      <STag
+                        v-for="badge in item.badges"
+                        :key="badge"
+                        :type="item.isCreator ? 'primary' : 'default'"
+                        size="tiny"
+                      >
+                        {{ badge }}
+                      </STag>
+                      <STag
+                        v-if="item.isCreator && !item.badges?.length"
+                        type="primary"
+                        size="tiny"
+                      >
+                        {{ t("comments.creator") }}
+                      </STag>
+                    </div>
+                    <div
+                      v-if="item.time || item.location"
+                      class="mt-0.5 flex items-center gap-1.5 text-xs text-on-surface-variant"
+                    >
                       <span v-if="item.time">{{ formatDate(item.time) }}</span>
+                      <span v-if="item.time && item.location">·</span>
                       <span v-if="item.location">
                         {{ t("comments.location", { location: item.location }) }}
                       </span>
                     </div>
                   </div>
+
                   <div
                     v-if="item.likedCount != null"
-                    class="flex shrink-0 items-center gap-1 text-xs tabular-nums text-on-surface-variant"
+                    class="flex shrink-0 items-center gap-1 pt-0.5 text-xs tabular-nums text-on-surface-variant"
                   >
                     <IconLucideThumbsUp class="size-3.5" />
                     <span>{{ item.likedCount }}</span>
                   </div>
                 </div>
-                <p class="mt-2 whitespace-pre-wrap break-words text-sm leading-6">
+
+                <p
+                  v-if="item.text"
+                  class="mt-2 select-text whitespace-pre-wrap break-words text-sm leading-6"
+                >
                   {{ item.text }}
                 </p>
+                <CommentVoice v-if="item.voice" :item="item" />
+
                 <div
                   v-if="item.images?.length"
-                  class="mt-2 grid w-fit max-w-full grid-cols-3 gap-1.5"
+                  class="mt-2.5 grid w-fit max-w-full grid-cols-3 gap-2"
                 >
                   <SImg
-                    v-for="(image, index) in item.images"
+                    v-for="(image, imgIndex) in item.images"
                     :key="image"
                     :src="image"
-                    :alt="`${item.userName} ${index + 1}`"
+                    :alt="`${item.userName} ${imgIndex + 1}`"
                     :class="[
-                      'aspect-square max-w-full rounded-lg ring-1 ring-black/10 dark:ring-white/10',
-                      item.images.length === 1 ? 'w-48' : 'w-24',
+                      'aspect-square max-w-full rounded-lg ring-1 ring-on-surface/8',
+                      item.images.length === 1 ? 'w-44' : 'w-24',
                     ]"
                   />
                 </div>
-                <div v-if="item.reply?.length" class="mt-2 rounded-md bg-on-surface/5 px-3 py-2">
+
+                <div
+                  v-if="item.reply?.length"
+                  class="mt-2.5 space-y-1 rounded-lg bg-on-surface/5 px-3 py-2 text-[13px] leading-5 text-on-surface-variant"
+                >
+                  <div v-for="quoted in item.reply" :key="quoted.id">
+                    <span class="font-medium text-on-surface">{{ quoted.userName }}：</span>
+                    <span class="select-text whitespace-pre-wrap break-words">
+                      {{ quoted.text }}
+                    </span>
+                  </div>
+                </div>
+
+                <div v-if="canExpandReplies(item)" class="mt-2">
                   <div
-                    v-for="reply in item.reply"
-                    :key="reply.id"
-                    class="text-xs leading-5 text-on-surface-variant"
+                    v-if="floorReplies[item.id]?.error"
+                    class="mb-2 flex items-center gap-2 text-xs text-red-500"
+                    role="alert"
                   >
-                    <span class="font-medium text-on-surface">{{ reply.userName }}：</span>
-                    {{ reply.text }}
+                    <span>{{ floorReplies[item.id].error }}</span>
+                    <SButton
+                      variant="text"
+                      size="auto"
+                      @click="fetchReplies(item, floorReplies[item.id].list.length > 0)"
+                    >
+                      {{ t("common.retry") }}
+                    </SButton>
+                  </div>
+                  <SButton
+                    v-if="!floorReplies[item.id]?.expanded"
+                    variant="text"
+                    size="auto"
+                    type="primary"
+                    class="text-xs font-medium"
+                    @click="handleExpandReplies(item)"
+                  >
+                    <span>{{ t("comments.expandReplies", { count: item.replyTotal }) }}</span>
+                    <SLoading
+                      v-if="floorReplies[item.id]?.loadingInitial"
+                      class="size-3.5 shrink-0"
+                    />
+                    <IconLucideChevronDown v-else class="size-3.5 shrink-0" />
+                  </SButton>
+
+                  <div
+                    v-else-if="floorReplies[item.id]?.list.length"
+                    class="rounded-xl bg-on-surface/4 px-3.5 py-3"
+                  >
+                    <div class="space-y-3">
+                      <div
+                        v-for="reply in floorReplies[item.id].list"
+                        :key="reply.id"
+                        class="flex gap-2.5"
+                      >
+                        <SImg
+                          v-if="reply.avatar"
+                          :src="reply.avatar"
+                          class="mt-0.5 size-7 shrink-0 rounded-full ring-1 ring-on-surface/8"
+                          alt=""
+                        />
+                        <div v-else class="mt-0.5 size-7 shrink-0 rounded-full bg-on-surface/10" />
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5 text-xs">
+                            <span class="truncate font-semibold text-on-surface">
+                              {{ reply.userName }}
+                            </span>
+                            <STag
+                              v-for="badge in reply.badges"
+                              :key="badge"
+                              :type="reply.isCreator ? 'primary' : 'default'"
+                              size="tiny"
+                            >
+                              {{ badge }}
+                            </STag>
+                            <STag
+                              v-if="reply.isCreator && !reply.badges?.length"
+                              type="primary"
+                              size="tiny"
+                            >
+                              {{ t("comments.creator") }}
+                            </STag>
+                            <span v-if="reply.time" class="shrink-0 text-on-surface-variant">
+                              {{ formatDate(reply.time) }}
+                            </span>
+                            <span
+                              v-if="reply.likedCount"
+                              class="ml-auto flex shrink-0 items-center gap-1 tabular-nums text-on-surface-variant"
+                            >
+                              <IconLucideThumbsUp class="size-3" />
+                              {{ reply.likedCount }}
+                            </span>
+                          </div>
+                          <p
+                            v-if="reply.text"
+                            class="mt-1 select-text whitespace-pre-wrap break-words text-[13px] leading-5"
+                          >
+                            {{ reply.text }}
+                          </p>
+                          <CommentVoice v-if="reply.voice" :item="reply" />
+                          <div
+                            v-if="reply.images?.length"
+                            class="mt-2 grid w-fit max-w-full grid-cols-3 gap-2"
+                          >
+                            <SImg
+                              v-for="image in reply.images"
+                              :key="image"
+                              :src="image"
+                              :alt="reply.userName"
+                              class="aspect-square w-24 max-w-full rounded-lg"
+                            />
+                          </div>
+                          <div
+                            v-if="reply.reply?.some((q) => q.id !== item.id)"
+                            class="mt-1.5 rounded-md bg-on-surface/5 px-2.5 py-1.5 text-xs leading-5 text-on-surface-variant"
+                          >
+                            <div
+                              v-for="quoted in reply.reply.filter((q) => q.id !== item.id)"
+                              :key="quoted.id"
+                            >
+                              <span class="font-medium text-on-surface">
+                                {{ quoted.userName }}：
+                              </span>
+                              <span class="select-text whitespace-pre-wrap break-words">
+                                {{ quoted.text }}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="mt-2.5 flex items-center gap-4 pl-9.5">
+                      <SButton
+                        v-if="floorReplies[item.id].hasMore"
+                        variant="text"
+                        size="auto"
+                        type="primary"
+                        class="text-xs font-medium"
+                        @click="fetchReplies(item, true)"
+                      >
+                        <span>{{ t("comments.loadMoreReplies") }}</span>
+                        <SLoading
+                          v-if="floorReplies[item.id].loadingMore"
+                          class="size-3.5 shrink-0"
+                        />
+                      </SButton>
+                      <SButton
+                        variant="text"
+                        size="auto"
+                        class="text-xs font-medium text-on-surface-variant"
+                        @click="floorReplies[item.id].expanded = false"
+                      >
+                        <span>{{ t("comments.collapseReplies") }}</span>
+                        <IconLucideChevronUp class="size-3.5 shrink-0" />
+                      </SButton>
+                    </div>
+                  </div>
+                  <div
+                    v-else-if="floorReplies[item.id]?.expanded && !floorReplies[item.id]?.error"
+                    class="text-xs text-on-surface-variant"
+                  >
+                    {{ t("comments.noMoreReplies") }}
                   </div>
                 </div>
               </div>
             </div>
-          </SCard>
-        </div>
-      </div>
+          </template>
 
-      <div
-        v-if="availableSources.length"
-        class="flex shrink-0 items-center justify-between text-xs text-on-surface-variant"
-      >
-        <span>{{ t("comments.page", { page: page.page, total: maxPage }) }}</span>
-        <div class="flex gap-2">
-          <SButton
-            size="small"
-            variant="secondary"
-            :disabled="page.page <= 1 || loading"
-            @click="changePage(-1)"
-          >
-            {{ t("common.prev") }}
-          </SButton>
-          <SButton
-            size="small"
-            variant="secondary"
-            :disabled="page.page >= maxPage || loading"
-            @click="changePage(1)"
-          >
-            {{ t("common.next") }}
-          </SButton>
-        </div>
+          <template #footer>
+            <div class="flex items-center justify-center px-5 py-3 text-xs text-on-surface-variant">
+              <div v-if="loadingMore" class="flex items-center gap-2">
+                <SLoading class="text-base text-primary" />
+                <span>{{ t("comments.loadingMore") }}</span>
+              </div>
+              <div v-else-if="loadMoreError" class="flex items-center gap-2">
+                <span>{{ loadMoreError }}</span>
+                <SButton
+                  variant="text"
+                  size="auto"
+                  type="primary"
+                  class="text-xs font-medium"
+                  @click="
+                    loadMoreError = '';
+                    void fetchPage(currentPage + 1);
+                  "
+                >
+                  {{ t("common.retry") }}
+                </SButton>
+              </div>
+              <span v-else-if="!hasMore">{{ t("comments.noMore") }}</span>
+            </div>
+          </template>
+        </SVirtualList>
       </div>
     </div>
   </SDialog>
 </template>
+
+<style scoped>
+p:not([data-overflow]) + .transcript-toggle[aria-expanded="false"] {
+  display: none;
+}
+</style>

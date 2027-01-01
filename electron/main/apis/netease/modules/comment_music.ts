@@ -1,26 +1,45 @@
 /**
- * 歌曲评论
+ * 通用资源评论
+ *
  * params:
- * - id 歌曲 id
- * - limit 每页数量
- * - offset 偏移量
- * - before 超过 5000 条后的时间游标
+ * - id        资源 ID
+ * - type      资源前缀，默认 R_SO_4_（歌曲）
+ * - sortType  排序方式：99 推荐（置顶主创说） / 2 热度 / 3 时间，默认 99
+ * - pageNo    页码，默认 1
+ * - pageSize  每页数量，默认 20
+ * - cursor    下一页游标，首页为 "-1"
  */
 
 import { createOption } from "../core/option";
+import { cookieToJson } from "../core/cookie";
+import { OS_MAP } from "../core/config";
 import type { NeteaseModule } from "../core/types";
 
+/**
+ * 拉取 NCM 评论列表
+ * @param query - 资源标识、排序方式与分页游标
+ * @param request - 统一 API 请求入口
+ * @returns 服务端评论响应
+ */
 const comment_music: NeteaseModule = (query, request) => {
+  const prefix = typeof query.type === "string" && query.type ? query.type : "R_SO_4_";
+  const pageNo = Math.max(1, Number(query.pageNo ?? query.page ?? 1) || 1);
+  const pageSize = Math.max(1, Number(query.pageSize ?? query.limit ?? 20) || 20);
+  const rawSortType = Number(query.sortType ?? 99) || 99;
+  const sortType = rawSortType === 1 ? 99 : rawSortType;
   const data = {
-    rid: query.id,
-    limit: query.limit ?? 20,
-    offset: query.offset ?? 0,
-    beforeTime: query.before ?? 0,
+    threadId: `${prefix}${query.id}`,
+    pageNo,
+    pageSize,
+    sortType,
+    showInner: true,
+    cursor: query.cursor ? String(query.cursor) : "-1",
   };
+  const session = typeof query.cookie === "string" ? cookieToJson(query.cookie) : query.cookie;
   return request(
-    `/api/v1/resource/comments/R_SO_4_${query.id}`,
+    "/api/v2/resource/comments",
     data,
-    createOption(query, "weapi"),
+    createOption({ ...query, cookie: { ...session, ...OS_MAP.android } }, "eapi"),
   );
 };
 

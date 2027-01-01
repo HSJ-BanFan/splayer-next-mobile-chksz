@@ -244,7 +244,24 @@
     "noMatch": "没有匹配到网易云歌曲，无法获取评论",
     "refresh": "刷新评论",
     "location": "来自{location}",
-    "page": "第 {page} / {total} 页"
+    "page": "第 {page} / {total} 页",
+    "sort": {
+      "recommended": "推荐",
+      "hot": "热门",
+      "new": "最新"
+    },
+    "creator": "主创说",
+    "voice": "语音评论",
+    "expandTranscript": "展开转写",
+    "collapseTranscript": "收起转写",
+    "expandReplies": "展开 {count} 条回复",
+    "collapseReplies": "收起回复",
+    "loadMoreReplies": "更多回复",
+    "noMoreReplies": "暂无更多回复",
+    "unsupportedReplies": "该来源不支持楼中楼",
+    "loadingMore": "加载更多评论",
+    "noMore": "没有更多评论",
+    "errorTitle": "评论加载失败"
   },
   "equalizer": {
     "title": "均衡器",

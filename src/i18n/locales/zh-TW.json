@@ -244,7 +244,24 @@
     "noMatch": "沒有找到相符的網易雲歌曲，無法取得評論",
     "refresh": "重新整理評論",
     "location": "來自{location}",
-    "page": "第 {page} / {total} 頁"
+    "page": "第 {page} / {total} 頁",
+    "sort": {
+      "recommended": "推薦",
+      "hot": "熱門",
+      "new": "最新"
+    },
+    "creator": "主創說",
+    "voice": "語音評論",
+    "expandTranscript": "展開轉寫",
+    "collapseTranscript": "收起轉寫",
+    "expandReplies": "展開 {count} 則回覆",
+    "collapseReplies": "收起回覆",
+    "loadMoreReplies": "更多回覆",
+    "noMoreReplies": "沒有更多回覆",
+    "unsupportedReplies": "此來源不支援回覆串",
+    "loadingMore": "載入更多評論",
+    "noMore": "沒有更多評論",
+    "errorTitle": "評論載入失敗"
   },
   "equalizer": {
     "title": "等化器",

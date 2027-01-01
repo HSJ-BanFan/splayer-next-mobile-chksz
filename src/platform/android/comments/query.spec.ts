@@ -25,7 +25,7 @@ const makeTrack = (overrides: Partial<Track> = {}): Track => ({
 const makeQuery = (overrides: Partial<MusicCommentQuery> = {}): MusicCommentQuery => ({
   sourceId: NETEASE_COMMENT_SOURCE_ID,
   track: makeTrack(),
-  type: "hot",
+  sort: "hot",
   page: 2,
   limit: 20,
   ...overrides,
@@ -34,19 +34,17 @@ const makeQuery = (overrides: Partial<MusicCommentQuery> = {}): MusicCommentQuer
 describe("评论查询参数归一化", () => {
   it("按页码换算出接口需要的偏移量", () => {
     expect(planCommentQuery(makeQuery({ page: 3, limit: 20 }))).toEqual({
-      type: "hot",
+      sort: "hot",
       page: 3,
       limit: 20,
-      offset: 40,
     });
   });
 
   it("小于 1 的页码夹到第一页", () => {
     expect(planCommentQuery(makeQuery({ page: 0, limit: 10 }))).toEqual({
-      type: "hot",
+      sort: "hot",
       page: 1,
       limit: 10,
-      offset: 0,
     });
   });
 
@@ -59,6 +57,6 @@ describe("评论查询参数归一化", () => {
   });
 
   it("保留最新评论分类", () => {
-    expect(planCommentQuery(makeQuery({ type: "new" })).type).toBe("new");
+    expect(planCommentQuery(makeQuery({ sort: "new" })).sort).toBe("new");
   });
 });

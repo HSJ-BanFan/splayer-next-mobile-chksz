@@ -49,6 +49,70 @@ beforeEach(() => {
 });
 
 describe("plugin-host/comments", () => {
+  it("纯语音、转写、主创和图片等标准插件元数据得以保留", () => {
+    const page = normalizePluginCommentPage(
+      {
+        list: [
+          {
+            id: "voice",
+            userName: "主创",
+            text: "",
+            isCreator: true,
+            badges: ["主创说"],
+            images: ["https://a.jpg"],
+            voice: { url: "https://a.mp3", transcript: "转写", duration: 1234 },
+          },
+        ],
+        total: 1,
+      },
+      1,
+      20,
+    );
+    expect(page.list[0]).toMatchObject({
+      text: "",
+      isCreator: true,
+      badges: ["主创说"],
+      images: ["https://a.jpg"],
+      voice: { url: "https://a.mp3", duration: 1234, transcript: "转写" },
+    });
+  });
+
+  it("停用插件后迟到结果被拒绝，推荐排序也不转成热门执行", async () => {
+    const rt = readyRuntime("demo.comments", {
+      tx: { name: "QQ 评论", actions: ["musicComment"] },
+    });
+    mocks.getPluginRuntime.mockReturnValue(rt);
+    const source: CommentSource = {
+      id: "plugin:demo.comments:tx",
+      name: "QQ",
+      platform: "qqmusic",
+      kind: "plugin",
+      sorts: ["hot", "new"],
+      pluginId: "demo.comments",
+      pluginSource: "tx",
+    };
+    const query: MusicCommentQuery = {
+      sourceId: source.id,
+      track: qqTrack,
+      sort: "hot",
+      page: 1,
+      limit: 20,
+    };
+    await expect(fetchPluginComments({ ...query, sort: "recommended" }, source)).rejects.toThrow(
+      "推荐排序",
+    );
+    expect(mocks.callOn).not.toHaveBeenCalled();
+    let resolve!: (value: unknown) => void;
+    mocks.callOn.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const pending = fetchPluginComments(query, source);
+    rt.enabled = false;
+    resolve({ list: [{ id: "late", text: "迟到", userName: "用户" }], total: 1 });
+    await expect(pending).rejects.toThrow("尚未就绪");
+  });
   it("只汇总已启用且声明 musicComment 动作的插件音源", () => {
     const rt = readyRuntime("demo.comments", {
       tx: { name: "QQ 评论", actions: ["musicUrl", "musicComment"] },
@@ -62,6 +126,7 @@ describe("plugin-host/comments", () => {
         id: "plugin:demo.comments:tx",
         name: "QQ 评论",
         kind: "plugin",
+        sorts: ["hot", "new"],
         platform: "qqmusic",
         pluginId: "demo.comments",
         pluginSource: "tx",
@@ -110,6 +175,7 @@ describe("plugin-host/comments", () => {
       id: "plugin:demo.comments:tx",
       name: "QQ 评论",
       kind: "plugin",
+      sorts: ["hot", "new"],
       platform: "qqmusic",
       pluginId: "demo.comments",
       pluginSource: "tx",
@@ -117,7 +183,7 @@ describe("plugin-host/comments", () => {
     const query: MusicCommentQuery = {
       sourceId: source.id,
       track: qqTrack,
-      type: "hot",
+      sort: "hot",
       page: 1,
       limit: 20,
     };
