@@ -81,6 +81,12 @@ body {
   overscroll-behavior: none;
 }
 
+/* 旧版 WebView 保留 vh 高度，支持动态视口的引擎使用后面的 dvh */
+.player-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
 /* 主区域容器 */
 .bg-app {
   background-color: var(--s-app-bg);
