@@ -15,7 +15,9 @@ const css = (
       .map((file) => readFile(resolve(assetsDir, file), "utf8")),
   )
 ).join("\n");
-const shellRules = [...css.matchAll(/(?:^|[}\s])\.player-shell\s*\{([^}]+)\}/g)];
+const shellRules = [...css.matchAll(/(?:^|[}\s])\.player-shell\s*\{([^}]+)\}/g)].filter((match) =>
+  /(?:^|;)\s*height\s*:/.test(match[1]),
+);
 assert.equal(shellRules.length, 1, "构建产物必须包含唯一的 player-shell 高度规则");
 const heights = [...shellRules[0][1].matchAll(/(?:^|;)\s*height\s*:\s*([^;]+)\s*(?=;|$)/g)].map(
   (match) => match[1].trim(),
