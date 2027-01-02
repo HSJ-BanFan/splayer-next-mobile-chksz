@@ -46,7 +46,6 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
@@ -2460,7 +2459,7 @@ class SplayerPlaybackService : MediaSessionService() {
             .setDefaultRequestProperties(headers)
         val dataSource = DefaultDataSource.Factory(this, httpFactory)
         val source = ProgressiveMediaSource.Factory(dataSource)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(MEDIA_LOAD_MIN_RETRY_COUNT))
+            .setLoadErrorHandlingPolicy(MediaUrlLoadErrorHandlingPolicy(MEDIA_LOAD_MIN_RETRY_COUNT))
             .createMediaSource(item)
 
         exo.setMediaSource(source)
@@ -2914,7 +2913,7 @@ class SplayerPlaybackService : MediaSessionService() {
             .setMediaMetadata(withDurationFallback(item.metadata, baseMetadata.durationMs))
             .build()
         return ProgressiveMediaSource.Factory(dataSource)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PREARM_LOAD_MIN_RETRY_COUNT))
+            .setLoadErrorHandlingPolicy(MediaUrlLoadErrorHandlingPolicy(PREARM_LOAD_MIN_RETRY_COUNT))
             .createMediaSource(mediaItem)
     }
 
