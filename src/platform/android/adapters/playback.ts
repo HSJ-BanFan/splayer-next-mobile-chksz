@@ -1100,7 +1100,7 @@ const bindNativeEvents = (): void => {
  * 执行一次原生加载，并把结果包装成渲染层约定的 LoadResult
  * @param source - 音源地址
  * @param options - 载入参数
- * @returns 载入结果
+ * @returns 载入结果，失败时保留媒体 HTTP 状态供核心决定是否重新取址
  */
 const loadSource = async (
   source: string,
@@ -1249,7 +1249,14 @@ const loadSource = async (
     currentState = "idle";
     lastDuration = 0;
     console.warn("[android:player] 原生加载失败", error);
-    return { success: false, error: classifyNativeError(describeError(error)) };
+    const message = describeError(error);
+    const statusMatch = HTTP_STATUS_IN_MESSAGE.exec(message);
+    const httpStatus = statusMatch ? Number(statusMatch[1]) : undefined;
+    return {
+      success: false,
+      error: classifyNativeError(message, httpStatus),
+      ...(httpStatus !== undefined ? { httpStatus } : {}),
+    };
   }
 };
 

@@ -402,15 +402,14 @@ describe("原生播放失败归类", () => {
     resetNativeAudioStatus();
   });
 
-  it("音源地址被服务端拒绝时归为可换源的取址失败", async () => {
+  it.each([401, 403, 410])("音源返回 HTTP %s 时保留状态码供核心重新取址", async (httpStatus) => {
     playerPlugin.load.mockRejectedValueOnce(
-      new Error("[HttpStatus:403] ERROR_CODE_IO_BAD_HTTP_STATUS: Source error"),
+      new Error(`[HttpStatus:${httpStatus}] ERROR_CODE_IO_BAD_HTTP_STATUS: Source error`),
     );
     const api = await createApi();
     const result = await api.load("https://m/dead.mp3");
 
-    expect(result.success).toBe(false);
-    expect(result.success === false ? result.error : "").toBe(ErrorCode.MEDIA_URL_REJECTED);
+    expect(result).toEqual({ success: false, error: ErrorCode.MEDIA_URL_REJECTED, httpStatus });
   });
 
   it("中文载入超时归类为 NETWORK_TIMEOUT 而非通用 PLAYBACK_FAILED", async () => {
@@ -420,6 +419,7 @@ describe("原生播放失败归类", () => {
 
     expect(result.success).toBe(false);
     expect(result.success === false ? result.error : "").toBe(ErrorCode.NETWORK_TIMEOUT);
+    expect(result).not.toHaveProperty("httpStatus");
   });
 
   it("HTTP 410 归类为直链失效，ExoPlayer 网络断流归类为 NETWORK_ERROR", async () => {
